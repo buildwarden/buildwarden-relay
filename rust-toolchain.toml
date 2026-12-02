@@ -1,0 +1,7 @@
+# The channel hermit-rs pins (buildwarden/hermit-rs, rust-toolchain.toml), so
+# the relay and the unikernel it will run on build with one compiler. hermit-rs
+# also lists rust-src, which only a hermit target build needs; rustfmt is here
+# for CI's format check.
+[toolchain]
+channel = "nightly-2026-11-04"
+components = ["rustfmt"]
