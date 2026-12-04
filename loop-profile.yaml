@@ -1,0 +1,20 @@
+# This repository's loop profile, read by the loop in
+# buildwarden/buildwarden-ai-workflow once its config.yaml names this file.
+# The fast gate is the rust job of .github/workflows/ci.yml; M1
+# (m1-relay-foundation) rewrites this profile for its workspace.
+version: 1
+trunk: program/componentization
+fast_gate:
+  - [cargo, fmt, --check]
+  - [cargo, build, --locked]
+  - [cargo, test, --locked]
+triggers:
+  # The code, its build and toolchain, CI and this profile: a branch that
+  # changes one raises the security trigger.
+  security:
+    - src/
+    - Cargo.toml
+    - Cargo.lock
+    - rust-toolchain.toml
+    - .github/
+    - loop-profile.yaml
