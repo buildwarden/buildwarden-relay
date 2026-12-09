@@ -46,9 +46,9 @@ conformance hook.
 
 ## The invariants
 
-Relay code uses no `unsafe`, no filesystem, no spawned process, no API or
-syntax newer than Hermit's nightly compiles, and only dependencies from
-crates.io that are locked, licensed and not banned.
+Relay code uses no `unsafe`, no filesystem, no spawned process, no build
+script, no API or syntax newer than Hermit's nightly compiles, and only
+dependencies from crates.io that are locked, licensed and not banned.
 [`docs/invariants.md`](docs/invariants.md) lists each invariant and the check
 that enforces it. None has a suppression mechanism: if your change needs an
 exception, it needs a design change first, so open an issue to discuss it.

@@ -140,7 +140,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 11] = [
+const PINS: [(&str, &str, &str); 13] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "member-lints",
@@ -163,6 +163,8 @@ const PINS: [(&str, &str, &str); 11] = [
         "Cargo.lock",
         "the path package a 0.1.0",
     ),
+    ("build-script", "crates/a/build.rs", "a build script"),
+    ("build-script", "crates/b/Cargo.toml", "`package.build`"),
     ("clippy-toml", "crates/a/clippy.toml", "replaces the root"),
     ("clippy-toml", ".clippy.toml", "replaces the root"),
     ("cargo-config", ".cargo/config.toml", "build.rustflags"),

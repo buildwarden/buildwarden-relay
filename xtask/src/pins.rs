@@ -2,8 +2,9 @@
 //! toolchains, forks and tool versions are named. This holds
 //! rust-toolchain.toml and the workflows to it; it checks that every member
 //! sits where lint-sources reads it and inherits the workspace's lints, that
-//! every path package in Cargo.lock is such a member, and that no clippy or
-//! cargo configuration replaces the root's. With `--online` it also checks
+//! no relay crate has a build script, that every path package in Cargo.lock
+//! is such a member, and that no clippy or cargo configuration replaces the
+//! root's. With `--online` it also checks
 //! each fork's tag still names its commit, and that the carried hermit-rs
 //! pins the Hermit channel.
 
@@ -122,7 +123,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, the lock file's path packages and the clippy and cargo configuration are as docs/invariants.md requires"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, their build scripts (none in relay crates), the lock file's path packages and the clippy and cargo configuration are as docs/invariants.md requires"
         );
         return Ok(());
     }
@@ -175,18 +176,21 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     }
 
     let members = members(root, &mut problems)?;
+    problems.extend(build_scripts(root, &members));
     problems.extend(path_packages(root, &members)?);
     problems.extend(clippy_configs(root, &members));
     problems.extend(cargo_config(root)?);
     Ok(problems)
 }
 
-/// One workspace member: its directory, and its package's name and version,
-/// which are what Cargo.lock knows a path package by.
+/// One workspace member: its directory; its package's name and version,
+/// which are what Cargo.lock knows a path package by; and whether its
+/// manifest sets `package.build`.
 struct Member {
     dir: String,
     name: String,
     version: String,
+    build_key: bool,
 }
 
 /// Whether a member may sit at dir: relay code under `crates/<name>`, where
@@ -270,9 +274,37 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
             version: version
                 .ok_or_else(|| format!("{file} has a version check-pins cannot read"))?
                 .to_string(),
+            build_key: package.is_some_and(|p| p.contains_key("build")),
         });
     }
     Ok(members)
+}
+
+/// No relay crate has a build script (Jeff, q3): neither a `build.rs` beside
+/// its Cargo.toml, which cargo runs unless told otherwise, nor a
+/// `package.build` key, which names one elsewhere or turns detection on or
+/// off. A build script runs code at build time and prints directives to
+/// cargo; `cargo::rustc-env=CLIPPY_CONF_DIR=...` alone points clippy, for
+/// its crate, at a configuration without the bans. Adding one is a change to
+/// the relay's design.
+fn build_scripts(root: &Path, members: &[Member]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for member in members.iter().filter(|m| m.dir.starts_with("crates/")) {
+        let script = format!("{}/build.rs", member.dir);
+        if root.join(&script).exists() {
+            problems.push(Problem {
+                file: script,
+                text: "is a build script in a relay crate, and cargo runs it: remove it; a build script can change what rustc or clippy enforces for its crate, so adding one is a change to the relay's design (docs/invariants.md)".into(),
+            });
+        }
+        if member.build_key {
+            problems.push(Problem {
+                file: format!("{}/Cargo.toml", member.dir),
+                text: "sets `package.build`: remove it; a relay crate has no build script, and adding one is a change to the relay's design (docs/invariants.md)".into(),
+            });
+        }
+    }
+    problems
 }
 
 /// Every package Cargo.lock has from a path (no `source`) is a member

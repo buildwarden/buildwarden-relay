@@ -93,17 +93,34 @@ No relay code may lower a lint the workspace holds, or hide code from clippy.
 | No `clippy.toml` but the root's and xtask's, and no `.clippy.toml`, in any member's directory or above it: clippy reads the nearest, which would replace the root's bans | `cargo xtask check-pins` |
 | `.cargo/config.toml` holds the `xtask` alias and nothing else, and `.cargo/config` does not exist: any other key (`rustflags`, `[env]`'s `CLIPPY_CONF_DIR`, a `rustc-wrapper`) can change what rustc or clippy enforces | the same |
 
+A build script, which could set the environment clippy reads for its crate,
+may not exist in a relay crate ("No build scripts").
+
 Not checked: an `allow` of a `warn` lint that the source does not spell out
-(a procedural macro that builds it from strings); and a build script in a
-relay crate, which can set the environment clippy reads for that crate
-(`cargo::rustc-env=CLIPPY_CONF_DIR=...`), pointing it at a configuration
-without the bans.
+(a procedural macro that builds it from strings).
 
 Fixtures: `allow-forbidden` (clippy, E0453 for each forbidden lint);
 `sources/lint_allow.rs`, `sources/lint_expect_cfg_attr.rs`,
 `sources/lint_allow_raw.rs`, `sources/lint_allow_macro.rs`,
 `sources/clippy_msrv.rs`, `sources/cfg_not_clippy.rs`; `pins/clippy-toml`,
 `pins/cargo-config`.
+
+## No build scripts
+
+A build script is code that runs on the building machine at build time, and
+cargo obeys what it prints: it can set the environment rustc and clippy read
+for its crate (`cargo::rustc-env=CLIPPY_CONF_DIR=...` points clippy at a
+configuration without the bans), add link arguments and set cfgs. No relay
+crate has one. A build script is a security-sensitive option: one is proposed
+only where it is clearly the correct, best-practice way to build a feature,
+with the prior art and the reasoning attached, and adding one is a change to
+the relay's design.
+
+| Check | Where |
+|---|---|
+| A `build.rs` beside a relay crate's `Cargo.toml`, which cargo runs unless told otherwise, and a `package.build` key in it, which names a build script elsewhere or turns cargo's detection on or off | `cargo xtask check-pins` |
+
+Fixtures: `pins/build-script` (a `build.rs`, and a `package.build` key).
 
 ## Nothing newer than Hermit can compile
 

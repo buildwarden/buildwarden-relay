@@ -13,7 +13,7 @@ workspace holds no relay behaviour yet: M2 writes the first.
 
 | You need | Read |
 |---|---|
-| The relay's invariants (no `unsafe`, no filesystem, no process, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
+| The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
 | The toolchains, the Hermit forks and the tool versions | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel entry) |

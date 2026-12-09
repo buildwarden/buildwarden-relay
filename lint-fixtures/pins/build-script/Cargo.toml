@@ -1,0 +1,10 @@
+# A pin-check fixture: relay crates with a build script.
+[workspace]
+resolver = "3"
+members = ["crates/a", "crates/b"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
