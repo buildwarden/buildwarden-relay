@@ -7,9 +7,13 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 
-# No filesystem (RELAY-07) and no spawned process. The source scan
-# (`cargo xtask lint-sources`) covers what these cannot: every cfg branch,
-# std::os's fs and process modules, and the async runtimes' equivalents.
+# No filesystem (RELAY-07) and no spawned process. Clippy sees the cfg
+# branches it compiles: the gate runs it on the host and, on the Hermit
+# channel, for both Hermit targets. The source scan (`cargo xtask
+# lint-sources`) reads every cfg branch, but only for the paths it names:
+# std::fs, std::process's spawning types, std::os's fs and process modules
+# and the async runtimes' equivalents; Path's filesystem methods and
+# std::env's are banned here alone.
 disallowed-types = [
     { path = "std::fs::File", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
     { path = "std::fs::OpenOptions", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },

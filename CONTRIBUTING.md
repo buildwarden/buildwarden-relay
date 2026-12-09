@@ -8,12 +8,12 @@ check a change and send it.
 - **Rust**: install [rustup](https://rustup.rs). `rust-toolchain.toml` selects
   the host toolchain, with clippy and rustfmt, for every cargo command run in
   the repository.
-- **Hermit's nightly**, with `rust-src`, which the gate uses to build
-  relay-core for the Hermit targets. Its channel is `pins.toml`'s
-  `toolchains.hermit`:
+- **Hermit's nightly**, with `rust-src` and clippy, which the gate uses to
+  build relay-core and run clippy on relay-core and relay-hermit for the
+  Hermit targets. Its channel is `pins.toml`'s `toolchains.hermit`:
 
   ```sh
-  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy
   ```
 
 - **cargo-deny**, at the version `pins.toml`'s `tools` names:
@@ -37,8 +37,9 @@ cargo xtask gate
 It runs, in order, and stops at the first failure, naming the step:
 `check-pins`, `cargo fmt --all --check`, clippy on the workspace with
 `-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
-`cargo test --workspace`, and the Hermit channel's builds of relay-core and
-relay-hermit for both Hermit targets with relay-core's tests. A tool it lacks
+`cargo test --workspace`, and on the Hermit channel, for both Hermit targets,
+relay-core's build and clippy with `-D warnings` on relay-core and
+relay-hermit, then relay-core's tests. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
 same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, and the
 conformance hook.

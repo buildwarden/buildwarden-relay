@@ -20,6 +20,10 @@ pub mod expect;
 pub mod fs_file;
 #[cfg(feature = "fs-read")]
 pub mod fs_read;
+#[cfg(feature = "hermit-path-exists")]
+pub mod hermit_path_exists;
+#[cfg(feature = "hermit-unwrap")]
+pub mod hermit_unwrap;
 #[cfg(feature = "panic")]
 pub mod panic;
 #[cfg(feature = "path-exists")]

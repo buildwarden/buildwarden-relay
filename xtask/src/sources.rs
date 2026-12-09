@@ -1,10 +1,11 @@
 //! `cargo xtask lint-sources`: a syntactic scan of every `.rs` file under
-//! `crates/*/src/`. Clippy sees only the cfg branches the host compiles; this
-//! reads the tokens, so it covers every branch and every macro's input. It
-//! fails on a path or `use` of the filesystem and process APIs the relay may
-//! not use, on the keyword `unsafe`, on a feature gate in relay-core, and on
-//! an attribute that suppresses a lint the workspace holds. There is no
-//! suppression: an exception is a change to the relay's design.
+//! `crates/*/src/`. Clippy sees only the cfg branches the gate compiles, the
+//! host's and the Hermit targets'; this reads the tokens, so it covers every
+//! branch and every macro's input for what it scans for. It fails on a path
+//! or `use` of the filesystem and process APIs the relay may not use, on the
+//! keyword `unsafe`, on a feature gate in relay-core, and on an attribute
+//! that suppresses a lint the workspace holds. There is no suppression: an
+//! exception is a change to the relay's design.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

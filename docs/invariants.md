@@ -15,6 +15,14 @@ process bans; `lint-fixtures/` holds the cases and compiles to nothing. No
 other member, and no path dependency that is not a member, may exist
 (`cargo xtask check-pins`), so no code the relay links escapes the checks.
 
+Clippy sees the cfg branches the gate compiles: the host's, and on the Hermit
+channel those of `x86_64-unknown-hermit` and `aarch64-unknown-hermit`. The
+source scan reads every cfg branch and macro input, but only for what it
+scans for: the paths, the keyword and the attributes its rows below name.
+What clippy alone bans (`Path`'s filesystem methods, `std::env`'s, the
+panicking calls) is checked in the branches the gate compiles; in a branch
+for another system (`cfg(windows)`, `cfg(target_os = "macos")`) it is not.
+
 ## No `unsafe`
 
 | Check | Where |
@@ -33,11 +41,12 @@ RELAY-07).
 
 | Check | Where |
 |---|---|
-| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, denied | `clippy.toml` |
+| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, denied, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
 | A path or `use` of `std::fs`, `std::os::*::fs`, `tokio::fs`, `async_std::fs` or `smol::fs`, in every cfg branch and macro input | `cargo xtask lint-sources` |
 | tokio's `fs` and `full` features | `deny.toml`, `[[bans.features]]` |
 
 Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
+`hermit-path-exists` (clippy on the Hermit channel, for each Hermit target);
 `sources/tokio_fs.rs`, `sources/cfg_branch.rs`, `sources/os_fs.rs`,
 `sources/in_macro.rs`; `deny/tokio-feature` (`feature-banned`).
 
@@ -45,7 +54,7 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 
 | Check | Where |
 |---|---|
-| `std::process::{Command, Child, Stdio}` and `Command::new`, denied | `clippy.toml` |
+| `std::process::{Command, Child, Stdio}` and `Command::new`, denied, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
 | A path or `use` of those, of `std::os::*::process`, `tokio::process`, `async_process` or `smol::process`, a glob that brings one in, or a name bound to a module that holds one | `cargo xtask lint-sources` |
 | tokio's `process` and `full` features | `deny.toml`, `[[bans.features]]` |
 
@@ -59,12 +68,13 @@ Fixtures: `process-command` (clippy); `sources/process_alias.rs`,
 | Check | Where |
 |---|---|
 | `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` denied; the panicking ones allowed in tests | `Cargo.toml`, `[workspace.lints.clippy]`; `clippy.toml` |
-| Clippy's `all` and `pedantic` groups, run with `-D warnings` | the same; `cargo xtask gate`'s clippy step |
+| Clippy's `all` and `pedantic` groups, run with `-D warnings`, on the host and for both Hermit targets | the same; `cargo xtask gate`'s clippy and hermit steps |
 
 A pedantic lint that proves noise is turned off by name, in a pull request that
 says why.
 
-Fixtures: `unwrap`, `expect`, `panic`, `todo`, `unimplemented`, `dbg`.
+Fixtures: `unwrap`, `expect`, `panic`, `todo`, `unimplemented`, `dbg`;
+`hermit-unwrap` (clippy on the Hermit channel, for each Hermit target).
 
 ## No suppression
 
@@ -89,7 +99,7 @@ relay-core must build with it as well as with the host's stable.
 |---|---|
 | `rust-version = "1.94"`, the Hermit channel's last stable release, and `incompatible_msrv` denied: a std API stabilized later fails | `Cargo.toml` |
 | No feature gate (`#![feature]`, also inside `cfg_attr`) in relay-core | `cargo xtask lint-sources` |
-| relay-core built and relay-hermit checked for `x86_64-unknown-hermit` and `aarch64-unknown-hermit` on the Hermit channel, with `-Zbuild-std`; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
+| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
 
 `rust-version` moves only when `pins.toml`'s Hermit channel moves.
 

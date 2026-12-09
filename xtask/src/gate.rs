@@ -55,29 +55,65 @@ fn deny(root: &Path) -> Result {
     Cmd::cargo(root).args(["deny", "--locked", "check"]).run()
 }
 
-/// relay-core built and relay-hermit checked for each Hermit target, and
-/// relay-core's tests run on the host, all on the Hermit channel: what the
-/// host's stable accepts and that nightly does not fails here.
+/// On the Hermit channel: for each Hermit target, relay-core built and clippy
+/// with `-D warnings` on relay-core and relay-hermit, so code compiled only
+/// for Hermit is held to the same lints as the host's; then relay-core's
+/// tests on the host. What the host's stable accepts and that nightly does not
+/// fails here.
 fn hermit(root: &Path) -> Result {
     let pins = Pins::load(root)?;
     require_hermit(root, &pins)?;
-    for target in HERMIT_TARGETS {
-        for (verb, package) in [("build", "relay-core"), ("check", "relay-hermit")] {
-            Cmd::cargo_on(&pins.hermit, root)
-                .args([verb, "--locked", "--package", package])
-                .args(["--target", target, "-Zbuild-std=std,panic_abort"])
-                .args(["--target-dir", HERMIT_TARGET_DIR])
-                .run()?;
-        }
+    for args in hermit_runs() {
+        Cmd::cargo_on(&pins.hermit, root).args(args).run()?;
     }
-    Cmd::cargo_on(&pins.hermit, root)
-        .args(["test", "--locked", "--package", "relay-core"])
-        .args(["--target-dir", HERMIT_TARGET_DIR])
-        .run()
+    Ok(())
+}
+
+/// The cargo commands of the hermit step, in order, each as its arguments.
+fn hermit_runs() -> Vec<Vec<&'static str>> {
+    let mut runs = Vec::new();
+    for target in HERMIT_TARGETS {
+        let on = ["--target", target, "-Zbuild-std=std,panic_abort"];
+        let dir = ["--target-dir", HERMIT_TARGET_DIR];
+        runs.push(
+            [
+                &["build", "--locked", "--package", "relay-core"][..],
+                &on,
+                &dir,
+            ]
+            .concat(),
+        );
+        runs.push(
+            [
+                &[
+                    "clippy",
+                    "--locked",
+                    "--package",
+                    "relay-core",
+                    "--package",
+                    "relay-hermit",
+                ][..],
+                &on,
+                &dir,
+                &["--", "-D", "warnings"],
+            ]
+            .concat(),
+        );
+    }
+    runs.push(vec![
+        "test",
+        "--locked",
+        "--package",
+        "relay-core",
+        "--target-dir",
+        HERMIT_TARGET_DIR,
+    ]);
+    runs
 }
 
 /// Fails, naming the install command, unless the Hermit channel is installed
-/// with rust-src, which `-Zbuild-std` needs.
+/// with rust-src, which `-Zbuild-std` needs, and clippy, which the hermit step
+/// runs.
 pub fn require_hermit(root: &Path, pins: &Pins) -> Result {
     let channel = &pins.hermit;
     let toolchains = Cmd::new("rustup", root)
@@ -96,8 +132,15 @@ pub fn require_hermit(root: &Path, pins: &Pins) -> Result {
     hermit_components(channel, &components)
 }
 
+/// The components the Hermit channel needs, as `rustup component list` names
+/// them.
+const HERMIT_COMPONENTS: [&str; 2] = ["rust-src", "clippy"];
+
 fn hermit_install(channel: &str) -> String {
-    format!("rustup toolchain install {channel} --profile minimal --component rust-src")
+    format!(
+        "rustup toolchain install {channel} --profile minimal --component {}",
+        HERMIT_COMPONENTS.join(" --component ")
+    )
 }
 
 /// Whether `rustup toolchain list` lists the channel.
@@ -113,15 +156,17 @@ fn hermit_installed(channel: &str, toolchains: &str) -> Result {
     }
 }
 
-/// Whether `rustup component list --installed` lists rust-src.
+/// Whether `rustup component list --installed` lists each component the
+/// Hermit channel needs.
 fn hermit_components(channel: &str, components: &str) -> Result {
-    if components.lines().any(|l| l.starts_with("rust-src")) {
-        Ok(())
-    } else {
-        Err(format!(
-            "the Hermit channel {channel} has no rust-src: run `rustup component add rust-src --toolchain {channel}`"
-        ))
+    for component in HERMIT_COMPONENTS {
+        if !components.lines().any(|l| l.starts_with(component)) {
+            return Err(format!(
+                "the Hermit channel {channel} has no {component}: run `rustup component add {component} --toolchain {channel}`"
+            ));
+        }
     }
+    Ok(())
 }
 
 /// Fails, naming the install command, unless cargo-deny is installed at the
@@ -165,7 +210,7 @@ mod tests {
         assert!(err.contains("is not installed"), "{err}");
         assert!(
             err.contains(
-                "`rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src`"
+                "`rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy`"
             ),
             "{err}"
         );
@@ -174,13 +219,53 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_rust_src_names_the_install() {
-        let err = hermit_components(CHANNEL, "cargo-x86_64-unknown-linux-gnu\n").unwrap_err();
+    fn a_missing_rust_src_or_clippy_names_the_install() {
+        let err = hermit_components(
+            CHANNEL,
+            "cargo-x86_64-unknown-linux-gnu\nclippy-x86_64-unknown-linux-gnu\n",
+        )
+        .unwrap_err();
         assert!(
             err.contains("`rustup component add rust-src --toolchain nightly-2026-02-01`"),
             "{err}"
         );
-        assert_eq!(hermit_components(CHANNEL, "cargo\nrust-src\n"), Ok(()));
+        let err =
+            hermit_components(CHANNEL, "cargo-x86_64-unknown-linux-gnu\nrust-src\n").unwrap_err();
+        assert!(
+            err.contains("`rustup component add clippy --toolchain nightly-2026-02-01`"),
+            "{err}"
+        );
+        assert_eq!(
+            hermit_components(
+                CHANNEL,
+                "cargo\nclippy-x86_64-unknown-linux-gnu\nrust-src\n"
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn the_hermit_step_runs_clippy_for_each_hermit_target() {
+        let runs = hermit_runs();
+        for target in HERMIT_TARGETS {
+            let on = |run: &&Vec<&str>| run.windows(2).any(|w| w == ["--target", target]);
+            let build = runs
+                .iter()
+                .position(|r| on(&r) && r[0] == "build" && r.contains(&"relay-core"));
+            let clippy = runs.iter().position(|r| {
+                on(&r)
+                    && r[0] == "clippy"
+                    && r.contains(&"relay-core")
+                    && r.contains(&"relay-hermit")
+                    && r.contains(&"-Zbuild-std=std,panic_abort")
+                    && r.ends_with(&["--", "-D", "warnings"])
+            });
+            assert!(
+                matches!((build, clippy), (Some(b), Some(c)) if b < c),
+                "{target}: {runs:?}"
+            );
+        }
+        assert!(runs.iter().all(|r| r.contains(&"--locked")), "{runs:?}");
     }
 
     #[test]

@@ -51,7 +51,7 @@ jobs:
           key: gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'pins.toml') }}
           restore-keys: gate-${{ runner.os }}-${{ runner.arch }}-
       - run: rustup toolchain install
-      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy
       - run: cargo install --locked cargo-deny@0.22.3
       - run: cargo xtask gate
       - if: github.event_name == 'push'

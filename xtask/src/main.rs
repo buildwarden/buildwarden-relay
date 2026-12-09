@@ -19,7 +19,8 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 const USAGE: &str = "usage: cargo xtask <command>
 
   gate                  every check below but conformance, then the tests and
-                        the Hermit builds, stopping at the first failure
+                        the Hermit channel's builds and clippy, stopping at
+                        the first failure
   check-pins [--online] hold rust-toolchain.toml and the workflows to
                         pins.toml, and check the members, the lock file's path
                         packages and the clippy and cargo configuration;

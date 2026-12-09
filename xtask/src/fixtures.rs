@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::gate::{HERMIT_TARGET_DIR, require_deny, require_hermit};
+use crate::gate::{HERMIT_TARGET_DIR, HERMIT_TARGETS, require_deny, require_hermit};
 use crate::pins::{self, Pins};
 use crate::sources;
 
@@ -79,6 +79,19 @@ const HERMIT: [Compiled; 1] = [Compiled {
     code: "E0658",
 }];
 
+/// Cases compiled only for Hermit that clippy on the Hermit channel must fail,
+/// for each Hermit target, as the gate's hermit step runs it.
+const HERMIT_CLIPPY: [Compiled; 2] = [
+    Compiled {
+        feature: "hermit-unwrap",
+        code: "clippy::unwrap_used",
+    },
+    Compiled {
+        feature: "hermit-path-exists",
+        code: "clippy::disallowed_methods",
+    },
+];
+
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
 /// scanned as relay-core's, and the rule it must be reported for.
 const SOURCES: [(&str, bool, &str); 11] = [
@@ -150,46 +163,8 @@ pub fn run(root: &Path) -> Result {
         }
     };
 
-    for case in &CLIPPY {
-        let cmd = Cmd::cargo(root)
-            .args([
-                "clippy",
-                "--locked",
-                "--package",
-                "lint-fixtures",
-                "--features",
-            ])
-            .args([
-                case.feature,
-                "--message-format=json",
-                "--",
-                "-D",
-                "warnings",
-            ]);
-        check(
-            format!("clippy, {}", case.feature),
-            compiled(cmd, case.code),
-        );
-    }
-    for case in &HERMIT {
-        let cmd = Cmd::cargo_on(&pins.hermit, root)
-            .args([
-                "check",
-                "--locked",
-                "--package",
-                "lint-fixtures",
-                "--features",
-            ])
-            .args([
-                case.feature,
-                "--message-format=json",
-                "--target-dir",
-                HERMIT_TARGET_DIR,
-            ]);
-        check(
-            format!("{}, {}", pins.hermit, case.feature),
-            compiled(cmd, case.code),
-        );
+    for (case, cmd, code) in compilations(root, &pins) {
+        check(case, compiled(cmd, code));
     }
     for (file, core, rule) in SOURCES {
         let path = root.join("lint-fixtures/sources").join(file);
@@ -215,6 +190,76 @@ pub fn run(root: &Path) -> Result {
             failed.join(", ")
         ))
     }
+}
+
+/// The compiler runs of the Rust cases, each with its name and the code it
+/// must fail with: clippy on the host; the Hermit channel's compiler on the
+/// host; and clippy on the Hermit channel for each Hermit target.
+fn compilations(root: &Path, pins: &Pins) -> Vec<(String, Cmd, &'static str)> {
+    let mut runs = Vec::new();
+    for case in &CLIPPY {
+        let cmd = Cmd::cargo(root)
+            .args([
+                "clippy",
+                "--locked",
+                "--package",
+                "lint-fixtures",
+                "--features",
+            ])
+            .args([
+                case.feature,
+                "--message-format=json",
+                "--",
+                "-D",
+                "warnings",
+            ]);
+        runs.push((format!("clippy, {}", case.feature), cmd, case.code));
+    }
+    for case in &HERMIT {
+        let cmd = Cmd::cargo_on(&pins.hermit, root)
+            .args([
+                "check",
+                "--locked",
+                "--package",
+                "lint-fixtures",
+                "--features",
+            ])
+            .args([
+                case.feature,
+                "--message-format=json",
+                "--target-dir",
+                HERMIT_TARGET_DIR,
+            ]);
+        runs.push((format!("{}, {}", pins.hermit, case.feature), cmd, case.code));
+    }
+    for target in HERMIT_TARGETS {
+        for case in &HERMIT_CLIPPY {
+            let cmd = Cmd::cargo_on(&pins.hermit, root)
+                .args([
+                    "clippy",
+                    "--locked",
+                    "--package",
+                    "lint-fixtures",
+                    "--features",
+                ])
+                .args([case.feature, "--target", target])
+                .args([
+                    "-Zbuild-std=std,panic_abort",
+                    "--message-format=json",
+                    "--target-dir",
+                    HERMIT_TARGET_DIR,
+                    "--",
+                    "-D",
+                    "warnings",
+                ]);
+            runs.push((
+                format!("{}, clippy, {target}, {}", pins.hermit, case.feature),
+                cmd,
+                case.code,
+            ));
+        }
+    }
+    runs
 }
 
 /// A compiler run that must fail, with the code among its diagnostics.
