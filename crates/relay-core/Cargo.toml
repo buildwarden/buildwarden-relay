@@ -8,5 +8,23 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+# The workspace's lints, with the nine clippy lints it denies at "forbid":
+# an `allow` or `expect` of one here, however it is written or generated, is
+# error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member,
+# so the table is written out; `cargo xtask check-pins` holds it equal to
+# Cargo.toml's [workspace.lints] with those nine at "forbid".
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+incompatible_msrv = "forbid"
+disallowed_types = "forbid"
+disallowed_methods = "forbid"
+unwrap_used = "forbid"
+expect_used = "forbid"
+panic = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"

@@ -1,0 +1,12 @@
+# A pin-check fixture: relay-core and lint-fixtures without the held lints
+# at forbid.
+[workspace]
+resolver = "3"
+members = ["crates/relay-core", "lint-fixtures"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+panic = "deny"

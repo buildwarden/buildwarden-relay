@@ -2,7 +2,8 @@
 # docs/invariants.md says what each entry enforces; there is no
 # suppression: an exception is a change to the relay's design.
 
-# The panicking lints the workspace denies do not apply to tests.
+# The panicking lints the workspace denies, and relay-core forbids, do not
+# apply to tests.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

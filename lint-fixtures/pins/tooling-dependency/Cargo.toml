@@ -1,0 +1,10 @@
+# A pin-check fixture: a relay crate depending on the tooling members.
+[workspace]
+resolver = "3"
+members = ["crates/a", "xtask", "lint-fixtures"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

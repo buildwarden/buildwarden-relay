@@ -1,10 +1,12 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
 //! toolchains, forks and tool versions are named. This holds
 //! rust-toolchain.toml and the workflows to it; it checks that every member
-//! sits where lint-sources reads it and inherits the workspace's lints, that
-//! no relay crate has a build script, that every path package in Cargo.lock
-//! is such a member, and that no clippy or cargo configuration replaces the
-//! root's. With `--online` it also checks
+//! sits where lint-sources reads it and has the workspace's lints (relay-core
+//! and lint-fixtures with the held clippy lints at forbid), that no relay
+//! crate has a build script, that every path package in Cargo.lock is such a
+//! member and no relay crate depends on a tooling member, and that no
+//! toolchain, clippy or cargo configuration replaces the root's. With
+//! `--online` it also checks
 //! each fork's tag still names its commit, and that the carried hermit-rs
 //! pins the Hermit channel.
 
@@ -47,6 +49,30 @@ impl fmt::Display for Problem {
         write!(f, "{}: {}", self.file, self.text)
     }
 }
+
+/// The clippy lints the workspace denies and relay-core forbids (Jeff, q4):
+/// in relay-core an `allow` or `expect` of one, however it is written or
+/// generated, is error E0453. The entry crates hold them at deny, where the
+/// source scan fails on their `allow` and `expect`, so that a dependency's
+/// derive or attribute macro that allows one in its own expansion compiles.
+pub const FORBIDDEN: [&str; 9] = [
+    "incompatible_msrv",
+    "disallowed_types",
+    "disallowed_methods",
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "todo",
+    "unimplemented",
+    "dbg_macro",
+];
+
+/// The members whose `[lints]` table is the workspace's with `FORBIDDEN` at
+/// forbid: relay-core, and the lint fixtures, whose `allow-forbidden` case
+/// shows that table makes each `allow` E0453. Cargo cannot raise a workspace
+/// lint for one member, so each writes the table out, and the check holds
+/// it to the workspace's.
+const FORBIDDING: [&str; 2] = ["crates/relay-core", "lint-fixtures"];
 
 pub fn read_toml(path: &Path) -> Result<Table> {
     let text = std::fs::read_to_string(path)
@@ -123,7 +149,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, their build scripts (none in relay crates), the lock file's path packages and the clippy and cargo configuration are as docs/invariants.md requires"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires"
         );
         return Ok(());
     }
@@ -154,6 +180,12 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
             ),
         });
     }
+    if root.join("rust-toolchain").exists() {
+        problems.push(Problem {
+            file: "rust-toolchain".into(),
+            text: "exists, and rustup reads it in place of rust-toolchain.toml: remove it; the host channel is named in rust-toolchain.toml alone (docs/invariants.md)".into(),
+        });
+    }
 
     let workflows = root.join(".github/workflows");
     if workflows.is_dir() {
@@ -177,7 +209,7 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
 
     let members = members(root, &mut problems)?;
     problems.extend(build_scripts(root, &members));
-    problems.extend(path_packages(root, &members)?);
+    problems.extend(lock_packages(root, &members)?);
     problems.extend(clippy_configs(root, &members));
     problems.extend(cargo_config(root)?);
     Ok(problems)
@@ -202,10 +234,36 @@ fn member_dir_allowed(dir: &str) -> bool {
             .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
-/// The members Cargo.toml lists, each checked for where it sits, for
-/// `[lints] workspace = true` and for `publish.workspace = true`.
+/// The `[lints]` table a member in `FORBIDDING` must have: the workspace's,
+/// with each lint of `FORBIDDEN` at forbid.
+fn forbidding_lints(manifest: &Table) -> Table {
+    let mut lints = manifest
+        .get("workspace")
+        .and_then(Value::as_table)
+        .and_then(|w| w.get("lints"))
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default();
+    let clippy = lints
+        .entry("clippy")
+        .or_insert_with(|| Value::Table(Table::new()));
+    if !clippy.is_table() {
+        *clippy = Value::Table(Table::new());
+    }
+    if let Value::Table(clippy) = clippy {
+        for lint in FORBIDDEN {
+            clippy.insert(lint.to_string(), Value::String("forbid".into()));
+        }
+    }
+    lints
+}
+
+/// The members Cargo.toml lists, each checked for where it sits, for its
+/// lints (`[lints] workspace = true`, or for `FORBIDDING` the workspace's
+/// table with `FORBIDDEN` at forbid) and for `publish.workspace = true`.
 fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
     let manifest = read_toml(&root.join("Cargo.toml"))?;
+    let forbidding = forbidding_lints(&manifest);
     let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -238,9 +296,25 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
         let lints = doc
             .get("lints")
             .and_then(Value::as_table)
-            .and_then(|l| l.get("workspace"))
-            .and_then(Value::as_bool);
-        if lints != Some(true) {
+            .cloned()
+            .unwrap_or_default();
+        if FORBIDDING.contains(&dir) {
+            let mut differ = Vec::new();
+            extra_keys(&lints, &forbidding, "", &mut differ);
+            extra_keys(&forbidding, &lints, "", &mut differ);
+            differ.sort();
+            differ.dedup();
+            if !differ.is_empty() {
+                problems.push(Problem {
+                    file: file.clone(),
+                    text: format!(
+                        "has a `[lints]` table that differs from the workspace's with clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
+                        FORBIDDEN.join(", "),
+                        differ.join(", ")
+                    ),
+                });
+            }
+        } else if lints.get("workspace").and_then(Value::as_bool) != Some(true) {
             problems.push(Problem {
                 file: file.clone(),
                 text: "lacks `[lints] workspace = true`: add it, so the workspace's lints apply"
@@ -307,6 +381,8 @@ fn build_scripts(root: &Path, members: &[Member]) -> Vec<Problem> {
     problems
 }
 
+/// Cargo.lock's path packages and what relay crates depend on.
+///
 /// Every package Cargo.lock has from a path (no `source`) is a member
 /// Cargo.toml lists. A path dependency that is not one would be an implicit
 /// member, or a crate outside the workspace, that neither the members' checks
@@ -315,7 +391,15 @@ fn build_scripts(root: &Path, members: &[Member]) -> Vec<Problem> {
 /// ("package collision in the lockfile"), so the pair is its identity: a
 /// crate elsewhere that takes a member's name has another version, and is
 /// found.
-fn path_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
+///
+/// And no relay crate depends on a member outside `crates/`, xtask or
+/// lint-fixtures: xtask is held to the lints but not to the filesystem and
+/// process bans, and lint-sources reads neither, so code a relay crate
+/// linked from one would escape them. Cargo.lock lists each package's
+/// dependencies by name, adding the version when the name is not unique and
+/// the source when the pair is not: one without a source that names a
+/// tooling member's name, and its version if it gives one, is that member.
+fn lock_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
     let lock = root.join("Cargo.lock");
     if !lock.exists() {
         return Ok(vec![Problem {
@@ -334,20 +418,56 @@ fn path_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
     {
         let name = string(package, "name", "Cargo.lock [[package]]")?;
         let version = string(package, "version", "Cargo.lock [[package]]")?;
-        if package.get("source").is_none()
-            && !members
-                .iter()
-                .any(|m| m.name == name && m.version == version)
-        {
+        if package.get("source").is_some() {
+            continue;
+        }
+        let Some(member) = members
+            .iter()
+            .find(|m| m.name == name && m.version == version)
+        else {
             problems.push(Problem {
                 file: "Cargo.lock".into(),
                 text: format!(
                     "has the path package {name} {version}, which is not a member Cargo.toml lists: list it as a member under crates/, or remove the path dependency on it"
                 ),
             });
+            continue;
+        };
+        if !member.dir.starts_with("crates/") {
+            continue;
+        }
+        for dependency in package
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if let Some(tooling) = tooling_member(dependency, members) {
+                problems.push(Problem {
+                    file: format!("{}/Cargo.toml", member.dir),
+                    text: format!(
+                        "depends on {}, the workspace's {} member, which is not relay code: lint-sources does not read it and the filesystem and process bans do not hold it; remove the dependency, and put code the relay needs in a crate under crates/ (docs/invariants.md)",
+                        tooling.name, tooling.dir
+                    ),
+                });
+            }
         }
     }
     Ok(problems)
+}
+
+/// The member outside `crates/` that one entry of a Cargo.lock package's
+/// `dependencies` names, if any: `name`, `name version`, or with a source
+/// in parentheses after, which no path package has.
+fn tooling_member<'a>(dependency: &str, members: &'a [Member]) -> Option<&'a Member> {
+    let mut parts = dependency.split_whitespace();
+    let (Some(name), version, None) = (parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    members.iter().find(|m| {
+        !m.dir.starts_with("crates/") && m.name == name && version.is_none_or(|v| v == m.version)
+    })
 }
 
 /// Clippy reads the first `.clippy.toml` or `clippy.toml` it finds from a
@@ -763,6 +883,31 @@ mod tests {
                 "target.x86_64-unknown-linux-gnu.rustflags",
             ]
         );
+    }
+
+    #[test]
+    fn a_dependency_on_a_tooling_member() {
+        let member = |dir: &str, name: &str| Member {
+            dir: dir.into(),
+            name: name.into(),
+            version: "0.0.0".into(),
+            build_key: false,
+        };
+        let members = [
+            member("crates/relay-core", "relay-core"),
+            member("xtask", "xtask"),
+            member("lint-fixtures", "lint-fixtures"),
+        ];
+        let found = |dependency: &str| tooling_member(dependency, &members).map(|m| &*m.dir);
+        assert_eq!(found("xtask"), Some("xtask"));
+        assert_eq!(found("lint-fixtures 0.0.0"), Some("lint-fixtures"));
+        assert_eq!(found("xtask 0.1.0"), None);
+        assert_eq!(
+            found("xtask 0.0.0 (registry+https://github.com/rust-lang/crates.io-index)"),
+            None
+        );
+        assert_eq!(found("relay-core"), None);
+        assert_eq!(found("toml"), None);
     }
 
     #[test]

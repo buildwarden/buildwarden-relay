@@ -73,21 +73,6 @@ const CLIPPY: [Compiled; 13] = [
     },
 ];
 
-/// The lints the workspace forbids (Cargo.toml): the `allow-forbidden` case
-/// allows each, and each `allow` must be error E0453, so that one set back to
-/// deny, which an `allow` overrides, is found.
-const FORBIDDEN: [&str; 9] = [
-    "incompatible_msrv",
-    "disallowed_types",
-    "disallowed_methods",
-    "unwrap_used",
-    "expect_used",
-    "panic",
-    "todo",
-    "unimplemented",
-    "dbg_macro",
-];
-
 /// Cases the Hermit channel's compiler must reject.
 const HERMIT: [Compiled; 1] = [Compiled {
     feature: "syntax-after-msrv",
@@ -140,8 +125,13 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 13] = [
+const PINS: [(&str, &str, &str); 18] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
+    (
+        "legacy-toolchain",
+        "rust-toolchain",
+        "in place of rust-toolchain.toml",
+    ),
     (
         "member-lints",
         "crates/a/Cargo.toml",
@@ -162,6 +152,22 @@ const PINS: [(&str, &str, &str); 13] = [
         "path-package-named-like-member",
         "Cargo.lock",
         "the path package a 0.1.0",
+    ),
+    (
+        "core-lints",
+        "crates/relay-core/Cargo.toml",
+        "differs from the workspace's",
+    ),
+    ("core-lints", "lint-fixtures/Cargo.toml", "at clippy.panic"),
+    (
+        "tooling-dependency",
+        "crates/a/Cargo.toml",
+        "depends on xtask",
+    ),
+    (
+        "tooling-dependency",
+        "crates/a/Cargo.toml",
+        "depends on lint-fixtures",
     ),
     ("build-script", "crates/a/build.rs", "a build script"),
     ("build-script", "crates/b/Cargo.toml", "`package.build`"),
@@ -306,7 +312,9 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
 }
 
 /// Clippy on the `allow-forbidden` case must fail with E0453 for each lint
-/// in `FORBIDDEN`.
+/// in `pins::FORBIDDEN`. lint-fixtures has relay-core's `[lints]` table,
+/// which check-pins holds to the workspace's with those at forbid, so one set
+/// back to deny there, which an `allow` overrides, is found.
 fn forbidden(root: &Path) -> Result {
     let cmd = Cmd::cargo(root).args([
         "clippy",
@@ -326,7 +334,7 @@ fn forbidden(root: &Path) -> Result {
         return Err(format!("`{shown}` passed; it must fail with E0453"));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let missing: Vec<&str> = FORBIDDEN
+    let missing: Vec<&str> = pins::FORBIDDEN
         .into_iter()
         .filter(|lint| !overruled(&stdout, lint))
         .collect();
@@ -334,7 +342,7 @@ fn forbidden(root: &Path) -> Result {
         Ok(())
     } else {
         Err(format!(
-            "`{shown}` did not fail with E0453 for clippy::{}: set each to \"forbid\" in Cargo.toml's [workspace.lints.clippy]",
+            "`{shown}` did not fail with E0453 for clippy::{}: set each to \"forbid\" in the [lints.clippy] tables of crates/relay-core/Cargo.toml and lint-fixtures/Cargo.toml",
             missing.join(", clippy::")
         ))
     }

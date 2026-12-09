@@ -1,0 +1,16 @@
+[package]
+name = "lint-fixtures"
+version = "0.0.0"
+edition = "2024"
+publish.workspace = true
+
+[lints.clippy]
+unwrap_used = "forbid"
+panic = "deny"
+incompatible_msrv = "forbid"
+disallowed_types = "forbid"
+disallowed_methods = "forbid"
+expect_used = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"

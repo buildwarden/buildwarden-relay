@@ -11,7 +11,8 @@ triggers:
   seam: [conformance/]
   # The relay's code and everything that enforces its invariants: a branch
   # that changes one raises the security trigger, so relaxing one reaches
-  # Jeff. .cargo/ holds the alias that says what `cargo xtask` runs.
+  # Jeff. .cargo/ holds the alias that says what `cargo xtask` runs; a
+  # legacy rust-toolchain file would replace rust-toolchain.toml.
   security: [crates/, xtask/, Cargo.toml, Cargo.lock, rust-toolchain.toml,
-             pins.toml, clippy.toml, deny.toml, .cargo/, .github/, SECURITY.md,
-             loop-profile.yaml]
+             rust-toolchain, pins.toml, clippy.toml, deny.toml, .cargo/,
+             .github/, SECURITY.md, loop-profile.yaml]

@@ -22,8 +22,9 @@ const USAGE: &str = "usage: cargo xtask <command>
                         the Hermit channel's builds and clippy, stopping at
                         the first failure
   check-pins [--online] hold rust-toolchain.toml and the workflows to
-                        pins.toml, and check the members and their build
-                        scripts, the lock file's path packages and the clippy
+                        pins.toml, and check the members, their lints and
+                        build scripts, the lock file's path packages and the
+                        relay crates' dependencies, and the toolchain, clippy
                         and cargo configuration;
                         --online also checks the forks' tags and the Hermit
                         channel against hermit-rs

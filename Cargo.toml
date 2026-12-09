@@ -29,19 +29,24 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# The lints below "all" and "pedantic" are forbidden, not denied: an `allow`
-# or `expect` of one, in whatever form it is written or generated, is error
-# E0453, so no code can lower them. The groups are held by `-D warnings`, and
-# their suppression by the source scan (docs/invariants.md, "No suppression").
+# The lints below "all" and "pedantic" are denied here, which is what the
+# entry crates (relay-native, relay-hermit) and xtask have: the source scan
+# fails on an `allow` or `expect` of one in relay code, and a dependency's
+# macro may allow one in its own expansion (clap's derive, tokio's attribute
+# macros). relay-core and lint-fixtures write this table out with these nine
+# at "forbid", so that in relay-core an `allow` of one, however it is written
+# or generated, is error E0453 (Jeff, q4); `cargo xtask check-pins` holds
+# their tables to this one. The groups are held by `-D warnings`, and their
+# suppression by the source scan (docs/invariants.md, "No suppression").
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-incompatible_msrv = "forbid"
-disallowed_types = "forbid"
-disallowed_methods = "forbid"
-unwrap_used = "forbid"
-expect_used = "forbid"
-panic = "forbid"
-todo = "forbid"
-unimplemented = "forbid"
-dbg_macro = "forbid"
+incompatible_msrv = "deny"
+disallowed_types = "deny"
+disallowed_methods = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
