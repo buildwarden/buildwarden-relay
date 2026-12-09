@@ -2,12 +2,13 @@
 
 What the relay's code may never do, and the check that enforces each. Every
 check runs in `cargo xtask gate`, which the loop's fast gate and CI's `gate`
-job run; each one is itself tested by a lint fixture that must fail with that
-check's lint (`cargo xtask lint-fixtures`), unless its section names it as
-having none. There is no suppression mechanism: no `allow`, no exemption
-list, and the gate fails on each way of making one ("No suppression"). An
-exception is a change to the relay's design, and every file below raises the
-loop's security trigger when it changes.
+job run, but `check-pins --online`, which CI runs weekly. A check is tested
+by a lint fixture that must fail with that check's lint (`cargo xtask
+lint-fixtures`) where its section names one; where it says "no fixture", it
+is not. There is no exemption list and no sanctioned `allow`: "No
+suppression" says which ways of lowering a lint the gate fails on, and the one
+it does not yet. An exception is a change to the relay's design, and every
+file below raises the loop's security trigger when it changes.
 
 "Relay code" is every crate under `crates/`. `xtask/` is contributor tooling
 that runs on the host and is held to the lints but not to the filesystem and
@@ -15,20 +16,25 @@ process bans; `lint-fixtures/` holds the cases and compiles to nothing. No
 other member, and no path dependency that is not a member, may exist
 (`cargo xtask check-pins`), so no code the relay links escapes the checks.
 
-Clippy sees the cfg branches the gate compiles: the host's, and on the Hermit
-channel those of `x86_64-unknown-hermit` and `aarch64-unknown-hermit`. The
-source scan reads every cfg branch and macro input, but only for what it
-scans for: the paths, the keyword and the attributes its rows below name.
-What clippy alone bans (`Path`'s filesystem methods, `std::env`'s, the
-panicking calls) is checked in the branches the gate compiles; in a branch
-for another system (`cfg(windows)`, `cfg(target_os = "macos")`) it is not.
+Clippy sees the cfg branches the gate compiles: the host's target
+(`x86_64-unknown-linux-gnu` in CI), in the dev profile, with each crate's
+default features, and on the Hermit channel those of `x86_64-unknown-hermit`
+and `aarch64-unknown-hermit`. The source scan reads every cfg branch and macro
+input, but only for what it scans for: the paths, the keyword and the
+attributes its rows below name. What clippy alone bans (`Path`'s filesystem
+methods, `std::env`'s, the panicking calls) is checked in the branches the
+gate compiles, and not in code under a cfg it does not set: another system
+(`cfg(windows)`, `cfg(target_os = "macos")`), another target environment
+(`cfg(target_env = "musl")`), `cfg(not(debug_assertions))`, or a feature that
+is not a default. The one cfg that is set in every build but clippy's,
+`clippy`, may not be named ("No suppression").
 
 ## No `unsafe`
 
 | Check | Where |
 |---|---|
 | `unsafe_code = "forbid"` for every member | `Cargo.toml`, `[workspace.lints.rust]` |
-| `#![forbid(unsafe_code)]` at each relay crate's root | `crates/*/src/{lib,main}.rs` |
+| `#![forbid(unsafe_code)]` at each relay crate's root (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
 | The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input | `cargo xtask lint-sources` |
 
 Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`.
@@ -41,7 +47,7 @@ RELAY-07).
 
 | Check | Where |
 |---|---|
-| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, denied, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
+| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, forbidden, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
 | A path or `use` of `std::fs`, `std::os::*::fs`, `tokio::fs`, `async_std::fs` or `smol::fs`, in every cfg branch and macro input | `cargo xtask lint-sources` |
 | tokio's `fs` and `full` features | `deny.toml`, `[[bans.features]]` |
 
@@ -54,7 +60,7 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 
 | Check | Where |
 |---|---|
-| `std::process::{Command, Child, Stdio}` and `Command::new`, denied, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
+| `std::process::{Command, Child, Stdio}` and `Command::new`, forbidden, on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
 | A path or `use` of those, of `std::os::*::process`, `tokio::process`, `async_process` or `smol::process`, a glob that brings one in, or a name bound to a module that holds one | `cargo xtask lint-sources` |
 | tokio's `process` and `full` features | `deny.toml`, `[[bans.features]]` |
 
@@ -67,7 +73,7 @@ Fixtures: `process-command` (clippy); `sources/process_alias.rs`,
 
 | Check | Where |
 |---|---|
-| `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` denied; the panicking ones allowed in tests | `Cargo.toml`, `[workspace.lints.clippy]`; `clippy.toml` |
+| `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` forbidden; the panicking ones not applied to tests (`clippy.toml`) | `Cargo.toml`, `[workspace.lints.clippy]`; `clippy.toml` |
 | Clippy's `all` and `pedantic` groups, run with `-D warnings`, on the host and for both Hermit targets | the same; `cargo xtask gate`'s clippy and hermit steps |
 
 A pedantic lint that proves noise is turned off by name, in a pull request that
@@ -78,17 +84,26 @@ Fixtures: `unwrap`, `expect`, `panic`, `todo`, `unimplemented`, `dbg`;
 
 ## No suppression
 
-Every lint above holds wherever it is set, and nothing in the repository may
-lower one for some code.
+No relay code may lower a lint the workspace holds, or hide code from clippy.
 
 | Check | Where |
 |---|---|
-| An `allow` or `expect` attribute, also inside `cfg_attr`, that names a clippy lint, `unsafe_code` or `warnings`, and `clippy::msrv`, which moves the bound `incompatible_msrv` checks, in relay code, in every cfg branch and macro input | `cargo xtask lint-sources` |
+| `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a build script), is compile error E0453, in every member | `Cargo.toml`, `[workspace.lints]` |
+| An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which moves the bound `incompatible_msrv` checks; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch | `cargo xtask lint-sources` |
 | No `clippy.toml` but the root's and xtask's, and no `.clippy.toml`, in any member's directory or above it: clippy reads the nearest, which would replace the root's bans | `cargo xtask check-pins` |
-| `.cargo/config.toml` sets no `rustflags` (a `-A` there allows a lint) and no `CLIPPY_` variable under `[env]` (`CLIPPY_CONF_DIR` points clippy at another configuration) | the same |
+| `.cargo/config.toml` holds the `xtask` alias and nothing else, and `.cargo/config` does not exist: any other key (`rustflags`, `[env]`'s `CLIPPY_CONF_DIR`, a `rustc-wrapper`) can change what rustc or clippy enforces | the same |
 
-Fixtures: `sources/lint_allow.rs`, `sources/lint_expect_cfg_attr.rs`,
-`sources/clippy_msrv.rs`; `pins/clippy-toml`, `pins/cargo-config`.
+Not checked: an `allow` of a `warn` lint that the source does not spell out
+(a procedural macro that builds it from strings); and a build script in a
+relay crate, which can set the environment clippy reads for that crate
+(`cargo::rustc-env=CLIPPY_CONF_DIR=...`), pointing it at a configuration
+without the bans.
+
+Fixtures: `allow-forbidden` (clippy, E0453 for each forbidden lint);
+`sources/lint_allow.rs`, `sources/lint_expect_cfg_attr.rs`,
+`sources/lint_allow_raw.rs`, `sources/lint_allow_macro.rs`,
+`sources/clippy_msrv.rs`, `sources/cfg_not_clippy.rs`; `pins/clippy-toml`,
+`pins/cargo-config`.
 
 ## Nothing newer than Hermit can compile
 
@@ -130,9 +145,10 @@ Fixtures: `deny/banned` and `deny/banned-feature` (`banned`), `deny/duplicate`
 | Check | Where |
 |---|---|
 | `rust-toolchain.toml` names `pins.toml`'s host channel | `cargo xtask check-pins` |
-| A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give | the same |
-| Every member sits under `crates/` (or is `xtask` or `lint-fixtures`) and has `[lints] workspace = true` and `publish.workspace = true`; every path package in `Cargo.lock` is such a member | the same |
-| Each fork's tag still names its commit, and `hermit-rs` at that commit still pins the Hermit channel | `cargo xtask check-pins --online`, weekly and on demand in CI |
+| A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give (no fixture: xtask's unit tests) | the same |
+| Every member sits under `crates/` (or is `xtask` or `lint-fixtures`) and has `[lints] workspace = true` and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both) | the same |
+| Each fork's tag still names its commit, and `hermit-rs` at that commit still pins the Hermit channel (no fixture: it reads the forks' repositories) | `cargo xtask check-pins --online`, weekly and on demand in CI |
 
 Fixtures: `pins/toolchain-mismatch`, `pins/member-lints`, `pins/member-publish`,
-`pins/member-outside-crates`, `pins/implicit-member`.
+`pins/member-outside-crates`, `pins/implicit-member`,
+`pins/path-package-named-like-member`.

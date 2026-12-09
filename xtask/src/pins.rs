@@ -181,10 +181,12 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     Ok(problems)
 }
 
-/// One workspace member: its directory and its package's name.
+/// One workspace member: its directory, and its package's name and version,
+/// which are what Cargo.lock knows a path package by.
 struct Member {
     dir: String,
     name: String,
+    version: String,
 }
 
 /// Whether a member may sit at dir: relay code under `crates/<name>`, where
@@ -207,6 +209,13 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let workspace_version = manifest
+        .get("workspace")
+        .and_then(Value::as_table)
+        .and_then(|w| w.get("package"))
+        .and_then(Value::as_table)
+        .and_then(|p| p.get("version"))
+        .and_then(Value::as_str);
     let mut members = Vec::new();
     for dir in listed {
         let Some(dir) = dir.as_str() else {
@@ -246,9 +255,21 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
                 text: "lacks `publish.workspace = true`: add it under [package]".into(),
             });
         }
+        let version = match package.and_then(|p| p.get("version")) {
+            Some(Value::String(version)) => Some(version.as_str()),
+            Some(Value::Table(t)) if t.get("workspace").and_then(Value::as_bool) == Some(true) => {
+                workspace_version
+            }
+            // Cargo's default when a package names none.
+            None => Some("0.0.0"),
+            Some(_) => None,
+        };
         members.push(Member {
             dir: dir.to_string(),
             name: string(package.unwrap_or(&Table::new()), "name", &file)?.to_string(),
+            version: version
+                .ok_or_else(|| format!("{file} has a version check-pins cannot read"))?
+                .to_string(),
         });
     }
     Ok(members)
@@ -257,7 +278,11 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
 /// Every package Cargo.lock has from a path (no `source`) is a member
 /// Cargo.toml lists. A path dependency that is not one would be an implicit
 /// member, or a crate outside the workspace, that neither the members' checks
-/// above nor lint-sources reads.
+/// above nor lint-sources reads. Cargo.lock records a path package by name
+/// and version alone, and cargo refuses two path packages that share both
+/// ("package collision in the lockfile"), so the pair is its identity: a
+/// crate elsewhere that takes a member's name has another version, and is
+/// found.
 fn path_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
     let lock = root.join("Cargo.lock");
     if !lock.exists() {
@@ -276,11 +301,16 @@ fn path_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
         .filter_map(Value::as_table)
     {
         let name = string(package, "name", "Cargo.lock [[package]]")?;
-        if package.get("source").is_none() && !members.iter().any(|m| m.name == name) {
+        let version = string(package, "version", "Cargo.lock [[package]]")?;
+        if package.get("source").is_none()
+            && !members
+                .iter()
+                .any(|m| m.name == name && m.version == version)
+        {
             problems.push(Problem {
                 file: "Cargo.lock".into(),
                 text: format!(
-                    "has the path package {name}, which is not a member Cargo.toml lists: list it as a member under crates/, or remove the path dependency on it"
+                    "has the path package {name} {version}, which is not a member Cargo.toml lists: list it as a member under crates/, or remove the path dependency on it"
                 ),
             });
         }
@@ -323,31 +353,36 @@ fn clippy_configs(root: &Path, members: &[Member]) -> Vec<Problem> {
     problems
 }
 
-/// `.cargo/config.toml` sets no `rustflags` (a `-A` there allows a held lint)
-/// and no `CLIPPY_` variable under `[env]` (`CLIPPY_CONF_DIR` points clippy at
-/// another configuration).
+/// The whole of `.cargo/config.toml`: the alias that runs xtask. Any other
+/// key (rustflags, `[env]`, a `rustc-wrapper`, another rustc, an `include`)
+/// can change what rustc or clippy enforces for some code, so the file is
+/// held to exactly this, and the legacy `.cargo/config` may not exist.
+const CARGO_CONFIG: &str = r#"
+[alias]
+xtask = "run --locked --quiet --package xtask --"
+"#;
+
 fn cargo_config(root: &Path) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
-    for file in [".cargo/config.toml", ".cargo/config"] {
-        let path = root.join(file);
-        if !path.exists() {
-            continue;
-        }
+    let allowed = CARGO_CONFIG
+        .parse::<Table>()
+        .map_err(|e| format!("xtask's CARGO_CONFIG does not parse: {e}"))?;
+    if root.join(".cargo/config").exists() {
+        problems.push(Problem {
+            file: ".cargo/config".into(),
+            text: "exists, and cargo reads it: remove it; .cargo/config.toml holds the xtask alias alone (docs/invariants.md)".into(),
+        });
+    }
+    let path = root.join(".cargo/config.toml");
+    if path.exists() {
         let doc = read_toml(&path)?;
         let mut keys = Vec::new();
-        rustflags(&doc, "", &mut keys);
-        if let Some(env) = doc.get("env").and_then(Value::as_table) {
-            keys.extend(
-                env.keys()
-                    .filter(|k| k.starts_with("CLIPPY_"))
-                    .map(|k| format!("env.{k}")),
-            );
-        }
+        extra_keys(&doc, &allowed, "", &mut keys);
         for key in keys {
             problems.push(Problem {
-                file: file.into(),
+                file: ".cargo/config.toml".into(),
                 text: format!(
-                    "sets {key}, which changes what clippy or rustc enforces: remove it; an exception is a change to the relay's design (docs/invariants.md)"
+                    "sets {key}: it may hold only `[alias] xtask = \"run --locked --quiet --package xtask --\"`, since any other key can change what rustc or clippy enforces; remove it, as an exception is a change to the relay's design (docs/invariants.md)"
                 ),
             });
         }
@@ -355,14 +390,18 @@ fn cargo_config(root: &Path) -> Result<Vec<Problem>> {
     Ok(problems)
 }
 
-/// Every `rustflags` key in a cargo configuration table, by its dotted path.
-fn rustflags(table: &Table, prefix: &str, out: &mut Vec<String>) {
+/// Each key of a configuration table, by its dotted path down to the values,
+/// that the allowed table does not hold with the same value.
+fn extra_keys(table: &Table, allowed: &Table, prefix: &str, out: &mut Vec<String>) {
     for (key, value) in table {
         let path = format!("{prefix}{key}");
-        if key == "rustflags" {
-            out.push(path);
-        } else if let Some(inner) = value.as_table() {
-            rustflags(inner, &format!("{path}."), out);
+        match (value, allowed.get(key)) {
+            (Value::Table(inner), Some(Value::Table(want))) => {
+                extra_keys(inner, want, &format!("{path}."), out);
+            }
+            (Value::Table(inner), _) => extra_keys(inner, &Table::new(), &format!("{path}."), out),
+            (_, Some(want)) if want == value => {}
+            _ => out.push(path),
         }
     }
 }
@@ -669,6 +708,28 @@ mod tests {
         assert_eq!(
             texts("run: cargo install --locked --version 0.22.3 cargo-deny"),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn cargo_config_holds_the_alias_alone() {
+        let allowed: Table = CARGO_CONFIG.parse().unwrap();
+        let extra = |text: &str| {
+            let mut keys = Vec::new();
+            extra_keys(&text.parse().unwrap(), &allowed, "", &mut keys);
+            keys
+        };
+        assert_eq!(extra(CARGO_CONFIG), Vec::<String>::new());
+        assert_eq!(
+            extra(
+                "[alias]\nxtask = \"run --package xtask --\"\nclippy = \"check\"\n[build]\nrustc-wrapper = \"w\"\n[target.x86_64-unknown-linux-gnu]\nrustflags = [\"-A\", \"warnings\"]\n"
+            ),
+            vec![
+                "alias.clippy",
+                "alias.xtask",
+                "build.rustc-wrapper",
+                "target.x86_64-unknown-linux-gnu.rustflags",
+            ]
         );
     }
 

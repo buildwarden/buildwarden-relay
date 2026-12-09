@@ -8,6 +8,8 @@
 //! `sources/` for the source scan, `deny/` for cargo-deny and `pins/` for the
 //! pin check.
 
+#[cfg(feature = "allow-forbidden")]
+pub mod allow_forbidden;
 #[cfg(feature = "api-after-msrv")]
 pub mod api_after_msrv;
 #[cfg(feature = "dbg")]

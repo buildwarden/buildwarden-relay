@@ -73,6 +73,21 @@ const CLIPPY: [Compiled; 13] = [
     },
 ];
 
+/// The lints the workspace forbids (Cargo.toml): the `allow-forbidden` case
+/// allows each, and each `allow` must be error E0453, so that one set back to
+/// deny, which an `allow` overrides, is found.
+const FORBIDDEN: [&str; 9] = [
+    "incompatible_msrv",
+    "disallowed_types",
+    "disallowed_methods",
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "todo",
+    "unimplemented",
+    "dbg_macro",
+];
+
 /// Cases the Hermit channel's compiler must reject.
 const HERMIT: [Compiled; 1] = [Compiled {
     feature: "syntax-after-msrv",
@@ -94,7 +109,7 @@ const HERMIT_CLIPPY: [Compiled; 2] = [
 
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
 /// scanned as relay-core's, and the rule it must be reported for.
-const SOURCES: [(&str, bool, &str); 11] = [
+const SOURCES: [(&str, bool, &str); 14] = [
     ("tokio_fs.rs", false, "tokio::fs"),
     ("cfg_branch.rs", false, "std::fs"),
     ("os_fs.rs", false, "std::os::*::fs"),
@@ -106,6 +121,9 @@ const SOURCES: [(&str, bool, &str); 11] = [
     ("lint_allow.rs", false, sources::SUPPRESSION),
     ("lint_expect_cfg_attr.rs", false, sources::SUPPRESSION),
     ("clippy_msrv.rs", false, sources::SUPPRESSION),
+    ("lint_allow_raw.rs", false, sources::SUPPRESSION),
+    ("lint_allow_macro.rs", false, sources::SUPPRESSION),
+    ("cfg_not_clippy.rs", false, sources::SUPPRESSION),
 ];
 
 /// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
@@ -122,7 +140,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 9] = [
+const PINS: [(&str, &str, &str); 11] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "member-lints",
@@ -140,10 +158,16 @@ const PINS: [(&str, &str, &str); 9] = [
         "the member helpers/a",
     ),
     ("implicit-member", "Cargo.lock", "the path package evil"),
+    (
+        "path-package-named-like-member",
+        "Cargo.lock",
+        "the path package a 0.1.0",
+    ),
     ("clippy-toml", "crates/a/clippy.toml", "replaces the root"),
     ("clippy-toml", ".clippy.toml", "replaces the root"),
     ("cargo-config", ".cargo/config.toml", "build.rustflags"),
     ("cargo-config", ".cargo/config.toml", "env.CLIPPY_CONF_DIR"),
+    ("cargo-config", ".cargo/config.toml", "build.rustc-wrapper"),
 ];
 
 pub fn run(root: &Path) -> Result {
@@ -166,6 +190,7 @@ pub fn run(root: &Path) -> Result {
     for (case, cmd, code) in compilations(root, &pins) {
         check(case, compiled(cmd, code));
     }
+    check("clippy, allow-forbidden".into(), forbidden(root));
     for (file, core, rule) in SOURCES {
         let path = root.join("lint-fixtures/sources").join(file);
         check(format!("lint-sources, {file}"), scanned(&path, core, rule));
@@ -276,6 +301,50 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
             String::from_utf8_lossy(&output.stderr).trim()
         )),
     }
+}
+
+/// Clippy on the `allow-forbidden` case must fail with E0453 for each lint
+/// in `FORBIDDEN`.
+fn forbidden(root: &Path) -> Result {
+    let cmd = Cmd::cargo(root).args([
+        "clippy",
+        "--locked",
+        "--package",
+        "lint-fixtures",
+        "--features",
+        "allow-forbidden",
+        "--message-format=json",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    let shown = cmd.shown().to_string();
+    let output = cmd.output()?;
+    if output.status.success() {
+        return Err(format!("`{shown}` passed; it must fail with E0453"));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let missing: Vec<&str> = FORBIDDEN
+        .into_iter()
+        .filter(|lint| !overruled(&stdout, lint))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{shown}` did not fail with E0453 for clippy::{}: set each to \"forbid\" in Cargo.toml's [workspace.lints.clippy]",
+            missing.join(", clippy::")
+        ))
+    }
+}
+
+/// Whether compiler messages, one JSON object a line, hold an E0453 for an
+/// `allow` of the clippy lint.
+fn overruled(messages: &str, lint: &str) -> bool {
+    let says = format!("\"message\":\"allow(clippy::{lint}) incompatible with previous forbid\"");
+    messages
+        .lines()
+        .any(|l| l.contains("\"code\":{\"code\":\"E0453\"") && l.contains(&says))
 }
 
 fn scanned(path: &Path, core: bool, rule: &str) -> Result {

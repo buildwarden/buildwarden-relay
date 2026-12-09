@@ -27,6 +27,7 @@ api-after-msrv = []
 syntax-after-msrv = []
 hermit-unwrap = []
 hermit-path-exists = []
+allow-forbidden = []
 
 [lints]
 workspace = true

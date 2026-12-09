@@ -1,0 +1,11 @@
+# A pin-check fixture: a path package outside the workspace that takes a member's name.
+[workspace]
+resolver = "3"
+members = ["crates/a"]
+exclude = ["elsewhere"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
