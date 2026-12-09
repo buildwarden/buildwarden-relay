@@ -1,0 +1,10 @@
+# A pin-check fixture: clippy configurations that replace the root one.
+[workspace]
+resolver = "3"
+members = ["crates/a"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

@@ -20,10 +20,13 @@ const USAGE: &str = "usage: cargo xtask <command>
 
   gate                  every check below but conformance, then the tests and
                         the Hermit builds, stopping at the first failure
-  check-pins [--online] hold rust-toolchain.toml, the workflows and the
-                        members to pins.toml; --online also checks the forks'
-                        tags and the Hermit channel against hermit-rs
-  lint-sources          scan crates/*/src for filesystem, process and unsafe use
+  check-pins [--online] hold rust-toolchain.toml and the workflows to
+                        pins.toml, and check the members, the lock file's path
+                        packages and the clippy and cargo configuration;
+                        --online also checks the forks' tags and the Hermit
+                        channel against hermit-rs
+  lint-sources          scan crates/*/src for filesystem, process and unsafe
+                        use and for lint suppressions
   lint-fixtures         require each lint fixture to fail with its own lint
   conformance           build the pinned conformance suites and run each against
                         every target in conformance/targets";

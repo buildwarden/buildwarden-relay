@@ -1,0 +1,17 @@
+# Two versions of one crate (deny.toml's multiple-versions): cargo-deny
+# reports `duplicate`.
+# The two are kept out of the fixture's workspace: two members may not
+# share a name.
+[workspace]
+exclude = ["one", "two"]
+
+[package]
+name = "fixture-duplicate"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+dup-one = { package = "fixture-dup", path = "one" }
+dup-two = { package = "fixture-dup", path = "two" }

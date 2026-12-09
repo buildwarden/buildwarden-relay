@@ -1,0 +1,2 @@
+# Read before clippy.toml at the same level.
+allow-unwrap-in-tests = true

@@ -14,7 +14,8 @@ targets = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ]
-all-features = false
+# Every feature of every crate, so nothing banned waits behind one.
+all-features = true
 no-default-features = false
 
 [advisories]

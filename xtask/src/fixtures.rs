@@ -81,7 +81,7 @@ const HERMIT: [Compiled; 1] = [Compiled {
 
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
 /// scanned as relay-core's, and the rule it must be reported for.
-const SOURCES: [(&str, bool, &str); 8] = [
+const SOURCES: [(&str, bool, &str); 11] = [
     ("tokio_fs.rs", false, "tokio::fs"),
     ("cfg_branch.rs", false, "std::fs"),
     ("os_fs.rs", false, "std::os::*::fs"),
@@ -90,19 +90,48 @@ const SOURCES: [(&str, bool, &str); 8] = [
     ("in_macro.rs", false, "std::fs"),
     ("unsafe_keyword.rs", false, sources::UNSAFE),
     ("feature_gate.rs", true, sources::FEATURE_GATE),
+    ("lint_allow.rs", false, sources::SUPPRESSION),
+    ("lint_expect_cfg_attr.rs", false, sources::SUPPRESSION),
+    ("clippy_msrv.rs", false, sources::SUPPRESSION),
 ];
 
 /// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
 /// must fail with.
-const DENY: [(&str, &str); 3] = [
+const DENY: [(&str, &str); 7] = [
     ("banned", "banned"),
+    ("banned-feature", "banned"),
+    ("tokio-feature", "feature-banned"),
+    ("duplicate", "duplicate"),
+    ("wildcard", "wildcard"),
     ("git-source", "source-not-allowed"),
     ("licence", "rejected"),
 ];
 
-/// Pin-check cases: the directory under lint-fixtures/pins, and the file the
-/// check must name.
-const PINS: [(&str, &str); 1] = [("toolchain-mismatch", "rust-toolchain.toml")];
+/// Pin-check cases: the directory under lint-fixtures/pins, the file the
+/// check must name, and a part of what it must say.
+const PINS: [(&str, &str, &str); 9] = [
+    ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
+    (
+        "member-lints",
+        "crates/a/Cargo.toml",
+        "`[lints] workspace = true`",
+    ),
+    (
+        "member-publish",
+        "crates/a/Cargo.toml",
+        "`publish.workspace = true`",
+    ),
+    (
+        "member-outside-crates",
+        "Cargo.toml",
+        "the member helpers/a",
+    ),
+    ("implicit-member", "Cargo.lock", "the path package evil"),
+    ("clippy-toml", "crates/a/clippy.toml", "replaces the root"),
+    ("clippy-toml", ".clippy.toml", "replaces the root"),
+    ("cargo-config", ".cargo/config.toml", "build.rustflags"),
+    ("cargo-config", ".cargo/config.toml", "env.CLIPPY_CONF_DIR"),
+];
 
 pub fn run(root: &Path) -> Result {
     let pins = Pins::load(root)?;
@@ -169,8 +198,11 @@ pub fn run(root: &Path) -> Result {
     for (dir, code) in DENY {
         check(format!("cargo-deny, {dir}"), denied(root, dir, code));
     }
-    for (dir, file) in PINS {
-        check(format!("check-pins, {dir}"), pinned(root, dir, file));
+    for (dir, file, says) in PINS {
+        check(
+            format!("check-pins, {dir}, {file}"),
+            pinned(root, dir, file, says),
+        );
     }
 
     if failed.is_empty() {
@@ -287,16 +319,20 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
     Ok(())
 }
 
-/// The pin check, on the fixture directory, must name the file.
-fn pinned(root: &Path, dir: &str, file: &str) -> Result {
+/// The pin check, on the fixture directory, must name the file and say
+/// what is wrong with it.
+fn pinned(root: &Path, dir: &str, file: &str, says: &str) -> Result {
     let dir = root.join("lint-fixtures/pins").join(dir);
     let pins = Pins::load(&dir)?;
     let problems = pins::problems(&dir, &pins)?;
-    if problems.iter().any(|p| p.file == file) {
+    if problems
+        .iter()
+        .any(|p| p.file == file && p.text.contains(says))
+    {
         Ok(())
     } else {
         Err(format!(
-            "the pin check reported {problems:?}, not a problem in {file}"
+            "the pin check reported {problems:?}, not a problem in {file} that says {says:?}"
         ))
     }
 }

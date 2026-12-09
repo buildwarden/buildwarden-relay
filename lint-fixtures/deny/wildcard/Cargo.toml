@@ -1,0 +1,13 @@
+# A wildcard version: a path dependency with no version, of a crate that can
+# be published (deny.toml allows that only for unpublished crates):
+# cargo-deny reports `wildcard`.
+[workspace]
+
+[package]
+name = "fixture-wildcard"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+fixture-dep = { path = "dep" }

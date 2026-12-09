@@ -1,8 +1,11 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
 //! toolchains, forks and tool versions are named. This holds
-//! rust-toolchain.toml, the workflows and the workspace's members to it; with
-//! `--online` it also checks each fork's tag still names its commit, and that
-//! the carried hermit-rs pins the Hermit channel.
+//! rust-toolchain.toml and the workflows to it; it checks that every member
+//! sits where lint-sources reads it and inherits the workspace's lints, that
+//! every path package in Cargo.lock is such a member, and that no clippy or
+//! cargo configuration replaces the root's. With `--online` it also checks
+//! each fork's tag still names its commit, and that the carried hermit-rs
+//! pins the Hermit channel.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -119,20 +122,18 @@ pub fn check(root: &Path, online: bool) -> Result {
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml, the workflows and the members agree with pins.toml"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, the lock file's path packages and the clippy and cargo configuration are as docs/invariants.md requires"
         );
         return Ok(());
     }
     for problem in &problems {
         eprintln!("check-pins: {problem}");
     }
-    Err(format!(
-        "{} file(s) disagree with pins.toml",
-        problems.len()
-    ))
+    Err(format!("{} problem(s) (above)", problems.len()))
 }
 
-/// Every offline disagreement with pins.toml under root.
+/// Every offline problem under root: a disagreement with pins.toml, or a
+/// member, path package or configuration file that escapes the checks.
 pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
 
@@ -173,19 +174,53 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
         }
     }
 
+    let members = members(root, &mut problems)?;
+    problems.extend(path_packages(root, &members)?);
+    problems.extend(clippy_configs(root, &members));
+    problems.extend(cargo_config(root)?);
+    Ok(problems)
+}
+
+/// One workspace member: its directory and its package's name.
+struct Member {
+    dir: String,
+    name: String,
+}
+
+/// Whether a member may sit at dir: relay code under `crates/<name>`, where
+/// lint-sources reads it, or the tooling's own two members.
+fn member_dir_allowed(dir: &str) -> bool {
+    matches!(dir, "xtask" | "lint-fixtures")
+        || dir
+            .strip_prefix("crates/")
+            .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+}
+
+/// The members Cargo.toml lists, each checked for where it sits, for
+/// `[lints] workspace = true` and for `publish.workspace = true`.
+fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
     let manifest = read_toml(&root.join("Cargo.toml"))?;
-    let members = manifest
+    let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
         .and_then(|w| w.get("members"))
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    for member in members {
-        let Some(member) = member.as_str() else {
+    let mut members = Vec::new();
+    for dir in listed {
+        let Some(dir) = dir.as_str() else {
             continue;
         };
-        let file = format!("{member}/Cargo.toml");
+        if !member_dir_allowed(dir) {
+            problems.push(Problem {
+                file: "Cargo.toml".into(),
+                text: format!(
+                    "lists the member {dir}: relay code is a crate under crates/<name>/, where lint-sources reads it; move it there"
+                ),
+            });
+        }
+        let file = format!("{dir}/Cargo.toml");
         let doc = read_toml(&root.join(&file))?;
         let lints = doc
             .get("lints")
@@ -199,21 +234,137 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
                     .into(),
             });
         }
-        let publish = doc
-            .get("package")
-            .and_then(Value::as_table)
+        let package = doc.get("package").and_then(Value::as_table);
+        let publish = package
             .and_then(|p| p.get("publish"))
             .and_then(Value::as_table)
             .and_then(|p| p.get("workspace"))
             .and_then(Value::as_bool);
         if publish != Some(true) {
             problems.push(Problem {
-                file,
+                file: file.clone(),
                 text: "lacks `publish.workspace = true`: add it under [package]".into(),
+            });
+        }
+        members.push(Member {
+            dir: dir.to_string(),
+            name: string(package.unwrap_or(&Table::new()), "name", &file)?.to_string(),
+        });
+    }
+    Ok(members)
+}
+
+/// Every package Cargo.lock has from a path (no `source`) is a member
+/// Cargo.toml lists. A path dependency that is not one would be an implicit
+/// member, or a crate outside the workspace, that neither the members' checks
+/// above nor lint-sources reads.
+fn path_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
+    let lock = root.join("Cargo.lock");
+    if !lock.exists() {
+        return Ok(vec![Problem {
+            file: "Cargo.lock".into(),
+            text: "is missing: run `cargo generate-lockfile` and commit it".into(),
+        }]);
+    }
+    let doc = read_toml(&lock)?;
+    let mut problems = Vec::new();
+    for package in doc
+        .get("package")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_table)
+    {
+        let name = string(package, "name", "Cargo.lock [[package]]")?;
+        if package.get("source").is_none() && !members.iter().any(|m| m.name == name) {
+            problems.push(Problem {
+                file: "Cargo.lock".into(),
+                text: format!(
+                    "has the path package {name}, which is not a member Cargo.toml lists: list it as a member under crates/, or remove the path dependency on it"
+                ),
             });
         }
     }
     Ok(problems)
+}
+
+/// Clippy reads the first `.clippy.toml` or `clippy.toml` it finds from a
+/// member's directory up, so one nearer a member than the root's replaces it
+/// for that member, bans and all. Only the root's and xtask's may exist, and
+/// no `.clippy.toml`, which clippy reads first.
+fn clippy_configs(root: &Path, members: &[Member]) -> Vec<Problem> {
+    let mut dirs = std::collections::BTreeSet::from([String::new()]);
+    for member in members {
+        let mut dir = member.dir.as_str();
+        loop {
+            dirs.insert(dir.to_string());
+            match dir.rsplit_once('/') {
+                Some((parent, _)) => dir = parent,
+                None => break,
+            }
+        }
+    }
+    let mut problems = Vec::new();
+    for dir in dirs {
+        for name in [".clippy.toml", "clippy.toml"] {
+            let file = if dir.is_empty() {
+                name.to_string()
+            } else {
+                format!("{dir}/{name}")
+            };
+            if root.join(&file).exists() && file != "clippy.toml" && file != "xtask/clippy.toml" {
+                problems.push(Problem {
+                    file,
+                    text: "replaces the root clippy.toml, and its bans, for the members under it: remove it; an exception is a change to the relay's design (docs/invariants.md)".into(),
+                });
+            }
+        }
+    }
+    problems
+}
+
+/// `.cargo/config.toml` sets no `rustflags` (a `-A` there allows a held lint)
+/// and no `CLIPPY_` variable under `[env]` (`CLIPPY_CONF_DIR` points clippy at
+/// another configuration).
+fn cargo_config(root: &Path) -> Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+    for file in [".cargo/config.toml", ".cargo/config"] {
+        let path = root.join(file);
+        if !path.exists() {
+            continue;
+        }
+        let doc = read_toml(&path)?;
+        let mut keys = Vec::new();
+        rustflags(&doc, "", &mut keys);
+        if let Some(env) = doc.get("env").and_then(Value::as_table) {
+            keys.extend(
+                env.keys()
+                    .filter(|k| k.starts_with("CLIPPY_"))
+                    .map(|k| format!("env.{k}")),
+            );
+        }
+        for key in keys {
+            problems.push(Problem {
+                file: file.into(),
+                text: format!(
+                    "sets {key}, which changes what clippy or rustc enforces: remove it; an exception is a change to the relay's design (docs/invariants.md)"
+                ),
+            });
+        }
+    }
+    Ok(problems)
+}
+
+/// Every `rustflags` key in a cargo configuration table, by its dotted path.
+fn rustflags(table: &Table, prefix: &str, out: &mut Vec<String>) {
+    for (key, value) in table {
+        let path = format!("{prefix}{key}");
+        if key == "rustflags" {
+            out.push(path);
+        } else if let Some(inner) = value.as_table() {
+            rustflags(inner, &format!("{path}."), out);
+        }
+    }
 }
 
 /// The flags of `cargo install` that take a value.

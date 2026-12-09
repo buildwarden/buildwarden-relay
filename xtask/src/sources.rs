@@ -2,8 +2,9 @@
 //! `crates/*/src/`. Clippy sees only the cfg branches the host compiles; this
 //! reads the tokens, so it covers every branch and every macro's input. It
 //! fails on a path or `use` of the filesystem and process APIs the relay may
-//! not use, on the keyword `unsafe`, and on a feature gate in relay-core.
-//! There is no suppression: an exception is a change to the relay's design.
+//! not use, on the keyword `unsafe`, on a feature gate in relay-core, and on
+//! an attribute that suppresses a lint the workspace holds. There is no
+//! suppression: an exception is a change to the relay's design.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,15 +32,23 @@ const BANNED: [(&[&str], &str); 12] = [
     (&["smol", "process"], "smol::process"),
 ];
 
-/// What the scan reports for the keyword and for a feature gate.
+/// What the scan reports for the keyword, for a feature gate and for a lint
+/// suppression.
 pub const UNSAFE: &str = "unsafe";
 pub const FEATURE_GATE: &str = "#![feature]";
+pub const SUPPRESSION: &str = "lint suppression";
+
+/// The lints an `allow` or `expect` may not name in relay code: every clippy
+/// lint, `unsafe_code`, and `warnings`, which would silence what
+/// `-D warnings` makes an error.
+const HELD_LINTS: [&str; 3] = ["clippy", "unsafe_code", "warnings"];
 
 /// One thing the scan found.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
     pub line: usize,
-    /// The banned path's pattern, `unsafe` or `#![feature]`.
+    /// The banned path's pattern, `unsafe`, `#![feature]` or a lint
+    /// suppression.
     pub rule: &'static str,
     /// What was written.
     pub text: String,
@@ -288,6 +297,20 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
                 text: format!("#![{}]", attr.stream()),
             });
         }
+        if is_punct(Some(tree), '#') {
+            let inner = is_punct(trees.get(i + 1), '!');
+            if let Some(TokenTree::Group(attr)) = trees.get(if inner { i + 2 } else { i + 1 })
+                && attr.delimiter() == Delimiter::Bracket
+                && suppresses(attr.stream())
+            {
+                let bang = if inner { "!" } else { "" };
+                out.findings.push(Finding {
+                    line: line(tree),
+                    rule: SUPPRESSION,
+                    text: format!("#{bang}[{}]", attr.stream()),
+                });
+            }
+        }
         if matches!(tree, TokenTree::Ident(i) if i == "unsafe") {
             out.findings.push(Finding {
                 line: line(tree),
@@ -339,6 +362,31 @@ fn has_feature(stream: TokenStream) -> bool {
         TokenTree::Group(group) => has_feature(group.stream()),
         _ => false,
     })
+}
+
+/// Whether an attribute suppresses a lint the workspace holds: `allow(..)`
+/// or `expect(..)` naming one of `HELD_LINTS`, or `clippy::msrv`, which moves
+/// the bound `incompatible_msrv` checks; at its top level or inside
+/// `cfg_attr`.
+fn suppresses(stream: TokenStream) -> bool {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    trees.iter().enumerate().any(|(i, tree)| match tree {
+        TokenTree::Ident(name) if name == "allow" || name == "expect" => {
+            matches!(trees.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis && names_held_lint(g.stream()))
+        }
+        TokenTree::Ident(name) if name == "clippy" => {
+            is_path_sep(&trees, i + 1) && ident(trees.get(i + 3)).as_deref() == Some("msrv")
+        }
+        TokenTree::Group(group) => suppresses(group.stream()),
+        _ => false,
+    })
+}
+
+/// Whether a lint list names one of `HELD_LINTS`, or a clippy lint.
+fn names_held_lint(stream: TokenStream) -> bool {
+    stream
+        .into_iter()
+        .any(|tree| ident(Some(&tree)).is_some_and(|name| HELD_LINTS.contains(&name.as_str())))
 }
 
 /// Reads the use tree that starts at i, adding each path it brings in to
@@ -500,6 +548,34 @@ mod tests {
         assert_eq!(scan(cfg_attr, true).unwrap()[0].rule, FEATURE_GATE);
         assert_eq!(scan(gate, false).unwrap(), Vec::new());
         assert_eq!(scan("#![cfg(feature = \"x\")]", true).unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn a_lint_suppression() {
+        for source in [
+            "#[allow(clippy::disallowed_methods, clippy::unwrap_used)] fn f() {}",
+            "#[expect(clippy::panic)] fn f() {}",
+            "#![allow(clippy::pedantic)]",
+            "#![cfg_attr(test, allow(clippy::unwrap_used))]",
+            "#[cfg_attr(target_os = \"hermit\", expect(clippy::disallowed_types))] fn f() {}",
+            "#[allow(warnings)] fn f() {}",
+            "#[allow(unsafe_code)] fn f() {}",
+            "#[allow(reason = \"x\", clippy::todo)] fn f() {}",
+            "#[clippy::msrv = \"1.100\"] fn f() {}",
+            "#![cfg_attr(all(), clippy::msrv = \"1.100\")]",
+            "mod m { #[allow(clippy::expect_used)] fn f() {} }",
+        ] {
+            assert_eq!(rules(source), vec![SUPPRESSION], "{source}");
+        }
+        for source in [
+            "#[allow(dead_code)] fn f() {}",
+            "#[deny(clippy::unwrap_used)] fn f() {}",
+            "#[forbid(unsafe_code)] fn f() {}",
+            "/// allow(clippy::unwrap_used) in a doc comment\nfn f() {}",
+            "#[doc = \"#[allow(clippy::panic)]\"] fn f() {}",
+        ] {
+            assert_eq!(rules(source), Vec::<&str>::new(), "{source}");
+        }
     }
 
     #[test]
