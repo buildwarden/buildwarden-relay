@@ -1,59 +1,75 @@
-# Contributing Guidelines
+# Contributing
 
-Thank you for your interest in contributing to our project. Whether it's a bug report, new feature, correction, or additional
-documentation, we greatly value feedback and contributions from our community.
+Thank you for your interest in the BuildWarden relay. This is how to set up,
+check a change and send it.
 
-Please read through this document before submitting any issues or pull requests to ensure we have all the necessary
-information to effectively respond to your bug report or contribution.
+## Setup
 
+- **Rust**: install [rustup](https://rustup.rs). `rust-toolchain.toml` selects
+  the host toolchain, with clippy and rustfmt, for every cargo command run in
+  the repository.
+- **Hermit's nightly**, with `rust-src`, which the gate uses to build
+  relay-core for the Hermit targets. Its channel is `pins.toml`'s
+  `toolchains.hermit`:
 
-## Reporting Bugs/Feature Requests
+  ```sh
+  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+  ```
 
-We welcome you to use the GitHub issue tracker to report bugs or suggest features.
+- **cargo-deny**, at the version `pins.toml`'s `tools` names:
 
-When filing an issue, please check existing open, or recently closed, issues to make sure somebody else hasn't already
-reported the issue. Please try to include as much information as you can. Details like these are incredibly useful:
+  ```sh
+  cargo install --locked cargo-deny@0.22.3
+  ```
 
-* A reproducible test case or series of steps
-* The version of our code being used
-* Any modifications you've made relevant to the bug
-* Anything unusual about your environment or deployment
+- **Go**, only for the conformance hook (`cargo xtask conformance`), at the
+  version the `go` line of `conformance/*/go.mod` names.
 
+If `pins.toml` has moved since this page was written, the gate's message names
+the command for the version it needs.
 
-## Contributing via Pull Requests
-Contributions via pull requests are much appreciated. Before sending us a pull request, please ensure that:
+## Checking a change
 
-1. You are working against the latest source on the *main* branch.
-2. You check existing open, and recently merged, pull requests to make sure someone else hasn't addressed the problem already.
-3. You open an issue to discuss any significant work - we would hate for your time to be wasted.
+```sh
+cargo xtask gate
+```
 
-To send us a pull request, please:
+It runs, in order, and stops at the first failure, naming the step:
+`check-pins`, `cargo fmt --all --check`, clippy on the workspace with
+`-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
+`cargo test --workspace`, and the Hermit channel's builds of relay-core and
+relay-hermit for both Hermit targets with relay-core's tests. A tool it lacks
+is a failure that says how to install it, never a skipped step. CI runs the
+same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, and the
+conformance hook.
 
-1. Fork the repository.
-2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
-3. Ensure local tests pass.
-4. Commit to your fork using clear commit messages.
-5. Send us a pull request, answering any default questions in the pull request interface.
-6. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
+## The invariants
 
-GitHub provides additional document on [forking a repository](https://help.github.com/articles/fork-a-repo/) and
-[creating a pull request](https://help.github.com/articles/creating-a-pull-request/).
+Relay code uses no `unsafe`, no filesystem, no spawned process, no API or
+syntax newer than Hermit's nightly compiles, and only dependencies from
+crates.io that are locked, licensed and not banned.
+[`docs/invariants.md`](docs/invariants.md) lists each invariant and the check
+that enforces it. None has a suppression mechanism: if your change needs an
+exception, it needs a design change first, so open an issue to discuss it.
 
+## Pull requests
 
-## Finding contributions to work on
-Looking at the existing issues is a great way to find something to contribute on. As our projects, by default, use the default GitHub issue labels (enhancement/bug/duplicate/help wanted/invalid/question/wontfix), looking at any 'help wanted' issues is a great place to start.
+Work on the relay goes to the program trunk, `program/componentization`,
+until BuildWarden's componentization program lands in `main`:
 
+1. Branch from `program/componentization`.
+2. Keep the change focused, with its tests, and run `cargo xtask gate`.
+3. Open a pull request into `program/componentization`. The required check is
+   `ci-ok`, which passes when every CI job succeeded.
+4. A maintainer reviews and merges it; the trunk moves only by merged pull
+   requests.
 
-## Code of Conduct
-This project has adopted the [Amazon Open Source Code of Conduct](https://aws.github.io/code-of-conduct).
-For more information see the [Code of Conduct FAQ](https://aws.github.io/code-of-conduct-faq) or contact
-opensource-codeofconduct@amazon.com with any additional questions or comments.
-
-
-## Security issue notifications
-If you discover a potential security issue in this project we ask that you notify AWS/Amazon Security via our [vulnerability reporting page](http://aws.amazon.com/security/vulnerability-reporting/). Please do **not** create a public github issue.
-
+Report a bug or propose a feature in the GitHub issue tracker, with what you
+ran, what you expected and what happened. Report a security issue as
+[`SECURITY.md`](SECURITY.md) says, never in a public issue.
 
 ## Licensing
 
-See the [LICENSE](LICENSE) file for our project's licensing. We will ask you to confirm the licensing of your contribution.
+The relay is licensed under Apache-2.0 ([`LICENSE`](LICENSE)). Unless you say
+otherwise, a contribution you submit is licensed under the same terms, as
+section 5 of the license provides.

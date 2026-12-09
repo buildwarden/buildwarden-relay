@@ -1,34 +1,139 @@
 name: ci
 
-# ci-ok is the one check this repository's rulesets require. The rust job
-# builds and tests the buildwarden-relay package at the root, with the
-# toolchain rust-toolchain.toml pins.
+# ci-ok is the one check this repository's rulesets require: it passes when
+# every other job succeeded or was skipped. The gate job runs `cargo xtask
+# gate`, the loop profile's fast gate; docs/invariants.md says what it holds.
+#
+# Hardening: a read-only token and no secret; no pull_request_target; every
+# checkout without persisted credentials; every action pinned by full commit
+# SHA, its version in a comment; caches written only by pushes to a trunk and
+# restored by pull requests; a timeout on every job. Every toolchain and tool
+# version named here is pins.toml's, which `cargo xtask check-pins` enforces.
 
 on:
-  push:
-    branches: [main, 'program/**']
   pull_request:
     branches: [main, 'program/**']
+  push:
+    branches: [main, 'program/**']
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  rust:
-    runs-on: ubuntu-latest
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            target
+          key: gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'pins.toml') }}
+          restore-keys: gate-${{ runner.os }}-${{ runner.arch }}-
+      - run: rustup toolchain install
+      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+      - run: cargo install --locked cargo-deny@0.22.3
+      - run: cargo xtask gate
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: test-${{ runner.os }}-${{ runner.arch }}-
+      - run: rustup toolchain install
+      - run: cargo test --workspace --locked
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The seam specifications' suites against each target in
+  # conformance/targets/; with none, the hook says so and passes.
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: conformance/relay-claim/go.mod
+          cache: false
+      - run: rustup toolchain install
+      - run: cargo xtask conformance
+
+  # The forks' tags still name the commits pins.toml gives, and hermit-rs
+  # still pins the Hermit channel: weekly, and on demand.
+  pins-online:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo fmt --all --check
-      - run: cargo build --locked
-      - run: cargo test --locked
+      - run: cargo xtask check-pins --online
 
   ci-ok:
-    needs: [rust]
+    needs: [gate, test, conformance, pins-online]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}

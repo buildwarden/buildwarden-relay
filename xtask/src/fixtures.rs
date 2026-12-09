@@ -1,0 +1,302 @@
+//! `cargo xtask lint-fixtures`: each lint fixture must fail with its own
+//! lint, so that a check that stops firing (after a toolchain or tool bump,
+//! or a configuration change) is a failure, not a silence.
+
+use std::path::{Path, PathBuf};
+
+use crate::Result;
+use crate::cmd::Cmd;
+use crate::gate::{HERMIT_TARGET_DIR, require_deny, require_hermit};
+use crate::pins::{self, Pins};
+use crate::sources;
+
+/// A case of the lint-fixtures crate: the feature that compiles it in, and
+/// the diagnostic code it must fail with.
+struct Compiled {
+    feature: &'static str,
+    code: &'static str,
+}
+
+/// Cases clippy must fail on the host toolchain.
+const CLIPPY: [Compiled; 13] = [
+    Compiled {
+        feature: "unsafe-code",
+        code: "unsafe_code",
+    },
+    Compiled {
+        feature: "fs-read",
+        code: "clippy::disallowed_methods",
+    },
+    Compiled {
+        feature: "fs-file",
+        code: "clippy::disallowed_types",
+    },
+    Compiled {
+        feature: "path-exists",
+        code: "clippy::disallowed_methods",
+    },
+    Compiled {
+        feature: "env-temp-dir",
+        code: "clippy::disallowed_methods",
+    },
+    Compiled {
+        feature: "process-command",
+        code: "clippy::disallowed_methods",
+    },
+    Compiled {
+        feature: "unwrap",
+        code: "clippy::unwrap_used",
+    },
+    Compiled {
+        feature: "expect",
+        code: "clippy::expect_used",
+    },
+    Compiled {
+        feature: "panic",
+        code: "clippy::panic",
+    },
+    Compiled {
+        feature: "todo",
+        code: "clippy::todo",
+    },
+    Compiled {
+        feature: "unimplemented",
+        code: "clippy::unimplemented",
+    },
+    Compiled {
+        feature: "dbg",
+        code: "clippy::dbg_macro",
+    },
+    Compiled {
+        feature: "api-after-msrv",
+        code: "clippy::incompatible_msrv",
+    },
+];
+
+/// Cases the Hermit channel's compiler must reject.
+const HERMIT: [Compiled; 1] = [Compiled {
+    feature: "syntax-after-msrv",
+    code: "E0658",
+}];
+
+/// Source-scan cases: the file under lint-fixtures/sources, whether it is
+/// scanned as relay-core's, and the rule it must be reported for.
+const SOURCES: [(&str, bool, &str); 8] = [
+    ("tokio_fs.rs", false, "tokio::fs"),
+    ("cfg_branch.rs", false, "std::fs"),
+    ("os_fs.rs", false, "std::os::*::fs"),
+    ("process_alias.rs", false, "std::process::Command"),
+    ("process_glob.rs", false, "std::process::Command"),
+    ("in_macro.rs", false, "std::fs"),
+    ("unsafe_keyword.rs", false, sources::UNSAFE),
+    ("feature_gate.rs", true, sources::FEATURE_GATE),
+];
+
+/// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
+/// must fail with.
+const DENY: [(&str, &str); 3] = [
+    ("banned", "banned"),
+    ("git-source", "source-not-allowed"),
+    ("licence", "rejected"),
+];
+
+/// Pin-check cases: the directory under lint-fixtures/pins, and the file the
+/// check must name.
+const PINS: [(&str, &str); 1] = [("toolchain-mismatch", "rust-toolchain.toml")];
+
+pub fn run(root: &Path) -> Result {
+    let pins = Pins::load(root)?;
+    require_hermit(root, &pins)?;
+    require_deny(root, &pins)?;
+    let mut failed = Vec::new();
+    let mut count = 0;
+    let mut check = |case: String, result: Result| {
+        count += 1;
+        match result {
+            Ok(()) => println!("lint-fixtures: {case}: fails as it must"),
+            Err(e) => {
+                eprintln!("lint-fixtures: {case}: {e}");
+                failed.push(case);
+            }
+        }
+    };
+
+    for case in &CLIPPY {
+        let cmd = Cmd::cargo(root)
+            .args([
+                "clippy",
+                "--locked",
+                "--package",
+                "lint-fixtures",
+                "--features",
+            ])
+            .args([
+                case.feature,
+                "--message-format=json",
+                "--",
+                "-D",
+                "warnings",
+            ]);
+        check(
+            format!("clippy, {}", case.feature),
+            compiled(cmd, case.code),
+        );
+    }
+    for case in &HERMIT {
+        let cmd = Cmd::cargo_on(&pins.hermit, root)
+            .args([
+                "check",
+                "--locked",
+                "--package",
+                "lint-fixtures",
+                "--features",
+            ])
+            .args([
+                case.feature,
+                "--message-format=json",
+                "--target-dir",
+                HERMIT_TARGET_DIR,
+            ]);
+        check(
+            format!("{}, {}", pins.hermit, case.feature),
+            compiled(cmd, case.code),
+        );
+    }
+    for (file, core, rule) in SOURCES {
+        let path = root.join("lint-fixtures/sources").join(file);
+        check(format!("lint-sources, {file}"), scanned(&path, core, rule));
+    }
+    for (dir, code) in DENY {
+        check(format!("cargo-deny, {dir}"), denied(root, dir, code));
+    }
+    for (dir, file) in PINS {
+        check(format!("check-pins, {dir}"), pinned(root, dir, file));
+    }
+
+    if failed.is_empty() {
+        println!("lint-fixtures: all {count} cases fail with their own lint");
+        Ok(())
+    } else {
+        Err(format!(
+            "{} of {count} cases did not fail as they must: {}; a lint that stopped firing has to be found and restored, not the case removed",
+            failed.len(),
+            failed.join(", ")
+        ))
+    }
+}
+
+/// A compiler run that must fail, with the code among its diagnostics.
+fn compiled(cmd: Cmd, code: &str) -> Result {
+    let shown = cmd.shown().to_string();
+    let output = cmd.output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let found = stdout.contains(&format!("\"code\":{{\"code\":\"{code}\""));
+    match (output.status.success(), found) {
+        (false, true) => Ok(()),
+        (true, _) => Err(format!("`{shown}` passed; it must fail with {code}")),
+        (false, false) => Err(format!(
+            "`{shown}` failed, but not with {code}:\n{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+    }
+}
+
+fn scanned(path: &Path, core: bool, rule: &str) -> Result {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let findings = sources::scan(&text, core)?;
+    if findings.iter().any(|f| f.rule == rule) {
+        Ok(())
+    } else {
+        Err(format!("the scan reported {findings:?}, not {rule}"))
+    }
+}
+
+/// cargo-deny, with the repository's deny.toml, on a copy of the fixture
+/// under target/, must fail with the code.
+fn denied(root: &Path, dir: &str, code: &str) -> Result {
+    let work = root.join("target/lint-fixtures/deny").join(dir);
+    if work.exists() {
+        std::fs::remove_dir_all(&work)
+            .map_err(|e| format!("cannot clear {}: {e}", work.display()))?;
+    }
+    copy_dir(&root.join("lint-fixtures/deny").join(dir), &work)?;
+    if dir == "git-source" {
+        let dep = work.join("dep");
+        for args in [
+            &["init", "--quiet"][..],
+            &["add", "."],
+            &[
+                "-c",
+                "user.name=lint-fixtures",
+                "-c",
+                "user.email=lint-fixtures@invalid",
+                "commit",
+                "--quiet",
+                "--no-gpg-sign",
+                "-m",
+                "fixture",
+            ],
+        ] {
+            Cmd::new("git", &dep).args(args).read()?;
+        }
+        let manifest = work.join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest)
+            .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
+        let path = dep.display().to_string().replace('\\', "/");
+        let url = if path.starts_with('/') {
+            format!("file://{path}")
+        } else {
+            format!("file:///{path}")
+        };
+        std::fs::write(&manifest, text.replace("GIT_URL", &url))
+            .map_err(|e| format!("cannot write {}: {e}", manifest.display()))?;
+    }
+    let cmd = Cmd::cargo(&work)
+        .args(["deny", "--format", "json", "--config"])
+        .args([root.join("deny.toml")])
+        .args(["check", "bans", "licenses", "sources"]);
+    let shown = cmd.shown().to_string();
+    let output = cmd.output()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let found = stderr.contains(&format!("\"code\":\"{code}\""));
+    match (output.status.success(), found) {
+        (false, true) => Ok(()),
+        (true, _) => Err(format!("`{shown}` passed; it must fail with {code}")),
+        (false, false) => Err(format!(
+            "`{shown}` failed, but not with {code}:\n{}",
+            stderr.trim()
+        )),
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result {
+    std::fs::create_dir_all(to).map_err(|e| format!("cannot create {}: {e}", to.display()))?;
+    let entries =
+        std::fs::read_dir(from).map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+    for entry in entries.filter_map(std::result::Result::ok) {
+        let path: PathBuf = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir(&path, &target)?;
+        } else {
+            std::fs::copy(&path, &target)
+                .map_err(|e| format!("cannot copy {}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// The pin check, on the fixture directory, must name the file.
+fn pinned(root: &Path, dir: &str, file: &str) -> Result {
+    let dir = root.join("lint-fixtures/pins").join(dir);
+    let pins = Pins::load(&dir)?;
+    let problems = pins::problems(&dir, &pins)?;
+    if problems.iter().any(|p| p.file == file) {
+        Ok(())
+    } else {
+        Err(format!(
+            "the pin check reported {problems:?}, not a problem in {file}"
+        ))
+    }
+}

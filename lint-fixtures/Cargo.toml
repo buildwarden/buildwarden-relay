@@ -1,0 +1,30 @@
+[package]
+name = "lint-fixtures"
+description = "One case per thing the relay forbids, each behind its own feature; `cargo xtask lint-fixtures` requires each to fail with its own lint. With no feature it compiles to nothing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# One feature per case in src/cases/; xtask/src/fixtures.rs names the lint
+# each must fail with.
+[features]
+unsafe-code = []
+fs-read = []
+fs-file = []
+path-exists = []
+env-temp-dir = []
+process-command = []
+unwrap = []
+expect = []
+panic = []
+todo = []
+unimplemented = []
+dbg = []
+api-after-msrv = []
+syntax-after-msrv = []
+
+[lints]
+workspace = true

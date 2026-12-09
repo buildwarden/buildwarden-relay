@@ -1,0 +1,12 @@
+[package]
+name = "relay-core"
+description = "The relay's logic, shared by every entry point; it builds on the host stable and on Hermit's pinned nightly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

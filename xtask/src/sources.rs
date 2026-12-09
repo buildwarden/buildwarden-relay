@@ -1,0 +1,510 @@
+//! `cargo xtask lint-sources`: a syntactic scan of every `.rs` file under
+//! `crates/*/src/`. Clippy sees only the cfg branches the host compiles; this
+//! reads the tokens, so it covers every branch and every macro's input. It
+//! fails on a path or `use` of the filesystem and process APIs the relay may
+//! not use, on the keyword `unsafe`, and on a feature gate in relay-core.
+//! There is no suppression: an exception is a change to the relay's design.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
+
+use crate::Result;
+
+/// The paths the relay may not name, and what each is reported as. `*`
+/// stands for any one segment. A path that starts with one of these is
+/// banned; `std::process::{exit,abort,id}` are not among them.
+const BANNED: [(&[&str], &str); 12] = [
+    (&["std", "fs"], "std::fs"),
+    (&["std", "process", "Command"], "std::process::Command"),
+    (&["std", "process", "Child"], "std::process::Child"),
+    (&["std", "process", "Stdio"], "std::process::Stdio"),
+    (&["std", "os", "*", "fs"], "std::os::*::fs"),
+    (&["std", "os", "*", "process"], "std::os::*::process"),
+    (&["tokio", "fs"], "tokio::fs"),
+    (&["tokio", "process"], "tokio::process"),
+    (&["async_std", "fs"], "async_std::fs"),
+    (&["async_process"], "async_process"),
+    (&["smol", "fs"], "smol::fs"),
+    (&["smol", "process"], "smol::process"),
+];
+
+/// What the scan reports for the keyword and for a feature gate.
+pub const UNSAFE: &str = "unsafe";
+pub const FEATURE_GATE: &str = "#![feature]";
+
+/// One thing the scan found.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Finding {
+    pub line: usize,
+    /// The banned path's pattern, `unsafe` or `#![feature]`.
+    pub rule: &'static str,
+    /// What was written.
+    pub text: String,
+}
+
+pub fn run(root: &Path) -> Result {
+    let mut count = 0;
+    let files = files(root)?;
+    for (path, core) in &files {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let shown = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        for finding in scan(&text, *core).map_err(|e| format!("{shown}: {e}"))? {
+            eprintln!(
+                "lint-sources: {shown}:{}: {} ({})",
+                finding.line, finding.text, finding.rule
+            );
+            count += 1;
+        }
+    }
+    if count > 0 {
+        return Err(format!(
+            "{count} forbidden use(s) in crates/*/src (above); docs/invariants.md says why each is forbidden"
+        ));
+    }
+    println!(
+        "lint-sources: {} file(s) under crates/*/src, nothing forbidden",
+        files.len()
+    );
+    Ok(())
+}
+
+/// Every `.rs` file under `crates/*/src/`, each with whether it is
+/// relay-core's.
+fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
+    let crates = root.join("crates");
+    let entries =
+        std::fs::read_dir(&crates).map_err(|e| format!("cannot read {}: {e}", crates.display()))?;
+    let mut files = Vec::new();
+    for entry in entries.filter_map(std::result::Result::ok) {
+        let src = entry.path().join("src");
+        if src.is_dir() {
+            let core = entry.file_name() == "relay-core";
+            let mut found = Vec::new();
+            rust_files(&src, &mut found)?;
+            files.extend(found.into_iter().map(|path| (path, core)));
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result {
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    for entry in entries.filter_map(std::result::Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, out)?;
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// A path written in the source: its segments and the line it starts on.
+struct Written {
+    segments: Vec<String>,
+    line: usize,
+}
+
+/// One path a `use` brings in: `glob` for `path::*`, and the name it binds
+/// otherwise (its last segment, or its `as` name).
+struct Import {
+    segments: Vec<String>,
+    glob: bool,
+    binds: Option<String>,
+    line: usize,
+}
+
+#[derive(Default)]
+struct Tokens {
+    paths: Vec<Written>,
+    imports: Vec<Import>,
+    findings: Vec<Finding>,
+}
+
+/// Scans one file's source. `core` is whether it is relay-core's, where a
+/// feature gate is forbidden too.
+pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
+    let stream = TokenStream::from_str(source).map_err(|e| format!("does not tokenize: {e}"))?;
+    let mut tokens = Tokens::default();
+    walk(stream, core, &mut tokens);
+
+    // What each name a `use` binds stands for, so that `process::Command`
+    // after `use std::process;` is read as `std::process::Command`. Scopes
+    // are not told apart: a name bound anywhere in the file counts.
+    let mut names: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
+    for import in &tokens.imports {
+        if let Some(name) = &import.binds {
+            names
+                .entry(name.clone())
+                .or_default()
+                .push(import.segments.clone());
+        }
+    }
+    let mut findings = tokens.findings;
+    for import in &tokens.imports {
+        for full in expand(&import.segments, &names) {
+            let rule = if import.glob {
+                brings_in(&full)
+            } else {
+                banned(&full)
+            };
+            if let Some(rule) = rule {
+                let star = if import.glob { "::*" } else { "" };
+                findings.push(Finding {
+                    line: import.line,
+                    rule,
+                    text: format!("use {}{star}", full.join("::")),
+                });
+            }
+        }
+    }
+    for path in &tokens.paths {
+        for full in expand(&path.segments, &names) {
+            if let Some(rule) = banned(&full) {
+                findings.push(Finding {
+                    line: path.line,
+                    rule,
+                    text: path.segments.join("::"),
+                });
+            }
+        }
+    }
+    findings.sort();
+    findings.dedup_by(|a, b| a.line == b.line && a.rule == b.rule);
+    Ok(findings)
+}
+
+/// The full paths a written path may stand for: itself, and each expansion
+/// of its first segment through the names `use` binds.
+fn expand(segments: &[String], names: &BTreeMap<String, Vec<Vec<String>>>) -> Vec<Vec<String>> {
+    let mut out = vec![segments.to_vec()];
+    let mut frontier = vec![segments.to_vec()];
+    for _ in 0..8 {
+        let mut next = Vec::new();
+        for path in &frontier {
+            let Some((first, rest)) = path.split_first() else {
+                continue;
+            };
+            for target in names.get(first).into_iter().flatten() {
+                if path.len() > 1 || target != path {
+                    let mut full = target.clone();
+                    full.extend_from_slice(rest);
+                    if !out.contains(&full) {
+                        out.push(full.clone());
+                        next.push(full);
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    out
+}
+
+fn matches(pattern: &[&str], segments: &[String]) -> bool {
+    pattern
+        .iter()
+        .zip(segments)
+        .all(|(p, s)| *p == "*" || p == s)
+}
+
+/// The banned pattern a path starts with.
+fn banned(segments: &[String]) -> Option<&'static str> {
+    BANNED
+        .iter()
+        .find(|(pattern, _)| segments.len() >= pattern.len() && matches(pattern, segments))
+        .map(|(_, rule)| *rule)
+}
+
+/// The banned pattern a glob import of the path brings in: one the path
+/// itself starts with, or one under it.
+fn brings_in(segments: &[String]) -> Option<&'static str> {
+    banned(segments).or_else(|| {
+        BANNED
+            .iter()
+            .find(|(pattern, _)| pattern.len() > segments.len() && matches(pattern, segments))
+            .map(|(_, rule)| *rule)
+    })
+}
+
+fn line(tree: &TokenTree) -> usize {
+    tree.span().start().line
+}
+
+fn ident(tree: Option<&TokenTree>) -> Option<String> {
+    match tree {
+        Some(TokenTree::Ident(i)) => {
+            let name = i.to_string();
+            Some(name.strip_prefix("r#").map_or(name.clone(), str::to_string))
+        }
+        _ => None,
+    }
+}
+
+fn is_punct(tree: Option<&TokenTree>, ch: char) -> bool {
+    matches!(tree, Some(TokenTree::Punct(p)) if p.as_char() == ch)
+}
+
+/// Whether `::` starts at i.
+fn is_path_sep(trees: &[TokenTree], i: usize) -> bool {
+    matches!(trees.get(i), Some(TokenTree::Punct(p)) if p.as_char() == ':' && p.spacing() == Spacing::Joint)
+        && is_punct(trees.get(i + 1), ':')
+}
+
+fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    let mut i = 0;
+    while i < trees.len() {
+        let tree = &trees[i];
+        if let TokenTree::Group(group) = tree {
+            walk(group.stream(), core, out);
+            i += 1;
+            continue;
+        }
+        if core
+            && is_punct(Some(tree), '#')
+            && is_punct(trees.get(i + 1), '!')
+            && let Some(TokenTree::Group(attr)) = trees.get(i + 2)
+            && attr.delimiter() == Delimiter::Bracket
+            && has_feature(attr.stream())
+        {
+            out.findings.push(Finding {
+                line: line(tree),
+                rule: FEATURE_GATE,
+                text: format!("#![{}]", attr.stream()),
+            });
+        }
+        if matches!(tree, TokenTree::Ident(i) if i == "unsafe") {
+            out.findings.push(Finding {
+                line: line(tree),
+                rule: UNSAFE,
+                text: "unsafe".into(),
+            });
+            i += 1;
+            continue;
+        }
+        match ident(Some(tree)).as_deref() {
+            Some("use") => {
+                let at = line(tree);
+                i = use_tree(&trees, i + 1, &[], at, &mut out.imports);
+            }
+            Some(_) => {
+                let start = line(tree);
+                let mut segments = Vec::new();
+                while let Some(name) = ident(trees.get(i)) {
+                    segments.push(name);
+                    if is_path_sep(&trees, i + 1) && ident(trees.get(i + 3)).is_some() {
+                        i += 3;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                }
+                if segments.len() > 1 {
+                    out.paths.push(Written {
+                        segments,
+                        line: start,
+                    });
+                }
+            }
+            None if is_path_sep(&trees, i) => i += 2,
+            None => i += 1,
+        }
+    }
+}
+
+/// Whether an inner attribute enables a feature gate: `feature(...)`, at its
+/// top level or inside `cfg_attr`.
+fn has_feature(stream: TokenStream) -> bool {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    trees.iter().enumerate().any(|(i, tree)| match tree {
+        TokenTree::Ident(name) => {
+            name == "feature"
+                && matches!(trees.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)
+        }
+        TokenTree::Group(group) => has_feature(group.stream()),
+        _ => false,
+    })
+}
+
+/// Reads the use tree that starts at i, adding each path it brings in to
+/// out, and returns the index after it.
+fn use_tree(
+    trees: &[TokenTree],
+    mut i: usize,
+    prefix: &[String],
+    line: usize,
+    out: &mut Vec<Import>,
+) -> usize {
+    let mut segments = prefix.to_vec();
+    if is_path_sep(trees, i) {
+        i += 2;
+    }
+    loop {
+        match trees.get(i) {
+            Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Brace => {
+                let inner: Vec<TokenTree> = group.stream().into_iter().collect();
+                let mut j = 0;
+                while j < inner.len() {
+                    j = use_tree(&inner, j, &segments, line, out);
+                    while j < inner.len() && !is_punct(inner.get(j), ',') {
+                        j += 1;
+                    }
+                    j += 1;
+                }
+                return i + 1;
+            }
+            Some(TokenTree::Punct(p)) if p.as_char() == '*' => {
+                out.push(Import {
+                    segments,
+                    glob: true,
+                    binds: None,
+                    line,
+                });
+                return i + 1;
+            }
+            tree => {
+                let Some(name) = ident(tree) else {
+                    return i;
+                };
+                i += 1;
+                if is_path_sep(trees, i) {
+                    segments.push(name);
+                    i += 2;
+                    continue;
+                }
+                let mut binds = if name == "self" {
+                    segments.last().cloned()
+                } else {
+                    segments.push(name.clone());
+                    Some(name)
+                };
+                if ident(trees.get(i)).as_deref() == Some("as") {
+                    binds = ident(trees.get(i + 1)).filter(|n| n != "_");
+                    i += 2;
+                }
+                out.push(Import {
+                    segments,
+                    glob: false,
+                    binds,
+                    line,
+                });
+                return i;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(source: &str) -> Vec<&'static str> {
+        scan(source, false)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.rule)
+            .collect()
+    }
+
+    #[test]
+    fn allowed_code_passes() {
+        let source = r#"
+            //! Mentions std::fs and unsafe in a comment.
+            use std::process::{exit, abort, id};
+            use std::io::{self, Read};
+            use crate::fs::Store;
+            mod fs { pub struct Store; }
+            /// Docs may say unsafe and std::fs::read.
+            pub fn f() -> u32 {
+                let s = "std::fs::read and unsafe in a string";
+                let _ = s;
+                std::process::id()
+            }
+        "#;
+        assert_eq!(rules(source), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn paths_uses_and_globs() {
+        let cases: [(&str, &str); 12] = [
+            ("fn f() { std::fs::read(\"x\"); }", "std::fs"),
+            ("fn f() { ::std::fs::read(\"x\"); }", "std::fs"),
+            ("use std::fs;", "std::fs"),
+            ("use std::{fs as f, io};", "std::fs"),
+            (
+                "use std::process::{exit, Command};",
+                "std::process::Command",
+            ),
+            ("use std::process::Stdio as S;", "std::process::Stdio"),
+            (
+                "use std::process; fn f() { process::Child::id; }",
+                "std::process::Child",
+            ),
+            (
+                "use std::os::unix; fn f() { unix::fs::symlink; }",
+                "std::os::*::fs",
+            ),
+            (
+                "use std::os::windows::process::CommandExt;",
+                "std::os::*::process",
+            ),
+            ("use std::process::*;", "std::process::Command"),
+            ("use tokio::*;", "tokio::fs"),
+            (
+                "fn f() { async_process::Command::new(\"x\"); }",
+                "async_process",
+            ),
+        ];
+        for (source, rule) in cases {
+            assert_eq!(rules(source), vec![rule], "{source}");
+        }
+    }
+
+    #[test]
+    fn every_cfg_branch_and_macro_input() {
+        let source = "
+            #[cfg(target_os = \"hermit\")]
+            fn f() { tokio::process::Command::new(\"x\"); }
+            some_macro! { smol::fs::read(x) }
+        ";
+        assert_eq!(rules(source), vec!["tokio::process", "smol::fs"]);
+    }
+
+    #[test]
+    fn the_keyword_unsafe() {
+        assert_eq!(rules("unsafe fn f() {}"), vec![UNSAFE]);
+        assert_eq!(rules("fn f() { unsafe {} }"), vec![UNSAFE]);
+        assert_eq!(rules("fn r#unsafe() {}"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_feature_gate_in_relay_core_only() {
+        let gate = "#![feature(never_type)]";
+        let cfg_attr = "#![cfg_attr(test, feature(test))]";
+        assert_eq!(scan(gate, true).unwrap()[0].rule, FEATURE_GATE);
+        assert_eq!(scan(cfg_attr, true).unwrap()[0].rule, FEATURE_GATE);
+        assert_eq!(scan(gate, false).unwrap(), Vec::new());
+        assert_eq!(scan("#![cfg(feature = \"x\")]", true).unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn the_line_is_reported() {
+        let found = scan("\n\nuse std::fs;\n", false).unwrap();
+        assert_eq!(found[0].line, 3);
+    }
+}

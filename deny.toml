@@ -1,0 +1,71 @@
+# cargo-deny's configuration: which crates the relay may depend on.
+# `cargo xtask gate` runs `cargo deny check` with it, and the lint fixtures
+# require a banned crate, a git source and a disallowed licence to fail.
+# docs/invariants.md says what each part enforces.
+
+[graph]
+# Every target a relay form is built for, so a dependency of one of them is
+# checked even when the host builds none of it.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-hermit",
+    "aarch64-unknown-hermit",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+yanked = "deny"
+ignore = []
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.8
+# The list is the policy, not today's graph: an allowed licence no crate uses
+# yet is not a warning.
+unused-allowed-license = "allow"
+exceptions = []
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# A path dependency of an unpublished crate (every member is) has no version.
+allow-wildcard-paths = true
+highlight = "all"
+# Pure Rust only: no C library, no C build.
+deny = [
+    { crate = "openssl", reason = "the relay is pure Rust" },
+    { crate = "openssl-sys", reason = "the relay is pure Rust" },
+    { crate = "native-tls", reason = "the relay is pure Rust" },
+    { crate = "cmake", reason = "the relay is pure Rust: no C build" },
+    { crate = "bindgen", reason = "the relay is pure Rust: no C build" },
+    { crate = "pkg-config", reason = "the relay is pure Rust: no C build" },
+    { crate = "cc", reason = "the relay is pure Rust: no C build" },
+]
+skip = []
+skip-tree = []
+
+# No filesystem and no process (RELAY-07), at the dependency: tokio is
+# admitted without the features that bring them in.
+[[bans.features]]
+crate = "tokio"
+deny = ["fs", "process", "full"]
+
+[sources]
+# crates.io only; M1 allows no git source.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

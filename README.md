@@ -1,17 +1,54 @@
-## My Project
+# buildwarden-relay
 
-TODO: Fill this README out!
+The relay of [BuildWarden](https://github.com/buildwarden/buildwarden),
+rewritten in Rust. BuildWarden runs a build in an isolated environment whose
+only network path is the relay: it records every byte the build receives to a
+signed, tamper-evident ledger, and streams all of its outputs to a host-side
+collector. This repository will ship it as a native binary for each supported
+operating system and as a Hermit unikernel.
 
-Be sure to:
+**Status:** the foundation only. The workspace, the checks that enforce the
+relay's invariants, CI and the conformance hook are in place; the crates hold
+no relay behaviour yet. Until they do, BuildWarden's relay is the Go relay in
+[buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
+work is a milestone of BuildWarden's componentization program, whose design is
+`docs/program/componentization.md` in
+[buildwarden/buildwarden-ai-workflow](https://github.com/buildwarden/buildwarden-ai-workflow)
+(Track R).
 
-* Change the title in this README
-* Edit your repository description on GitHub
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/relay-core` | The relay's logic, shared by every form. Builds on the host's stable toolchain and on Hermit's pinned nightly. |
+| `crates/relay-native` | The relay as a native binary, `relay`. |
+| `crates/relay-hermit` | The relay's unikernel entry, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`. |
+| `xtask` | The gate and its checks: `cargo xtask <command>`. |
+| `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
+| `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
+| `pins.toml` | The toolchains, the Hermit forks and the tool versions. |
+| `spike` | The VZ spike (M0), outside the workspace. |
+
+## Building and checking
+
+With [rustup](https://rustup.rs) installed, `rust-toolchain.toml` selects the
+host toolchain:
+
+```sh
+cargo build --locked
+cargo xtask gate
+```
+
+`cargo xtask gate` runs every check, in order, and stops at the first failure.
+It needs Hermit's nightly and cargo-deny at the versions `pins.toml` names; if
+either is missing it fails and prints the command that installs it.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup, and
+[`docs/invariants.md`](docs/invariants.md) says what each check enforces.
 
 ## Security
 
-See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
+See [`SECURITY.md`](SECURITY.md) to report a vulnerability.
 
 ## License
 
-This project is licensed under the Apache-2.0 License.
-
+Apache-2.0: see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).

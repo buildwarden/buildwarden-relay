@@ -1,8 +1,43 @@
-[package]
-name = "buildwarden-relay"
+# The relay's workspace. relay-core holds the relay's logic; relay-native and
+# relay-hermit are its entry points; xtask runs the gate; lint-fixtures holds
+# one case per forbidden thing, which the gate requires to fail.
+# docs/invariants.md says what each lint and ban below enforces.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/relay-core",
+    "crates/relay-native",
+    "crates/relay-hermit",
+    "xtask",
+    "lint-fixtures",
+]
+# spike/ is the VZ spike (M0), cited by path; lint-fixtures' deny and pins
+# cases are workspaces of their own, which xtask runs one by one.
+exclude = ["spike", "lint-fixtures/deny", "lint-fixtures/pins"]
+
+[workspace.package]
 version = "0.0.0"
 edition = "2024"
+# The Hermit channel's version (pins.toml): incompatible_msrv holds every
+# crate to what that compiler has. It moves only when the Hermit channel does.
+rust-version = "1.94"
 license = "Apache-2.0"
+repository = "https://github.com/buildwarden/buildwarden-relay"
 publish = false
 
-[dependencies]
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+incompatible_msrv = "deny"
+disallowed_types = "deny"
+disallowed_methods = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

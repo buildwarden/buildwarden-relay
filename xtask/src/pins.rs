@@ -1,0 +1,534 @@
+//! `cargo xtask check-pins`: pins.toml is the one place the relay's
+//! toolchains, forks and tool versions are named. This holds
+//! rust-toolchain.toml, the workflows and the workspace's members to it; with
+//! `--online` it also checks each fork's tag still names its commit, and that
+//! the carried hermit-rs pins the Hermit channel.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+
+use toml::{Table, Value};
+
+use crate::Result;
+use crate::cmd::Cmd;
+
+/// What pins.toml holds.
+#[derive(Debug)]
+pub struct Pins {
+    pub host: String,
+    pub hermit: String,
+    pub forks: Vec<Fork>,
+    pub tools: BTreeMap<String, String>,
+}
+
+/// One carried fork of Hermit.
+#[derive(Debug)]
+pub struct Fork {
+    pub name: String,
+    pub repository: String,
+    pub tag: String,
+    pub commit: String,
+}
+
+/// One way a file disagrees with pins.toml, and how to fix it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub file: String,
+    pub text: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.file, self.text)
+    }
+}
+
+pub fn read_toml(path: &Path) -> Result<Table> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    text.parse::<Table>()
+        .map_err(|e| format!("{} does not parse: {e}", path.display()))
+}
+
+fn string<'a>(table: &'a Table, key: &str, file: &str) -> Result<&'a str> {
+    table
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{file} has no string {key}"))
+}
+
+fn table<'a>(table: &'a Table, key: &str, file: &str) -> Result<&'a Table> {
+    table
+        .get(key)
+        .and_then(Value::as_table)
+        .ok_or_else(|| format!("{file} has no table [{key}]"))
+}
+
+impl Pins {
+    pub fn load(root: &Path) -> Result<Pins> {
+        let doc = read_toml(&root.join("pins.toml"))?;
+        let toolchains = table(&doc, "toolchains", "pins.toml")?;
+        let mut forks = Vec::new();
+        if let Some(entries) = doc.get("forks").and_then(Value::as_table) {
+            for (name, fork) in entries {
+                let fork = fork
+                    .as_table()
+                    .ok_or_else(|| format!("pins.toml: forks.{name} is not a table"))?;
+                let file = format!("pins.toml [forks.{name}]");
+                forks.push(Fork {
+                    name: name.clone(),
+                    repository: string(fork, "repository", &file)?.to_string(),
+                    tag: string(fork, "tag", &file)?.to_string(),
+                    commit: string(fork, "commit", &file)?.to_string(),
+                });
+            }
+        }
+        let mut tools = BTreeMap::new();
+        for (name, version) in table(&doc, "tools", "pins.toml")? {
+            let version = version
+                .as_str()
+                .ok_or_else(|| format!("pins.toml: tools.{name} is not a string"))?;
+            tools.insert(name.clone(), version.to_string());
+        }
+        Ok(Pins {
+            host: string(toolchains, "host", "pins.toml [toolchains]")?.to_string(),
+            hermit: string(toolchains, "hermit", "pins.toml [toolchains]")?.to_string(),
+            forks,
+            tools,
+        })
+    }
+
+    pub fn tool(&self, name: &str) -> Result<&str> {
+        self.tools
+            .get(name)
+            .map(String::as_str)
+            .ok_or_else(|| format!("pins.toml names no version of {name} under [tools]"))
+    }
+
+    fn is_channel(&self, channel: &str) -> bool {
+        channel == self.host || channel == self.hermit
+    }
+}
+
+pub fn check(root: &Path, online: bool) -> Result {
+    let pins = Pins::load(root)?;
+    let mut problems = problems(root, &pins)?;
+    if online {
+        problems.extend(online_problems(root, &pins)?);
+    }
+    if problems.is_empty() {
+        println!(
+            "check-pins: rust-toolchain.toml, the workflows and the members agree with pins.toml"
+        );
+        return Ok(());
+    }
+    for problem in &problems {
+        eprintln!("check-pins: {problem}");
+    }
+    Err(format!(
+        "{} file(s) disagree with pins.toml",
+        problems.len()
+    ))
+}
+
+/// Every offline disagreement with pins.toml under root.
+pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+
+    let toolchain = read_toml(&root.join("rust-toolchain.toml"))?;
+    let channel = toolchain
+        .get("toolchain")
+        .and_then(Value::as_table)
+        .and_then(|t| t.get("channel"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if channel != pins.host {
+        problems.push(Problem {
+            file: "rust-toolchain.toml".into(),
+            text: format!(
+                "names channel {channel:?}, and pins.toml's host toolchain is {:?}: make them equal",
+                pins.host
+            ),
+        });
+    }
+
+    let workflows = root.join(".github/workflows");
+    if workflows.is_dir() {
+        let mut entries: Vec<_> = std::fs::read_dir(&workflows)
+            .map_err(|e| format!("cannot read {}: {e}", workflows.display()))?
+            .filter_map(std::result::Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "yml" || x == "yaml"))
+            .collect();
+        entries.sort();
+        for path in entries {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let name = format!(
+                ".github/workflows/{}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            );
+            problems.extend(workflow_problems(&name, &text, pins));
+        }
+    }
+
+    let manifest = read_toml(&root.join("Cargo.toml"))?;
+    let members = manifest
+        .get("workspace")
+        .and_then(Value::as_table)
+        .and_then(|w| w.get("members"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for member in members {
+        let Some(member) = member.as_str() else {
+            continue;
+        };
+        let file = format!("{member}/Cargo.toml");
+        let doc = read_toml(&root.join(&file))?;
+        let lints = doc
+            .get("lints")
+            .and_then(Value::as_table)
+            .and_then(|l| l.get("workspace"))
+            .and_then(Value::as_bool);
+        if lints != Some(true) {
+            problems.push(Problem {
+                file: file.clone(),
+                text: "lacks `[lints] workspace = true`: add it, so the workspace's lints apply"
+                    .into(),
+            });
+        }
+        let publish = doc
+            .get("package")
+            .and_then(Value::as_table)
+            .and_then(|p| p.get("publish"))
+            .and_then(Value::as_table)
+            .and_then(|p| p.get("workspace"))
+            .and_then(Value::as_bool);
+        if publish != Some(true) {
+            problems.push(Problem {
+                file,
+                text: "lacks `publish.workspace = true`: add it under [package]".into(),
+            });
+        }
+    }
+    Ok(problems)
+}
+
+/// The flags of `cargo install` that take a value.
+const INSTALL_VALUE_FLAGS: [&str; 16] = [
+    "--version",
+    "--root",
+    "--git",
+    "--branch",
+    "--tag",
+    "--rev",
+    "--path",
+    "--registry",
+    "--index",
+    "--target",
+    "--target-dir",
+    "--features",
+    "-F",
+    "--profile",
+    "--jobs",
+    "-j",
+];
+
+/// What in one workflow names a toolchain or a tool version that pins.toml
+/// does not: a nightly by date, a channel given to rustup or cargo, or a
+/// `cargo install` of a tool at another version or at none.
+pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let mut bad = |line: usize, text: String| {
+        problems.push(Problem {
+            file: format!("{file}:{line}"),
+            text,
+        });
+    };
+    for (n, line) in text.lines().enumerate() {
+        let n = n + 1;
+        let code = line.split(" #").next().unwrap_or_default();
+        let words: Vec<&str> = code
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c| c == '"' || c == '\'' || c == ',' || c == ';'))
+            .collect();
+
+        // Any nightly named by date.
+        for word in &words {
+            if let Some(at) = word.find("nightly-") {
+                let nightly: String = word[at..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect();
+                if nightly.len() >= "nightly-0000-00-00".len() && nightly[..18] != pins.hermit {
+                    bad(
+                        n,
+                        format!(
+                            "names {nightly}, and pins.toml's Hermit channel is {}: name that, or move pins.toml",
+                            pins.hermit
+                        ),
+                    );
+                }
+            }
+        }
+
+        let mut channels = Vec::new();
+        for (i, word) in words.iter().enumerate() {
+            let next = words.get(i + 1).copied().unwrap_or_default();
+            if let Some(channel) = word.strip_prefix('+')
+                && i > 0
+                && matches!(words[i - 1], "cargo" | "rustc" | "rustup" | "rustdoc")
+            {
+                channels.push(channel.to_string());
+            }
+            if *word == "--toolchain" || word.ends_with("RUSTUP_TOOLCHAIN:") {
+                channels.push(next.to_string());
+            }
+            if let Some(value) = word.strip_prefix("RUSTUP_TOOLCHAIN=") {
+                channels.push(value.to_string());
+            }
+            if *word == "rustup" {
+                let rest = &words[i + 1..];
+                let after = match rest {
+                    ["toolchain", "install", after @ ..] | ["install", after @ ..] => after
+                        .iter()
+                        .take_while(|w| !w.starts_with('-') && !is_shell(w))
+                        .collect(),
+                    ["run" | "default", channel, ..] | ["override", "set", channel, ..] => {
+                        vec![channel]
+                    }
+                    _ => Vec::new(),
+                };
+                channels.extend(after.into_iter().map(|c| (*c).to_string()));
+            }
+            if *word == "cargo" && next == "install" {
+                for (tool, version) in installs(&words[i + 2..]) {
+                    match (pins.tools.get(&tool), version) {
+                        (Some(want), Some(got)) if *want == got => {}
+                        (Some(want), got) => bad(
+                            n,
+                            format!(
+                                "installs {tool} at {}, and pins.toml names {want}: install {tool}@{want}",
+                                got.as_deref().unwrap_or("no version")
+                            ),
+                        ),
+                        (None, _) => bad(
+                            n,
+                            format!(
+                                "installs {tool}, which pins.toml does not name: add it under [tools] and install it at that version"
+                            ),
+                        ),
+                    }
+                }
+            }
+        }
+        for channel in channels {
+            if !pins.is_channel(&channel) {
+                bad(
+                    n,
+                    format!(
+                        "names the toolchain {channel:?}, and pins.toml names {:?} (host) and {:?} (Hermit): use one of them",
+                        pins.host, pins.hermit
+                    ),
+                );
+            }
+        }
+    }
+    problems
+}
+
+fn is_shell(word: &str) -> bool {
+    matches!(word, "&&" | "||" | "|" | ";" | "\\")
+}
+
+/// The tools a `cargo install` command line installs, each with the version
+/// it names, from the words after `install`.
+fn installs(words: &[&str]) -> Vec<(String, Option<String>)> {
+    let mut tools = Vec::new();
+    let mut version = None;
+    let mut i = 0;
+    while i < words.len() && !is_shell(words[i]) {
+        let word = words[i];
+        if word == "--version" {
+            version = words.get(i + 1).map(|v| (*v).to_string());
+        }
+        if INSTALL_VALUE_FLAGS.contains(&word) {
+            i += 2;
+            continue;
+        }
+        if !word.starts_with('-') {
+            match word.split_once('@') {
+                Some((tool, v)) => tools.push((tool.to_string(), Some(v.to_string()))),
+                None => tools.push((word.to_string(), None)),
+            }
+        }
+        i += 1;
+    }
+    for tool in &mut tools {
+        if tool.1.is_none() {
+            tool.1.clone_from(&version);
+        }
+    }
+    tools
+}
+
+/// Each fork's tag still names its commit, and hermit-rs at that commit pins
+/// the Hermit channel.
+fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+    for fork in &pins.forks {
+        let tag = format!("refs/tags/{}", fork.tag);
+        let listing = Cmd::new("git", root)
+            .args(["ls-remote", &fork.repository, &tag, &format!("{tag}^{{}}")])
+            .read()?;
+        let commit = tag_commit(&listing, &tag);
+        if commit.as_deref() != Some(fork.commit.as_str()) {
+            problems.push(Problem {
+                file: format!("pins.toml [forks.{}]", fork.name),
+                text: format!(
+                    "tag {} of {} names {}, not {}: find out why the tag moved before changing the pin",
+                    fork.tag,
+                    fork.repository,
+                    commit.as_deref().unwrap_or("nothing"),
+                    fork.commit
+                ),
+            });
+        }
+    }
+    let hermit_rs = pins
+        .forks
+        .iter()
+        .find(|f| f.name == "hermit-rs")
+        .ok_or("pins.toml has no [forks.hermit-rs]")?;
+    let path = hermit_rs
+        .repository
+        .strip_prefix("https://github.com/")
+        .ok_or("pins.toml: forks.hermit-rs.repository is not a https://github.com/ URL")?;
+    let url = format!(
+        "https://raw.githubusercontent.com/{path}/{}/rust-toolchain.toml",
+        hermit_rs.commit
+    );
+    let text = Cmd::new("curl", root).args(["-fsSL", &url]).read()?;
+    let channel = text
+        .parse::<Table>()
+        .ok()
+        .and_then(|t| {
+            t.get("toolchain")
+                .and_then(Value::as_table)
+                .and_then(|t| t.get("channel"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    if channel != pins.hermit {
+        problems.push(Problem {
+            file: "pins.toml [toolchains]".into(),
+            text: format!(
+                "hermit is {}, and hermit-rs at {} pins {channel:?}: make them equal, and move the workspace's rust-version with it",
+                pins.hermit, hermit_rs.commit
+            ),
+        });
+    }
+    Ok(problems)
+}
+
+/// The commit a `git ls-remote` listing gives a tag: the peeled line of an
+/// annotated tag, else the tag's own.
+fn tag_commit(listing: &str, tag: &str) -> Option<String> {
+    let mut direct = None;
+    for line in listing.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(sha), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if name == format!("{tag}^{{}}") {
+            return Some(sha.to_string());
+        }
+        if name == tag {
+            direct = Some(sha.to_string());
+        }
+    }
+    direct
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pins() -> Pins {
+        Pins {
+            host: "1.100.1".into(),
+            hermit: "nightly-2026-02-01".into(),
+            forks: Vec::new(),
+            tools: BTreeMap::from([("cargo-deny".into(), "0.22.3".into())]),
+        }
+    }
+
+    fn texts(workflow: &str) -> Vec<String> {
+        workflow_problems("ci.yml", workflow, &pins())
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_workflow_on_the_pins_passes() {
+        let workflow = "
+      - run: rustup toolchain install
+      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+      - run: cargo install --locked cargo-deny@0.22.3
+      - run: cargo +nightly-2026-02-01 build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+";
+        assert_eq!(texts(workflow), Vec::<String>::new());
+    }
+
+    #[test]
+    fn another_nightly_fails() {
+        let found = texts("      - run: rustup toolchain install nightly-2026-11-04");
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].contains("nightly-2026-11-04"));
+    }
+
+    #[test]
+    fn another_channel_fails() {
+        for line in [
+            "run: rustup toolchain install stable",
+            "run: cargo +beta test",
+            "run: rustup run 1.99.0 cargo test",
+            "RUSTUP_TOOLCHAIN: stable",
+            "run: rustup component add clippy --toolchain stable",
+        ] {
+            let found = texts(line);
+            assert_eq!(found.len(), 1, "{line}: {found:?}");
+            assert!(
+                found[0].contains("names the toolchain"),
+                "{line}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tool_at_another_version_or_none_fails() {
+        assert!(texts("run: cargo install --locked cargo-deny@0.22.2")[0].contains("at 0.22.2"));
+        assert!(texts("run: cargo install --locked cargo-deny")[0].contains("at no version"));
+        assert!(texts("run: cargo install cargo-vet@1.0.0")[0].contains("does not name"));
+        assert_eq!(
+            texts("run: cargo install --locked --version 0.22.3 cargo-deny"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn the_peeled_commit_of_an_annotated_tag() {
+        let listing = "1b14 refs/tags/t\nd73a refs/tags/t^{}\n";
+        assert_eq!(tag_commit(listing, "refs/tags/t").as_deref(), Some("d73a"));
+        assert_eq!(
+            tag_commit("47c7 refs/tags/t\n", "refs/tags/t").as_deref(),
+            Some("47c7")
+        );
+        assert_eq!(tag_commit("", "refs/tags/t"), None);
+    }
+}
