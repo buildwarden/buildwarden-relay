@@ -35,7 +35,7 @@ build and never seen by clippy ("No suppression").
 
 | Check | Where |
 |---|---|
-| `unsafe_code = "forbid"` for every member | `Cargo.toml`, `[workspace.lints.rust]`; relay-core's and lint-fixtures' `[lints.rust]`, held to it by `cargo xtask check-pins` |
+| `unsafe_code = "forbid"` for every member | `Cargo.toml`, `[workspace.lints.rust]`; relay-core's `[lints.rust]`, held to it by `cargo xtask check-pins` |
 | `#![forbid(unsafe_code)]` at each relay crate's root (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
 | The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input | `cargo xtask lint-sources` |
 
@@ -90,8 +90,8 @@ No relay code may lower a lint the workspace holds, or hide code from clippy.
 
 | Check | Where |
 |---|---|
-| In relay-core, `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those nine at `forbid`, and so is lint-fixtures', whose `allow-forbidden` case shows that table at work | `crates/relay-core/Cargo.toml`, `[lints]`; `cargo xtask check-pins` holds it, and lint-fixtures', to `Cargo.toml`'s `[workspace.lints]` with the nine at `forbid` |
-| In the entry crates (relay-native, relay-hermit), and in xtask, the same nine are `deny`, so that a dependency's macro may allow one in its own expansion (clap's derive emits `allow(clippy::restriction)`, tokio's attribute macros `allow(clippy::expect_used)`), which `forbid` makes E0453 (Jeff, q4). An `allow` or `expect` of one written in an entry crate's source fails the scan, in the next row | `Cargo.toml`, `[workspace.lints.clippy]` |
+| In relay-core, `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those nine at `forbid` | `crates/relay-core/Cargo.toml`, `[lints]`; `cargo xtask check-pins` finds relay-core by its package name, wherever it sits, holds its table to `Cargo.toml`'s `[workspace.lints]` with the nine at `forbid`, and fails when no member is named `relay-core` |
+| In the entry crates (relay-native, relay-hermit), and in xtask, the same nine are `deny`, so that a dependency's macro may allow one in its own expansion (clap's derive emits `allow(clippy::restriction)`, tokio's attribute macros `allow(clippy::expect_used)`), which `forbid` makes E0453 (Jeff, q4). An `allow` or `expect` of one written in an entry crate's source fails the scan, in the next row | `Cargo.toml`, `[workspace.lints.clippy]`, the table those crates inherit; `cargo xtask check-pins` fails when one of the nine is missing from it or set below `deny` |
 | An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which moves the bound `incompatible_msrv` checks; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch | `cargo xtask lint-sources` |
 | No `clippy.toml` but the root's and xtask's, and no `.clippy.toml`, in any member's directory or above it: clippy reads the nearest, which would replace the root's bans | `cargo xtask check-pins` |
 | `.cargo/config.toml` holds the `xtask` alias and nothing else, and `.cargo/config` does not exist: any other key (`rustflags`, `[env]`'s `CLIPPY_CONF_DIR`, a `rustc-wrapper`) can change what rustc or clippy enforces | the same |
@@ -106,9 +106,13 @@ or `[[bin]]` path its manifest sets. In relay-core such an `allow` can lower
 only the `warn` lints, clippy's groups; in the entry crates it can lower the
 nine denied ones too, which is what `deny` there costs (Jeff, q4).
 
-Fixtures: `allow-forbidden` (clippy, E0453 for each of the nine, under
-relay-core's table); `pins/core-lints` (relay-core with the workspace's
-lints, lint-fixtures with one of the nine at `deny`);
+Fixtures: `allow-forbidden` (clippy, E0453 for each of the nine, under the
+table check-pins holds relay-core to); the clippy cases of the sections
+above, which lint-fixtures compiles under the workspace's table, the one the
+entry crates inherit; `pins/workspace-lints` (the workspace's table without
+one of the nine, and with one at `allow`); `pins/core-lints` (relay-core,
+moved to `crates/core`, with the workspace's lints); `pins/no-core` (no
+member named `relay-core`);
 `sources/lint_allow.rs`, `sources/lint_expect_cfg_attr.rs`,
 `sources/lint_allow_raw.rs`, `sources/lint_allow_macro.rs`,
 `sources/clippy_msrv.rs`, `sources/cfg_not_clippy.rs`; `pins/clippy-toml`,
@@ -172,7 +176,7 @@ Fixtures: `deny/banned` and `deny/banned-feature` (`banned`), `deny/duplicate`
 |---|---|
 | `rust-toolchain.toml` names `pins.toml`'s host channel, and no legacy `rust-toolchain` file, which rustup reads in its place, exists | `cargo xtask check-pins` |
 | A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give (no fixture: xtask's unit tests) | the same |
-| Every member sits under `crates/` (or is `xtask` or `lint-fixtures`) and has `[lints] workspace = true` (relay-core and lint-fixtures: the table "No suppression" gives) and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both); and no relay crate depends on `xtask` or `lint-fixtures`, read from `Cargo.lock`'s dependency lists by name and version the same way | the same |
+| Every member sits under `crates/` (or is `xtask` or `lint-fixtures`) and has `[lints] workspace = true` (relay-core: the table "No suppression" gives) and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both); and no relay crate depends on `xtask` or `lint-fixtures`, read from `Cargo.lock`'s dependency lists by name and version the same way | the same |
 | Each fork's tag still names its commit, and `hermit-rs` at that commit still pins the Hermit channel (no fixture: it reads the forks' repositories) | `cargo xtask check-pins --online`, weekly and on demand in CI |
 
 Fixtures: `pins/toolchain-mismatch`, `pins/legacy-toolchain`,

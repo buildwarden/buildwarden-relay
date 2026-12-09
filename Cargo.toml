@@ -12,9 +12,9 @@ members = [
     "xtask",
     "lint-fixtures",
 ]
-# spike/ is the VZ spike (M0), cited by path; lint-fixtures' deny and pins
-# cases are workspaces of their own, which xtask runs one by one.
-exclude = ["spike", "lint-fixtures/deny", "lint-fixtures/pins"]
+# spike/ is the VZ spike (M0), cited by path; lint-fixtures' forbid, deny and
+# pins cases are workspaces of their own, which xtask runs one by one.
+exclude = ["spike", "lint-fixtures/forbid", "lint-fixtures/deny", "lint-fixtures/pins"]
 
 [workspace.package]
 version = "0.0.0"
@@ -30,14 +30,15 @@ publish = false
 unsafe_code = "forbid"
 
 # The lints below "all" and "pedantic" are denied here, which is what the
-# entry crates (relay-native, relay-hermit) and xtask have: the source scan
-# fails on an `allow` or `expect` of one in relay code, and a dependency's
-# macro may allow one in its own expansion (clap's derive, tokio's attribute
-# macros). relay-core and lint-fixtures write this table out with these nine
-# at "forbid", so that in relay-core an `allow` of one, however it is written
-# or generated, is error E0453 (Jeff, q4); `cargo xtask check-pins` holds
-# their tables to this one. The groups are held by `-D warnings`, and their
-# suppression by the source scan (docs/invariants.md, "No suppression").
+# entry crates (relay-native, relay-hermit), xtask and lint-fixtures have:
+# the source scan fails on an `allow` or `expect` of one in relay code, and a
+# dependency's macro may allow one in its own expansion (clap's derive,
+# tokio's attribute macros). `cargo xtask check-pins` fails when one of the
+# nine is missing here or below "deny". relay-core writes this table out with
+# these nine at "forbid", so that there an `allow` of one, however it is
+# written or generated, is error E0453 (Jeff, q4); check-pins holds its table
+# to this one. The groups are held by `-D warnings`, and their suppression by
+# the source scan (docs/invariants.md, "No suppression").
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }

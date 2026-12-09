@@ -4,12 +4,11 @@
 //! each in turn and requires it to fail with its own lint, so a lint that
 //! stops firing after a toolchain bump is a failure, not a silence.
 //!
-//! The cases that are not Rust compiled here are beside this crate:
-//! `sources/` for the source scan, `deny/` for cargo-deny and `pins/` for the
-//! pin check.
+//! This crate has the workspace's lints, which relay-native, relay-hermit and
+//! xtask inherit. The other cases are beside it: `forbid/` for relay-core's
+//! lints, `sources/` for the source scan, `deny/` for cargo-deny and `pins/`
+//! for the pin check.
 
-#[cfg(feature = "allow-forbidden")]
-pub mod allow_forbidden;
 #[cfg(feature = "api-after-msrv")]
 pub mod api_after_msrv;
 #[cfg(feature = "dbg")]

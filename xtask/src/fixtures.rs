@@ -2,7 +2,10 @@
 //! lint, so that a check that stops firing (after a toolchain or tool bump,
 //! or a configuration change) is a failure, not a silence.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+use toml::{Table, Value};
 
 use crate::Result;
 use crate::cmd::Cmd;
@@ -17,7 +20,9 @@ struct Compiled {
     code: &'static str,
 }
 
-/// Cases clippy must fail on the host toolchain.
+/// Cases clippy must fail on the host toolchain. lint-fixtures has the
+/// workspace's lints, as relay-native, relay-hermit and xtask do, so these
+/// cases test that table.
 const CLIPPY: [Compiled; 13] = [
     Compiled {
         feature: "unsafe-code",
@@ -125,7 +130,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 18] = [
+const PINS: [(&str, &str, &str); 19] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -154,11 +159,16 @@ const PINS: [(&str, &str, &str); 18] = [
         "the path package a 0.1.0",
     ),
     (
-        "core-lints",
-        "crates/relay-core/Cargo.toml",
-        "differs from the workspace's",
+        "workspace-lints",
+        "Cargo.toml",
+        "does not deny disallowed_methods (at \"allow\"), unwrap_used (missing)",
     ),
-    ("core-lints", "lint-fixtures/Cargo.toml", "at clippy.panic"),
+    (
+        "core-lints",
+        "crates/core/Cargo.toml",
+        "is relay-core's, and has a `[lints]` table that differs",
+    ),
+    ("no-core", "Cargo.toml", "no member named relay-core"),
     (
         "tooling-dependency",
         "crates/a/Cargo.toml",
@@ -311,18 +321,24 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
     }
 }
 
-/// Clippy on the `allow-forbidden` case must fail with E0453 for each lint
-/// in `pins::FORBIDDEN`. lint-fixtures has relay-core's `[lints]` table,
-/// which check-pins holds to the workspace's with those at forbid, so one set
-/// back to deny there, which an `allow` overrides, is found.
+/// Clippy on the `allow-forbidden` case, lint-fixtures/forbid, must fail
+/// with E0453 for each lint in `pins::FORBIDDEN`. xtask copies the case under
+/// target/ and appends `pins::core_lints`, the table check-pins holds
+/// relay-core to, so one of the nine that table leaves at deny, which an
+/// `allow` overrides, is found.
 fn forbidden(root: &Path) -> Result {
-    let cmd = Cmd::cargo(root).args([
+    let work = root.join("target/lint-fixtures/forbid");
+    copy_case(&root.join("lint-fixtures/forbid"), &work)?;
+    let lints = pins::core_lints(&pins::read_toml(&root.join("Cargo.toml"))?);
+    let manifest = work.join("Cargo.toml");
+    let mut text = std::fs::read_to_string(&manifest)
+        .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
+    text.push_str(&lints_text(&lints)?);
+    std::fs::write(&manifest, text)
+        .map_err(|e| format!("cannot write {}: {e}", manifest.display()))?;
+    let cmd = Cmd::cargo(&work).args([
         "clippy",
         "--locked",
-        "--package",
-        "lint-fixtures",
-        "--features",
-        "allow-forbidden",
         "--message-format=json",
         "--",
         "-D",
@@ -342,10 +358,45 @@ fn forbidden(root: &Path) -> Result {
         Ok(())
     } else {
         Err(format!(
-            "`{shown}` did not fail with E0453 for clippy::{}: set each to \"forbid\" in the [lints.clippy] tables of crates/relay-core/Cargo.toml and lint-fixtures/Cargo.toml",
+            "`{shown}` in {} did not fail with E0453 for clippy::{}: xtask's pins::core_lints must set each to \"forbid\"",
+            work.display(),
             missing.join(", clippy::")
         ))
     }
+}
+
+/// A `[lints]` table as manifest text. An entry is a level or `{ level,
+/// priority }`, which is all the workspace's table holds; anything else is
+/// refused, not dropped.
+fn lints_text(lints: &Table) -> Result<String> {
+    let mut text = String::new();
+    for (tool, entries) in lints {
+        let entries = entries
+            .as_table()
+            .ok_or_else(|| format!("[workspace.lints.{tool}] is not a table"))?;
+        writeln!(text, "\n[lints.{tool}]").map_err(|e| e.to_string())?;
+        for (lint, entry) in entries {
+            let level = |t: &Table| t.get("level").and_then(Value::as_str).map(str::to_string);
+            let value = match entry {
+                Value::String(level) => Some(format!("{level:?}")),
+                Value::Table(t) => match (level(t), t.get("priority")) {
+                    (Some(level), None) if t.len() == 1 => Some(format!("{{ level = {level:?} }}")),
+                    (Some(level), Some(Value::Integer(priority))) if t.len() == 2 => Some(format!(
+                        "{{ level = {level:?}, priority = {priority} }}"
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            }
+            .ok_or_else(|| {
+                format!(
+                    "[workspace.lints.{tool}] {lint} is neither a level nor {{ level, priority }}, which the allow-forbidden case cannot write out"
+                )
+            })?;
+            writeln!(text, "{lint} = {value}").map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(text)
 }
 
 /// Whether compiler messages, one JSON object a line, hold an E0453 for an
@@ -372,11 +423,7 @@ fn scanned(path: &Path, core: bool, rule: &str) -> Result {
 /// under target/, must fail with the code.
 fn denied(root: &Path, dir: &str, code: &str) -> Result {
     let work = root.join("target/lint-fixtures/deny").join(dir);
-    if work.exists() {
-        std::fs::remove_dir_all(&work)
-            .map_err(|e| format!("cannot clear {}: {e}", work.display()))?;
-    }
-    copy_dir(&root.join("lint-fixtures/deny").join(dir), &work)?;
+    copy_case(&root.join("lint-fixtures/deny").join(dir), &work)?;
     if dir == "git-source" {
         let dep = work.join("dep");
         for args in [
@@ -424,6 +471,15 @@ fn denied(root: &Path, dir: &str, code: &str) -> Result {
             stderr.trim()
         )),
     }
+}
+
+/// A fixture copied to a fresh directory under target/, where what cargo
+/// writes stays out of the tree.
+fn copy_case(from: &Path, to: &Path) -> Result {
+    if to.exists() {
+        std::fs::remove_dir_all(to).map_err(|e| format!("cannot clear {}: {e}", to.display()))?;
+    }
+    copy_dir(from, to)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result {

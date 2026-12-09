@@ -1,8 +1,8 @@
 //! An `allow` of each of the nine clippy lints relay-core forbids, as a raw
-//! identifier, which the source scan once missed. This crate has relay-core's
-//! `[lints]` table, which check-pins holds to relay-core's: each `allow` must
-//! be error E0453, so that no form of `allow`, scanned or not, lowers one in
-//! relay-core.
+//! identifier, which the source scan once missed. `cargo xtask lint-fixtures`
+//! compiles it under the `[lints]` table check-pins holds relay-core to: each
+//! `allow` must be error E0453, so that no form of `allow`, scanned or not,
+//! lowers one in relay-core.
 
 #[r#allow(clippy::incompatible_msrv)]
 pub fn incompatible_msrv() {}

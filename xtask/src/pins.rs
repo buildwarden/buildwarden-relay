@@ -1,14 +1,14 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
 //! toolchains, forks and tool versions are named. This holds
-//! rust-toolchain.toml and the workflows to it; it checks that every member
-//! sits where lint-sources reads it and has the workspace's lints (relay-core
-//! and lint-fixtures with the held clippy lints at forbid), that no relay
-//! crate has a build script, that every path package in Cargo.lock is such a
-//! member and no relay crate depends on a tooling member, and that no
-//! toolchain, clippy or cargo configuration replaces the root's. With
-//! `--online` it also checks
-//! each fork's tag still names its commit, and that the carried hermit-rs
-//! pins the Hermit channel.
+//! rust-toolchain.toml and the workflows to it; it checks that the
+//! workspace's lints deny the held clippy lints, that every member sits where
+//! lint-sources reads it and has the workspace's lints (relay-core with the
+//! held clippy lints at forbid), that no relay crate has a build script, that
+//! every path package in Cargo.lock is such a member and no relay crate
+//! depends on a tooling member, and that no toolchain, clippy or cargo
+//! configuration replaces the root's. With `--online` it also checks each
+//! fork's tag still names its commit, and that the carried hermit-rs pins the
+//! Hermit channel.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -67,12 +67,11 @@ pub const FORBIDDEN: [&str; 9] = [
     "dbg_macro",
 ];
 
-/// The members whose `[lints]` table is the workspace's with `FORBIDDEN` at
-/// forbid: relay-core, and the lint fixtures, whose `allow-forbidden` case
-/// shows that table makes each `allow` E0453. Cargo cannot raise a workspace
-/// lint for one member, so each writes the table out, and the check holds
-/// it to the workspace's.
-const FORBIDDING: [&str; 2] = ["crates/relay-core", "lint-fixtures"];
+/// The package whose `[lints]` table is the workspace's with `FORBIDDEN` at
+/// forbid, found by its name wherever it sits. Cargo cannot raise a
+/// workspace lint for one member, so it writes the table out, and the check
+/// holds it to `core_lints`.
+const CORE: &str = "relay-core";
 
 pub fn read_toml(path: &Path) -> Result<Table> {
     let text = std::fs::read_to_string(path)
@@ -149,7 +148,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires"
         );
         return Ok(());
     }
@@ -207,7 +206,9 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
         }
     }
 
-    let members = members(root, &mut problems)?;
+    let manifest = read_toml(&root.join("Cargo.toml"))?;
+    problems.extend(workspace_lints(&manifest));
+    let members = members(root, &manifest, &mut problems)?;
     problems.extend(build_scripts(root, &members));
     problems.extend(lock_packages(root, &members)?);
     problems.extend(clippy_configs(root, &members));
@@ -234,9 +235,51 @@ fn member_dir_allowed(dir: &str) -> bool {
             .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
-/// The `[lints]` table a member in `FORBIDDING` must have: the workspace's,
-/// with each lint of `FORBIDDEN` at forbid.
-fn forbidding_lints(manifest: &Table) -> Table {
+/// The level a `[lints]` entry sets: `"deny"`, or `{ level = "deny", ... }`.
+fn level(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(level) => Some(level),
+        Value::Table(entry) => entry.get("level").and_then(Value::as_str),
+        _ => None,
+    }
+}
+
+/// Each lint of `FORBIDDEN` is at deny, or forbid, in Cargo.toml's
+/// `[workspace.lints.clippy]`: that table is the only one that bans them in
+/// the members that inherit it (relay-native, relay-hermit and xtask), and
+/// `core_lints` raises them to forbid whatever the table says.
+fn workspace_lints(manifest: &Table) -> Vec<Problem> {
+    let clippy = manifest
+        .get("workspace")
+        .and_then(Value::as_table)
+        .and_then(|w| w.get("lints"))
+        .and_then(Value::as_table)
+        .and_then(|l| l.get("clippy"))
+        .and_then(Value::as_table);
+    let lowered: Vec<String> = FORBIDDEN
+        .into_iter()
+        .filter_map(|lint| match clippy.and_then(|c| c.get(lint)).map(level) {
+            Some(Some("deny" | "forbid")) => None,
+            Some(Some(other)) => Some(format!("{lint} (at {other:?})")),
+            Some(None) => Some(format!("{lint} (at no level)")),
+            None => Some(format!("{lint} (missing)")),
+        })
+        .collect();
+    if lowered.is_empty() {
+        return Vec::new();
+    }
+    vec![Problem {
+        file: "Cargo.toml".into(),
+        text: format!(
+            "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; relay-native, relay-hermit and xtask inherit this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
+            lowered.join(", ")
+        ),
+    }]
+}
+
+/// The `[lints]` table `CORE` must have: the workspace's, with each lint of
+/// `FORBIDDEN` at forbid.
+pub fn core_lints(manifest: &Table) -> Table {
     let mut lints = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -259,11 +302,10 @@ fn forbidding_lints(manifest: &Table) -> Table {
 }
 
 /// The members Cargo.toml lists, each checked for where it sits, for its
-/// lints (`[lints] workspace = true`, or for `FORBIDDING` the workspace's
-/// table with `FORBIDDEN` at forbid) and for `publish.workspace = true`.
-fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
-    let manifest = read_toml(&root.join("Cargo.toml"))?;
-    let forbidding = forbidding_lints(&manifest);
+/// lints (`[lints] workspace = true`, or for `CORE`, which must be among
+/// them, `core_lints`) and for `publish.workspace = true`.
+fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
+    let forbidding = core_lints(manifest);
     let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -293,12 +335,14 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
         }
         let file = format!("{dir}/Cargo.toml");
         let doc = read_toml(&root.join(&file))?;
+        let package = doc.get("package").and_then(Value::as_table);
+        let name = string(package.unwrap_or(&Table::new()), "name", &file)?.to_string();
         let lints = doc
             .get("lints")
             .and_then(Value::as_table)
             .cloned()
             .unwrap_or_default();
-        if FORBIDDING.contains(&dir) {
+        if name == CORE {
             let mut differ = Vec::new();
             extra_keys(&lints, &forbidding, "", &mut differ);
             extra_keys(&forbidding, &lints, "", &mut differ);
@@ -308,7 +352,7 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
                 problems.push(Problem {
                     file: file.clone(),
                     text: format!(
-                        "has a `[lints]` table that differs from the workspace's with clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
+                        "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
                         FORBIDDEN.join(", "),
                         differ.join(", ")
                     ),
@@ -321,7 +365,6 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
                     .into(),
             });
         }
-        let package = doc.get("package").and_then(Value::as_table);
         let publish = package
             .and_then(|p| p.get("publish"))
             .and_then(Value::as_table)
@@ -344,11 +387,19 @@ fn members(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
         };
         members.push(Member {
             dir: dir.to_string(),
-            name: string(package.unwrap_or(&Table::new()), "name", &file)?.to_string(),
+            name,
             version: version
                 .ok_or_else(|| format!("{file} has a version check-pins cannot read"))?
                 .to_string(),
             build_key: package.is_some_and(|p| p.contains_key("build")),
+        });
+    }
+    if !members.iter().any(|m| m.name == CORE) {
+        problems.push(Problem {
+            file: "Cargo.toml".into(),
+            text: format!(
+                "lists no member named {CORE}, the crate whose lints are held at forbid: renaming it is a change to the relay's design (docs/invariants.md, \"No suppression\")"
+            ),
         });
     }
     Ok(members)
@@ -908,6 +959,39 @@ mod tests {
         );
         assert_eq!(found("relay-core"), None);
         assert_eq!(found("toml"), None);
+    }
+
+    #[test]
+    fn the_workspace_denies_the_held_lints() {
+        let manifest = |clippy: &str| {
+            format!("[workspace.lints.clippy]\n{clippy}")
+                .parse::<Table>()
+                .unwrap()
+        };
+        let all: Vec<String> = FORBIDDEN
+            .iter()
+            .map(|l| format!("{l} = \"deny\""))
+            .collect();
+        assert_eq!(workspace_lints(&manifest(&all.join("\n"))), Vec::new());
+        let forbid = all.join("\n").replace(
+            "unwrap_used = \"deny\"",
+            "unwrap_used = { level = \"forbid\", priority = 1 }",
+        );
+        assert_eq!(workspace_lints(&manifest(&forbid)), Vec::new());
+        let lowered = all
+            .join("\n")
+            .replace("unwrap_used = \"deny\"\n", "")
+            .replace("panic = \"deny\"", "panic = { level = \"warn\" }");
+        let problems = workspace_lints(&manifest(&lowered));
+        assert_eq!(problems.len(), 1);
+        assert!(
+            problems[0]
+                .text
+                .contains("does not deny unwrap_used (missing), panic (at \"warn\")"),
+            "{}",
+            problems[0].text
+        );
+        assert_eq!(workspace_lints(&Table::new()).len(), 1);
     }
 
     #[test]

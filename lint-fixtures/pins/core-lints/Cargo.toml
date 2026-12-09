@@ -1,12 +1,19 @@
-# A pin-check fixture: relay-core and lint-fixtures without the held lints
-# at forbid.
+# A pin-check fixture: relay-core, moved to crates/core, inheriting the
+# workspace's lints in place of holding the nine at forbid.
 [workspace]
 resolver = "3"
-members = ["crates/relay-core", "lint-fixtures"]
+members = ["crates/core"]
 
 [workspace.package]
 publish = false
 
 [workspace.lints.clippy]
+incompatible_msrv = "deny"
+disallowed_types = "deny"
+disallowed_methods = "deny"
 unwrap_used = "deny"
+expect_used = "deny"
 panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
