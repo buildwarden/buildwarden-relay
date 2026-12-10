@@ -707,5 +707,7 @@ fn collector_url_of(url: &str) -> Result<CollectorUrl, String> {
     })
 }
 
+pub mod endpoint;
+
 #[cfg(test)]
 mod tests;

@@ -26,3 +26,9 @@ pub trait Dialer: Send + Sync {
     /// A stream to `host`:`port`; `host` is a name or an address literal.
     fn dial<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, io::Result<BoxStream>>;
 }
+
+/// Accepts byte streams: a listening socket, or memory.
+pub trait Listener: Send + Sync {
+    /// The next stream a peer opened.
+    fn accept(&self) -> BoxFuture<'_, io::Result<BoxStream>>;
+}
