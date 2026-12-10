@@ -15,6 +15,7 @@ relay's behaviour is in `relay-core`, over the kernel's network path, and
 | You need | Read |
 |---|---|
 | The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
+| How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies | [`docs/running.md`](docs/running.md) |
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
 | The toolchains, the Hermit forks and the tool versions | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel entry) |

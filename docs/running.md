@@ -1,0 +1,149 @@
+# Running the relay
+
+What a user of the `relay` binary and its image sees: how it is launched,
+what it refuses, how it exits, what it logs, the ports it serves, and the
+replies it words itself. The seam specifications it is held to are
+[buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)'
+`relay-release-forms` (the launch), `relay-claim` and `relay-guest-api`.
+
+## Launch (relay-native, binary `relay`)
+
+```
+relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
+relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+WARDEN_CLAIM_TOKEN=<token>
+```
+
+- `--claim-addr`:
+  - accepts `<IPv4>:<port>` or `[<IPv6>]:<port>`, with a port from 1 to 65535;
+  - accepts `0.0.0.0` (the oci `{claim}` is `0.0.0.0:8301`);
+  - refuses a host name.
+- `--build-if` is a Linux interface name of 1 to 15 bytes, with no `/`, NUL or white space, and not `.` or `..`.
+- `WARDEN_CLAIM_TOKEN` must be non-empty, valid UTF-8, and of RFC 6750 b64token characters.
+- `--mode=host` and `--fd` are refused (host mode is M3).
+- Only the `--name=value` form is accepted. Repeated, positional and unknown arguments are refused. There is no `--help` and no `--version`.
+- No other environment variable is read: no `RUST_LOG`, no `*_PROXY`, no `SSL_CERT_*`.
+
+## Launch refusals
+
+They go to stderr. Every problem is reported, each on its own line, then
+the usage block. The exit status is 2, and nothing is served.
+
+```
+relay: --mode is missing: give --mode=container or --mode=vm
+relay: --mode=<v> is not a mode this binary runs: give container or vm
+relay: --mode=host: this binary does not run host mode
+relay: --claim-addr is missing: give --claim-addr=<address>:<port>
+relay: --claim-addr=<v> is not <address>:<port> with a port from 1 to 65535
+relay: --build-if is missing: <mode> mode takes the build link's interface name
+relay: --build-if=<v> is not an interface name
+relay: --fd is taken in host mode only
+relay: -mode is not an argument: write --mode=<value>
+relay: --mode is given twice
+relay: unknown argument "<arg>"
+relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it
+relay: WARDEN_CLAIM_TOKEN is empty
+relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
+usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+       relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
+       with the claim token in WARDEN_CLAIM_TOKEN
+```
+
+## Exit statuses
+
+| Status | When |
+|---|---|
+| 2 | A launch refusal (FORM-29) |
+| 1 | The claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
+| 1 | SIGTERM or SIGINT otherwise, with the reason logged |
+
+A 400, 401, 405 or 409 leaves the relay running and claimable. After completion the relay serves until it is stopped.
+
+## Log
+
+stdout carries nothing. stderr carries one event per line:
+`<RFC 3339 UTC with milliseconds> <INFO|WARN|ERROR> <message>`. There is no
+level control.
+
+What is logged:
+- At start: the version, mode, claim address and build interface.
+- Each claim refusal and its reason.
+- At the claim:
+  - the collector (the tunnel, or the URL's host) and the capture mode;
+  - the resolvers ("from the claim");
+  - the upstream roots, as a count plus each root's SHA-256 fingerprint and subject, or `upstream TLS off (upstream_ca_certs null)`;
+  - the relay's address and build link;
+  - the CA's algorithm, dates and fingerprint.
+- Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause.
+- Resolver timeouts. Collector failures.
+- At completion: the exit code, and whether the ledger and the completion were delivered.
+
+Never logged: either token, `Authorization` or `Cookie` values, or any body.
+
+## Ports
+- The claim endpoint is TCP at `--claim-addr`, from start until the 200. Only the tunnel stays open after that.
+- Build-facing, on the relay's address only: 53/udp, 53/tcp, 80, 443 and 8300.
+- In vm mode with a `build_link`: 67/udp on `--build-if`.
+- The environment gives the low ports, and `CAP_NET_ADMIN` in vm mode (FORM-36).
+
+## Claim replies the relay words (the prefixes are the spec's)
+
+```
+400 invalid claim: upstream_ca_certs is required: a non-empty list of PEM bundles, or null for no upstream TLS
+400 invalid claim: upstream_ca_certs: the list is empty; send null for no upstream TLS
+400 invalid claim: upstream_ca_certs[<i>] holds no PEM certificate
+400 invalid claim: upstream_ca_certs[<i>]: <parse error>
+400 invalid claim: the member "<name>" is null
+400 invalid claim: not a tunnel upgrade
+400 invalid claim: not received in time
+400 claim refused: upstream_dns is absent and the relay has no resolver configuration
+400 claim refused: build_link: container mode does not take one
+400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
+```
+
+An `https` `collector_url`: `500 relay start failed: collector_url: https needs roots this relay does not have`.
+
+## Guest replies the relay adds
+
+Each is text/plain with one line, per GUEST-56:
+
+| Where | Status | Body | When |
+|---|---|---|---|
+| Proxy | 502 | `upstream unreachable` | HTTPS under `upstream_ca_certs: null` (recorded) |
+| Any recordable | 503 | `ledger unavailable` | After a ledger-stream failure, unrecorded |
+| Any recordable | 503 | `build complete` | After completion (D18), unrecorded |
+| Proxy | 400 | `not proxied: CONNECT and Upgrade` | O4, recorded |
+| Proxy, artifacts, control | 431 | `request header too large` | Head over 1 MiB, unrecorded, connection closed |
+| 443 | TLS alert | | No SNI, or past the CA's not-after (logged) |
+
+## Completion `error` values (COLLIN-23)
+- `ledger stream failed: <cause>`
+- `exit code "<v>" could not be read`
+- `the build ran past the relay's CA, valid until <RFC 3339>`
+
+They are joined with `; ` when there are several.
+
+## Target files (relay `conformance/targets/`)
+
+```toml
+# relay-vm.toml
+role = "relay"
+os = ["linux"]
+launcher = "exec"
+[exec]
+argv = ["../../target/conformance/relay", "--mode=vm", "--claim-addr={claim}", "--build-if={build_if}"]
+env = { WARDEN_CLAIM_TOKEN = "{token}" }
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+no_resolver_config = true
+token_required = true
+
+# relay-container.toml: argv --mode=container, --claim-addr={claim}, --build-if={build_if};
+#   [relay] mode = "container", link = "ip", address_by_launcher = true, no_resolver_config, token_required
+# relay-oci.toml: launcher = "oci", [oci] runtime = "docker", image = "buildwarden-relay:conformance",
+#   args as relay-container, the same env and [relay]
+```
+

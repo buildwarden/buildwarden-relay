@@ -19,6 +19,19 @@ work is a milestone of BuildWarden's componentization program, whose design is
 [buildwarden/buildwarden-ai-workflow](https://github.com/buildwarden/buildwarden-ai-workflow)
 (Track R).
 
+## Running the relay
+
+On Linux, as root or with the low ports and, in vm mode, `CAP_NET_ADMIN`:
+
+```sh
+WARDEN_CLAIM_TOKEN=<token> relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
+WARDEN_CLAIM_TOKEN=<token> relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+```
+
+The relay then waits for its claim. [`docs/running.md`](docs/running.md)
+has the launch, its refusals, the exit statuses, the log, the ports and the
+replies the relay words itself.
+
 ## Layout
 
 | Path | What |
