@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use crate::guest;
+use crate::guest::{self, Reserved};
 use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream};
 use crate::ledger::writer::{FailClosed, Writer};
@@ -106,9 +106,30 @@ pub trait Activity: Send + Sync {
 
 /// A reply of the relay's own: text, one line, with its length.
 #[must_use]
-pub fn reply(status: u16, body: &str, close: bool) -> Vec<u8> {
+pub fn reply(status: u16, line: &str, close: bool) -> Vec<u8> {
+    let mut body = line.as_bytes().to_vec();
+    body.push(b'\n');
+    reply_bytes(status, TEXT, &body, close)
+}
+
+/// The `Content-Type` of the relay's text replies.
+pub const TEXT: &str = "text/plain; charset=utf-8";
+
+/// A reply of the relay's own: `body` exactly, with its type and length.
+#[must_use]
+pub fn reply_bytes(status: u16, content_type: &str, body: &[u8], close: bool) -> Vec<u8> {
+    let mut out = head_bytes(status, content_type, body.len() as u64, close);
+    out.extend_from_slice(body);
+    out
+}
+
+/// The head of a reply of the relay's own, for a body of `len` bytes.
+#[must_use]
+pub fn head_bytes(status: u16, content_type: &str, len: u64, close: bool) -> Vec<u8> {
     let reason = match status {
+        200 => "OK",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
@@ -118,15 +139,12 @@ pub fn reply(status: u16, body: &str, close: bool) -> Vec<u8> {
         _ => "Internal Server Error",
     };
     let mut out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n",
-        body.len() + 1
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {len}\r\n"
     );
     if close {
         out.push_str("Connection: close\r\n");
     }
     out.push_str("\r\n");
-    out.push_str(body);
-    out.push('\n');
     out.into_bytes()
 }
 
@@ -179,6 +197,73 @@ impl Conn {
                 Ok(false) | Err(_) => return Err(HeadError::Io),
             }
         }
+    }
+}
+
+/// A request body read in pieces, its transfer coding removed.
+struct BodyReader {
+    framing: Framing,
+    left: u64,
+    decoder: Chunked,
+    ended: bool,
+}
+
+impl BodyReader {
+    fn new(framing: Framing) -> Self {
+        let left = match framing {
+            Framing::Length(n) => n,
+            _ => 0,
+        };
+        Self {
+            framing,
+            left,
+            decoder: Chunked::new(),
+            ended: matches!(framing, Framing::Empty),
+        }
+    }
+
+    /// The body's next piece: `None` at its end, `Err` when the build's
+    /// stream failed or ended first, or the body is malformed.
+    async fn next(&mut self, conn: &mut Conn) -> Result<Option<Vec<u8>>, ()> {
+        loop {
+            if self.ended {
+                return Ok(None);
+            }
+            match self.framing {
+                Framing::Length(_) if !conn.buf.is_empty() => {
+                    let take = conn
+                        .buf
+                        .len()
+                        .min(usize::try_from(self.left).unwrap_or(usize::MAX));
+                    let piece: Vec<u8> = conn.buf.drain(..take).collect();
+                    self.left -= take as u64;
+                    self.ended = self.left == 0;
+                    return Ok(Some(piece));
+                }
+                Framing::Chunked if !conn.buf.is_empty() => {
+                    let mut data = Vec::new();
+                    let progress = self.decoder.decode(&conn.buf, &mut data).map_err(|_| ())?;
+                    conn.buf.drain(..progress.consumed);
+                    self.ended = progress.end.is_some();
+                    if !data.is_empty() {
+                        return Ok(Some(data));
+                    }
+                    if self.ended || progress.consumed > 0 {
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            if !conn.fill().await.map_err(|_| ())? {
+                return Err(());
+            }
+        }
+    }
+
+    /// Reads the rest of the body, dropping it.
+    async fn drain(&mut self, conn: &mut Conn) -> Result<(), ()> {
+        while self.next(conn).await?.is_some() {}
+        Ok(())
     }
 }
 
@@ -261,13 +346,21 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
         .map(str::trim)
         .unwrap_or_default();
     if let Some(sni) = sni {
-        let url = format!("https://{sni}{t}");
+        // Inside TLS the request routes, its Host or else the server name
+        // (GUEST-17); the record names the server name (http-open).
+        let authority = if host_field.is_empty() {
+            sni
+        } else {
+            host_field
+        };
+        let (host, port) =
+            host_port(authority, 443).ok_or_else(|| "the request names no host".to_owned())?;
         return Ok(Target {
             tls: true,
-            host: sni.to_owned(),
-            port: 443,
+            host,
+            port,
             path: t.clone(),
-            url,
+            url: format!("https://{sni}{t}"),
         });
     }
     let (host, port) =
@@ -387,6 +480,7 @@ pub struct Proxy {
     gates: Arc<Gates>,
     upstream: Arc<dyn Upstream>,
     activity: Arc<dyn Activity>,
+    guest: Guest,
 }
 
 /// An exchange's record, once opened.
@@ -468,19 +562,22 @@ type Responded = (Keep, Option<BoxStream>);
 
 impl Proxy {
     /// A proxy recording through `writer`, refusing by `gates`, connecting
-    /// through `upstream`, telling `activity` of each request.
+    /// through `upstream`, telling `activity` of each request, and serving
+    /// the reserved hosts with `guest`.
     #[must_use]
     pub fn new(
         writer: Writer,
         gates: Arc<Gates>,
         upstream: Arc<dyn Upstream>,
         activity: Arc<dyn Activity>,
+        guest: Guest,
     ) -> Self {
         Self {
             writer,
             gates,
             upstream,
             activity,
+            guest,
         }
     }
 
@@ -528,15 +625,18 @@ impl Proxy {
                 .await;
             return false;
         };
-        let host_field = http::values(&request.fields, "host")
-            .next()
-            .and_then(|v| std::str::from_utf8(v).ok())
-            .unwrap_or(&target.host);
-        if guest::reserved(host_field).is_some() || guest::reserved(&target.host).is_some() {
-            // The reserved hosts are the guest API's, never proxied; it is
-            // not served on this path yet.
-            let _ = conn.stream.write_all(&reply(404, "not found", true)).await;
-            return false;
+        // A request for `artifacts`, and a GET for `cwd`, is the guest
+        // API's; any other request is proxied (GUEST-17, D10).
+        match guest::reserved(&target.host) {
+            Some(Reserved::Artifacts) => {
+                return self
+                    .reserved(conn, request, &target, Reserved::Artifacts)
+                    .await;
+            }
+            Some(Reserved::Cwd) if request.method == "GET" => {
+                return self.reserved(conn, request, &target, Reserved::Cwd).await;
+            }
+            _ => {}
         }
         if let Some(why) = self.gates.refusal() {
             let _ = conn.stream.write_all(&reply(503, why, true)).await;
@@ -753,6 +853,9 @@ impl Proxy {
         Ok((keep && ended, reusable))
     }
 }
+
+mod reserved;
+pub use reserved::{Complete, Guest, MAX_ARTIFACT};
 
 #[cfg(test)]
 mod tests;

@@ -23,8 +23,9 @@
 //!   entry point gives it (it opens no socket itself);
 //! - [`collector`]: the collector client, and [`ledger::writer`], the
 //!   ledger's one writer and the fail-closed state;
-//! - [`proxy`]: the proxy on 80 and 443, each exchange recorded, behind
-//!   the completion and fail-closed gates.
+//! - [`proxy`]: the proxy on 80 and 443, each exchange recorded, and the
+//!   reserved hosts `artifacts` and `cwd`, behind the completion and
+//!   fail-closed gates.
 
 #![forbid(unsafe_code)]
 

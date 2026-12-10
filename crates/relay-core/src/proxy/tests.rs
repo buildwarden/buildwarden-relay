@@ -1,12 +1,14 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::{Activity, Conn, Gates, Proxy, Target, Upstream, target};
+use super::{
+    Activity, Complete, Conn, Gates, Guest, MAX_ARTIFACT, Proxy, Target, Upstream, target,
+};
 use crate::collector::{Client, Http1};
 use crate::http::{self, Chunked, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream, Dialer};
@@ -103,12 +105,26 @@ async fn collect(mut s: DuplexStream) -> Vec<u8> {
     body
 }
 
+/// Each completion asked for.
+#[derive(Default)]
+struct Done(Mutex<Vec<(i64, Option<String>)>>);
+
+impl Complete for Done {
+    fn complete(&self, code: i64, error: Option<String>) -> BoxFuture<'_, ()> {
+        self.0.lock().unwrap().push((code, error));
+        Box::pin(async {})
+    }
+}
+
 struct Harness {
     proxy: Arc<Proxy>,
     writer: Writer,
     gates: Arc<Gates>,
     activity: Arc<Count>,
+    done: Arc<Done>,
     upstreams: mpsc::UnboundedReceiver<Dialed>,
+    /// The collector's end of each request but the ledger's.
+    inputs: mpsc::UnboundedReceiver<DuplexStream>,
     collector: JoinHandle<Vec<u8>>,
 }
 
@@ -117,10 +133,23 @@ fn key() -> Box<dyn ledger::Signer> {
 }
 
 async fn harness() -> Harness {
+    harness_with(MAX_ARTIFACT).await
+}
+
+async fn harness_with(artifact_limit: u64) -> Harness {
     let (tx, mut streams) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
     let client = Client::new(Arc::new(transport), None);
-    let collector = tokio::spawn(async move { collect(streams.recv().await.unwrap()).await });
+    let (to_test, inputs) = mpsc::unbounded_channel();
+    let collector = tokio::spawn(async move {
+        let ledger = streams.recv().await.unwrap();
+        tokio::spawn(async move {
+            while let Some(s) = streams.recv().await {
+                let _ = to_test.send(s);
+            }
+        });
+        collect(ledger).await
+    });
     let failed = Arc::new(FailClosed::default());
     let upload = client.upload("/v1/ledger", false).await.unwrap();
     let (l, header) = Ledger::start(key(), None);
@@ -128,18 +157,29 @@ async fn harness() -> Harness {
     let gates = Gates::new(failed);
     let (tx, upstreams) = mpsc::unbounded_channel();
     let activity = Arc::new(Count::default());
+    let done = Arc::new(Done::default());
+    let guest = Guest {
+        client,
+        ca_pem: b"-----PEM-----\n".to_vec(),
+        ca_crl: vec![0x30, 0x00],
+        complete: Arc::clone(&done) as Arc<dyn Complete>,
+        artifact_limit,
+    };
     let proxy = Proxy::new(
         writer.clone(),
         Arc::clone(&gates),
         Arc::new(Memory(tx)),
         Arc::clone(&activity) as Arc<dyn Activity>,
+        guest,
     );
     Harness {
         proxy: Arc::new(proxy),
         writer,
         gates,
         activity,
+        done,
         upstreams,
+        inputs,
         collector,
     }
 }
@@ -205,6 +245,10 @@ enum Step<'a> {
     Out(&'a [u8], Metadata),
     In(&'a [u8], Metadata),
     Close(&'a [u8], u16),
+    /// An artifact stored: its body and name.
+    Artifact(&'a [u8], &'a str),
+    /// An exchange closed with no body: a refused artifact (N25).
+    Refused(u16),
 }
 
 /// The ledger the steps make, from the same key.
@@ -226,6 +270,12 @@ fn expected(steps: &[Step<'_>]) -> Vec<u8> {
                 Payload::inbound(hashed(b)),
                 Metadata::http_body(Some(*s)),
             ),
+            Step::Artifact(b, name) => (
+                Kind::Artifact,
+                Payload::outbound(hashed(b)),
+                Metadata::artifact(name),
+            ),
+            Step::Refused(s) => (Kind::Close, Payload::NONE, Metadata::http_body(Some(*s))),
         };
         out.extend(l.record(kind, channel.as_ref().unwrap(), &payload, Some(&meta)));
     }
@@ -487,12 +537,12 @@ fn a_head_over_the_limit_gets_431_and_the_reserved_hosts_are_not_proxied() {
         );
         served.await.unwrap();
 
-        for host in ["artifacts", "CWD.", "artifacts:80"] {
+        for host in ["artifacts", "ARTIFACTS.", "artifacts:80"] {
             let (mut build, served) = h.connect(None);
-            let req = format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            let req = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
             build.write_all(req.as_bytes()).await.unwrap();
             let got = read_all(&mut build).await;
-            assert!(got.starts_with(b"HTTP/1.1 404 "), "{host}");
+            assert_eq!(got, super::reply(404, "not found", true), "{host}");
             served.await.unwrap();
         }
         assert!(h.upstreams.try_recv().is_err());
@@ -522,6 +572,11 @@ fn a_request_is_routed_by_its_absolute_url_its_host_or_the_server_name() {
         ),
         (
             "GET /p HTTP/1.1\r\nHost: other.test\r\n\r\n",
+            Some("sni.test"),
+            (true, "other.test", 443, "/p", "https://sni.test/p"),
+        ),
+        (
+            "GET /p HTTP/1.1\r\n\r\n",
             Some("sni.test"),
             (true, "sni.test", 443, "/p", "https://sni.test/p"),
         ),
@@ -570,5 +625,318 @@ fn a_status_outside_100_to_599_is_a_recorded_502() {
             Step::Close(body, 502),
         ];
         assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+/// A request at the collector's end: its head and its body, decoded.
+async fn receive(s: &mut DuplexStream) -> (http::Request, Vec<u8>) {
+    let mut buf = Vec::new();
+    let head = upstream_head(s, &mut buf).await;
+    let (request, _) = http::read_request(&head).unwrap().unwrap();
+    let mut body = Vec::new();
+    let mut chunk = [0; 4096];
+    match http::request_framing(&request).unwrap() {
+        http::Framing::Length(n) => {
+            while (buf.len() as u64) < n {
+                let got = s.read(&mut chunk).await.unwrap();
+                assert!(got > 0);
+                buf.extend_from_slice(&chunk[..got]);
+            }
+            body = buf;
+        }
+        http::Framing::Chunked => {
+            let mut decoder = Chunked::new();
+            loop {
+                let progress = decoder.decode(&buf, &mut body).unwrap();
+                buf.drain(..progress.consumed);
+                if progress.end.is_some() {
+                    break;
+                }
+                let got = s.read(&mut chunk).await.unwrap();
+                assert!(got > 0);
+                buf.extend_from_slice(&chunk[..got]);
+            }
+        }
+        _ => {}
+    }
+    (request, body)
+}
+
+/// Serves one input at the collector's end: the path asked for.
+async fn serve_input(h: &mut Harness, reply: &[u8]) -> String {
+    let mut s = h.inputs.recv().await.unwrap();
+    let (request, _) = receive(&mut s).await;
+    s.write_all(reply).await.unwrap();
+    request.target
+}
+
+#[test]
+fn the_fixed_paths_answer_their_method_on_a_kept_connection_unrecorded() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let ok = super::reply(200, "ok", false);
+        let not_found = super::reply(404, "not found", false);
+        let cases: [(&str, Vec<u8>); 9] = [
+            ("GET /heartbeat", ok.clone()),
+            ("GET /%68eartbeat?x=1", ok.clone()),
+            ("POST /heartbeat", not_found.clone()),
+            ("GET /exit?code=7", not_found.clone()),
+            ("POST /exit?code=7", ok.clone()),
+            ("POST /exit?code=7x", ok.clone()),
+            (
+                "GET /ca.pem",
+                super::reply_bytes(200, "application/x-pem-file", b"-----PEM-----\n", false),
+            ),
+            (
+                "GET /ca.crl",
+                super::reply_bytes(200, "application/pkix-crl", &[0x30, 0x00], false),
+            ),
+            ("GET /nothing", not_found.clone()),
+        ];
+        for (line, want) in cases {
+            let req = format!("{line} HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 2\r\n\r\nhi");
+            build.write_all(req.as_bytes()).await.unwrap();
+            assert_eq!(read_n(&mut build, want.len()).await, want, "{line}");
+        }
+        drop(build);
+        served.await.unwrap();
+        assert_eq!(h.activity.0.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            *h.done.0.lock().unwrap(),
+            [
+                (7, None),
+                (1, Some("exit code \"7x\" could not be read".to_owned()))
+            ]
+        );
+        assert!(h.upstreams.try_recv().is_err());
+        assert_eq!(h.ledger().await, expected(&[]));
+    });
+}
+
+#[test]
+fn inputs_are_served_from_the_collector_and_recorded() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let get = |path: &str, host: &str| format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+
+        // The build script, its length known.
+        build
+            .write_all(get("/build-script", "artifacts").as_bytes())
+            .await
+            .unwrap();
+        let asked = serve_input(&mut h, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\necho").await;
+        assert_eq!(asked, "/v1/build-script");
+        let want = super::reply_bytes(200, "application/octet-stream", b"echo", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+
+        // No bootstrap config.
+        build
+            .write_all(get("/bootstrap", "artifacts").as_bytes())
+            .await
+            .unwrap();
+        serve_input(
+            &mut h,
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        let want = super::reply(404, "no bootstrap config", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+
+        // A listing of cwd is not recorded; a file, chunked, is.
+        build.write_all(get("//", "cwd").as_bytes()).await.unwrap();
+        let asked = serve_input(
+            &mut h,
+            b"HTTP/1.1 200 OK\r\nWarden-Context: list\r\nContent-Length: 2\r\n\r\na\n",
+        )
+        .await;
+        assert_eq!(asked, "/v1/context/");
+        let want = super::reply_bytes(200, "text/plain", b"a\n", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+        build.write_all(get("/a", "CWD").as_bytes()).await.unwrap();
+        let asked = serve_input(
+            &mut h,
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(asked, "/v1/context/a");
+        let want = super::reply_bytes(200, "application/octet-stream", b"abc", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+
+        // A path that breaks the rule is refused; a missing one is a 404.
+        build
+            .write_all(get("/%2e%2e/x", "cwd").as_bytes())
+            .await
+            .unwrap();
+        let want = super::reply(403, "forbidden", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+        build
+            .write_all(get("/gone", "cwd").as_bytes())
+            .await
+            .unwrap();
+        serve_input(
+            &mut h,
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        let want = super::reply(404, "not found: gone", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+        drop(build);
+        served.await.unwrap();
+
+        let steps = [
+            Step::Open("GET", "http://artifacts/build-script", "HTTP/1.1"),
+            Step::Close(b"echo", 200),
+            Step::Open("GET", "http://CWD/a", "HTTP/1.1"),
+            Step::Close(b"abc", 200),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn an_artifact_is_streamed_to_the_collector_and_recorded() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let named = b"POST /a%2Fb?x=1 HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 5\r\n\r\n";
+        build.write_all(named).await.unwrap();
+        build.write_all(b"hello").await.unwrap();
+        let mut s = h.inputs.recv().await.unwrap();
+        let (request, body) = receive(&mut s).await;
+        assert!(
+            request
+                .block
+                .as_bytes()
+                .starts_with(b"PUT /v1/artifacts/a/b HTTP/1.1\r\n")
+        );
+        assert_eq!(body, b"hello");
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let want = super::reply(200, "artifact stored: a/b (5 bytes)", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+
+        let unnamed = b"POST / HTTP/1.1\r\nHost: artifacts\r\nTransfer-Encoding: chunked\r\n\r\n";
+        build.write_all(unnamed).await.unwrap();
+        build.write_all(b"2\r\nhi\r\n0\r\n\r\n").await.unwrap();
+        let mut s = h.inputs.recv().await.unwrap();
+        let (request, body) = receive(&mut s).await;
+        assert!(
+            request
+                .block
+                .as_bytes()
+                .starts_with(b"PUT /v1/artifacts/unnamed ")
+        );
+        assert_eq!(body, b"hi");
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let want = super::reply(200, "artifact stored: unnamed (2 bytes)", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+
+        // An invalid name stores and records nothing.
+        build
+            .write_all(b"POST /.x HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 1\r\n\r\nx")
+            .await
+            .unwrap();
+        let want = super::reply(400, "invalid artifact name", true);
+        assert_eq!(read_all(&mut build).await, want);
+        served.await.unwrap();
+
+        let steps = [
+            Step::Open("POST", "http://artifacts/a%2Fb?x=1", "HTTP/1.1"),
+            Step::Out(named, headers(named, false)),
+            Step::Artifact(b"hello", "a/b"),
+            Step::Open("POST", "http://artifacts/", "HTTP/1.1"),
+            Step::Out(unnamed, headers(unnamed, false)),
+            Step::Artifact(b"hi", "unnamed"),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn a_refused_artifact_closes_its_exchange_with_its_status() {
+    assert_eq!(MAX_ARTIFACT, 2_147_483_648);
+    runtime().block_on(async {
+        let mut h = harness_with(4).await;
+        // Over the limit by its length, and streamed past it.
+        let by_length = b"POST /big HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 5\r\n\r\n";
+        let streamed =
+            b"POST /big HTTP/1.1\r\nHost: artifacts\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let stored = b"POST /x HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 1\r\n\r\n";
+        let too_large = super::reply(413, "artifact size limit exceeded", true);
+
+        let (mut build, served) = h.connect(None);
+        build.write_all(by_length).await.unwrap();
+        assert_eq!(read_all(&mut build).await, too_large);
+        served.await.unwrap();
+
+        let (mut build, served) = h.connect(None);
+        build.write_all(streamed).await.unwrap();
+        build.write_all(b"3\r\nabc\r\n3\r\ndef\r\n").await.unwrap();
+        let _upload = h.inputs.recv().await.unwrap();
+        assert_eq!(read_all(&mut build).await, too_large);
+        served.await.unwrap();
+
+        // The collector does not store it.
+        let (mut build, served) = h.connect(None);
+        build.write_all(stored).await.unwrap();
+        build.write_all(b"x").await.unwrap();
+        let mut s = h.inputs.recv().await.unwrap();
+        receive(&mut s).await;
+        s.write_all(b"HTTP/1.1 507 Insufficient Storage\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let want = super::reply_bytes(500, super::TEXT, b"storage error", true);
+        assert_eq!(read_all(&mut build).await, want);
+        served.await.unwrap();
+
+        let steps = [
+            Step::Open("POST", "http://artifacts/big", "HTTP/1.1"),
+            Step::Out(by_length, headers(by_length, false)),
+            Step::Refused(413),
+            Step::Open("POST", "http://artifacts/big", "HTTP/1.1"),
+            Step::Out(streamed, headers(streamed, false)),
+            Step::Refused(413),
+            Step::Open("POST", "http://artifacts/x", "HTTP/1.1"),
+            Step::Out(stored, headers(stored, false)),
+            Step::Refused(500),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn after_completion_inputs_and_artifacts_get_503_and_the_heartbeat_still_answers() {
+    runtime().block_on(async {
+        let h = harness().await;
+        h.gates.complete();
+        for (req, want) in [
+            (
+                "GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n",
+                super::reply(503, "build complete", true),
+            ),
+            (
+                "GET /f HTTP/1.1\r\nHost: cwd\r\n\r\n",
+                super::reply(503, "build complete", true),
+            ),
+            (
+                "POST /f HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 1\r\n\r\nx",
+                super::reply(503, "build complete", true),
+            ),
+            (
+                "GET /heartbeat HTTP/1.1\r\nHost: artifacts\r\nConnection: close\r\n\r\n",
+                super::reply(200, "ok", true),
+            ),
+        ] {
+            let (mut build, served) = h.connect(None);
+            build.write_all(req.as_bytes()).await.unwrap();
+            assert_eq!(read_all(&mut build).await, want, "{req}");
+            served.await.unwrap();
+        }
+        assert_eq!(h.ledger().await, expected(&[]));
     });
 }
