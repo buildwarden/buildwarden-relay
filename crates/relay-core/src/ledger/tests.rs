@@ -225,3 +225,32 @@ fn metadata_follows_its_schema() {
         [0xa1, 0x66, b's', b't', b'a', b't', b'u', b's', 0x18, 200]
     );
 }
+
+#[test]
+fn headers_metadata_leaves_out_and_redacts_as_go_does() {
+    let field = |n: &str, v: &[u8]| crate::http::Field {
+        name: n.into(),
+        value: v.to_vec(),
+    };
+    let meta = Metadata::http_headers_of(&[
+        field("host", b"a"),
+        field("X-B", b"1"),
+        field("authorization", b"Bearer t"),
+        field("Content-TYPE", b"text/plain"),
+        field("x-a", b"\xff2"),
+        field("Cookie", b"c=1"),
+        field("X-B", b"3"),
+    ]);
+    let want = Metadata::http_headers(&[
+        ("X-B".into(), "1".into()),
+        ("authorization".into(), "<redacted>".into()),
+        ("x-a".into(), "\u{fffd}2".into()),
+        ("Cookie".into(), "<redacted>".into()),
+        ("X-B".into(), "3".into()),
+    ]);
+    assert_eq!(meta, want);
+    assert_eq!(
+        Metadata::http_headers_of(&[]).cbor,
+        [0xa1, 0x67, b'h', b'e', b'a', b'd', b'e', b'r', b's', 0x80]
+    );
+}

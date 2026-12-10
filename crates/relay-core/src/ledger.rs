@@ -18,6 +18,7 @@ use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::cbor::Item;
 use crate::claim::Environment;
+use crate::http::Field;
 
 /// The ledger format's version byte.
 pub const VERSION: u8 = 0x01;
@@ -37,6 +38,38 @@ pub const SCHEMAS: [&str; 6] = [
     "https://github.com/buildwarden/buildwarden/schemas/v1/artifact.json",
     "https://github.com/buildwarden/buildwarden/schemas/v1/redacted.json",
     "https://github.com/buildwarden/buildwarden/schemas/v1/environment.json",
+];
+
+/// The fields `http-headers` metadata leaves out, as the Go relay does
+/// (bw:relay/relay.go, `standardHeaders`).
+pub const STANDARD_FIELDS: [&str; 19] = [
+    "Content-Length",
+    "Content-Type",
+    "Transfer-Encoding",
+    "Connection",
+    "Host",
+    "Accept",
+    "Accept-Encoding",
+    "Accept-Language",
+    "Cache-Control",
+    "Date",
+    "Server",
+    "User-Agent",
+    "Vary",
+    "Etag",
+    "Last-Modified",
+    "If-Modified-Since",
+    "If-None-Match",
+    "Content-Encoding",
+    "Location",
+];
+
+/// The fields whose values `http-headers` metadata writes `<redacted>`.
+pub const REDACTED_FIELDS: [&str; 4] = [
+    "Authorization",
+    "Cookie",
+    "Set-Cookie",
+    "Proxy-Authorization",
 ];
 
 /// The schema of a record's metadata: its index in [`SCHEMAS`].
@@ -88,6 +121,28 @@ impl Metadata {
             Schema::HttpHeaders,
             &Item::Map(vec![("headers".into(), Item::Array(pairs))]),
         )
+    }
+
+    /// `http-headers` of a head's fields, as the Go relay records them: in
+    /// wire order, the fields of [`STANDARD_FIELDS`] left out, and the
+    /// values of [`REDACTED_FIELDS`] written `<redacted>`. A value that is
+    /// not UTF-8 is written with each bad sequence replaced by U+FFFD.
+    #[must_use]
+    pub fn http_headers_of(fields: &[Field]) -> Self {
+        let named = |list: &[&str], name: &str| list.iter().any(|n| n.eq_ignore_ascii_case(name));
+        let pairs: Vec<(String, String)> = fields
+            .iter()
+            .filter(|f| !named(&STANDARD_FIELDS, &f.name))
+            .map(|f| {
+                let value = if named(&REDACTED_FIELDS, &f.name) {
+                    "<redacted>".to_owned()
+                } else {
+                    String::from_utf8_lossy(&f.value).into_owned()
+                };
+                (f.name.clone(), value)
+            })
+            .collect();
+        Self::http_headers(&pairs)
     }
 
     /// `http-body`, with a response's status or none for a request's body.
