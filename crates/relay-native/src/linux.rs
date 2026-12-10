@@ -1,0 +1,79 @@
+//! The relay on Linux: its runtime, its sockets, its signals.
+
+mod net;
+mod platform;
+
+use std::io::Write as _;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use relay_core::claim::Mode;
+use relay_core::claim::endpoint::{Ended, Endpoint, Starter};
+use relay_core::start::{Platform, Start};
+
+use crate::args;
+
+/// Serves the claim, then the build, until SIGTERM or SIGINT.
+pub fn serve(launch: args::Launch) -> ExitCode {
+    // Before any other thread, so that every one has them blocked.
+    stop_on_signal();
+    // No core file: the relay's keys live in its memory.
+    let _ = nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_CORE, 0, 0);
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "relay: the runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run(launch))
+}
+
+/// Ends the process on SIGTERM or SIGINT, as PID 1 in a container too:
+/// both are blocked in every thread, and one thread waits for them.
+fn stop_on_signal() {
+    use nix::sys::signal::{SigSet, Signal};
+    let mut set = SigSet::empty();
+    set.add(Signal::SIGTERM);
+    set.add(Signal::SIGINT);
+    if set.thread_block().is_ok() {
+        std::thread::spawn(move || {
+            let _ = set.wait();
+            std::process::exit(0);
+        });
+    }
+}
+
+async fn run(launch: args::Launch) -> ExitCode {
+    let mut stderr = std::io::stderr();
+    let platform: Arc<dyn Platform> = Arc::new(platform::Container {
+        build_if: launch.build_if.clone(),
+    });
+    let starter: Arc<dyn Starter> = Arc::new(Start::new(platform));
+    let listener = match net::listen(launch.claim_addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            let _ = writeln!(stderr, "relay: binding {}: {e}", launch.claim_addr);
+            return ExitCode::FAILURE;
+        }
+    };
+    let endpoint = Endpoint::new(Mode::Container, launch.token);
+    match endpoint.serve(listener.as_ref(), starter).await {
+        Ok(Ended::Claimed) => {
+            // The build is served until the relay is stopped.
+            std::future::pending::<()>().await;
+            ExitCode::SUCCESS
+        }
+        Ok(Ended::Spent(why)) => {
+            let _ = writeln!(stderr, "relay: {why}");
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            let _ = writeln!(stderr, "relay: the claim endpoint: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
