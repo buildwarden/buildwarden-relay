@@ -28,3 +28,6 @@ panic = "forbid"
 todo = "forbid"
 unimplemented = "forbid"
 dbg_macro = "forbid"
+
+[dependencies]
+httparse = { version = "1.10.1", default-features = false }

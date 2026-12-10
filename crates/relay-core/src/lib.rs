@@ -9,11 +9,16 @@
 //!
 //! - [`claim`]: the claim's body, read strictly and checked (`relay-claim`);
 //! - [`json`], [`base64`] and [`cbor`]: the strict decoders the claim reads
-//!   with.
+//!   with;
+//! - [`guest`]: the pure parts of the guest API: reserved hosts, artifact
+//!   names, context paths, exit codes and capture names;
+//! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing.
 
 #![forbid(unsafe_code)]
 
 pub mod base64;
 pub mod cbor;
 pub mod claim;
+pub mod guest;
+pub mod http;
 pub mod json;
