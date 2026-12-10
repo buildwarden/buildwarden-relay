@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tokio::time::{Instant, MissedTickBehavior};
@@ -107,6 +107,7 @@ pub struct Completion {
     interceptor: Arc<Interceptor>,
     clock: Arc<dyn Clock>,
     done: AtomicBool,
+    ended: OnceLock<Result<(), String>>,
 }
 
 impl Completion {
@@ -128,6 +129,7 @@ impl Completion {
             interceptor,
             clock,
             done: AtomicBool::new(false),
+            ended: OnceLock::new(),
         })
     }
 
@@ -137,16 +139,25 @@ impl Completion {
         self.done.load(Ordering::SeqCst)
     }
 
+    /// How the completion ended: `None` until it has, then whether the
+    /// ledger was finished and acknowledged and the completion sent, or
+    /// why not. A relay stopped after an `Ok` exits 0, otherwise 1.
+    #[must_use]
+    pub fn ended(&self) -> Option<Result<(), String>> {
+        self.ended.get().cloned()
+    }
+
     async fn run(&self, code: i64, unreadable: Option<String>) {
         if self.done.swap(true, Ordering::SeqCst) {
             return;
         }
         self.gates.complete();
         let mut errors = Vec::new();
-        if let Err(why) = self.writer.finish().await {
+        let finished = self.writer.finish().await;
+        if let Err(why) = &finished {
             errors.push(match self.gates.failed.cause() {
                 Some(cause) => format!("ledger stream failed: {cause}"),
-                None => why,
+                None => why.clone(),
             });
         }
         let until = self.interceptor.authority().not_after();
@@ -160,7 +171,13 @@ impl Completion {
         let body = complete_body(code, &errors.join("; "));
         // The completion's reply is not waited on beyond the signal's bound,
         // and its failure changes nothing (COLLIN-34).
-        let _ = self.client.signal("/v1/complete", Some(body)).await;
+        let sent = self.client.signal("/v1/complete", Some(body)).await;
+        let ended = match (finished, sent) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(why), _) => Err(format!("the ledger was not finished: {why}")),
+            (Ok(()), Err(why)) => Err(format!("the completion was not delivered: {why}")),
+        };
+        let _ = self.ended.set(ended);
     }
 }
 

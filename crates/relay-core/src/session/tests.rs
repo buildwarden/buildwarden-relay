@@ -175,6 +175,7 @@ fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
         receive(&mut ledger).await;
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(gates.completed());
+        assert!(completion.ended().is_none(), "ended before the ledger's reply");
         assert!(collector.try_recv().is_err(), "complete before the ledger's reply");
         ledger.write_all(OK).await.unwrap();
 
@@ -190,6 +191,10 @@ fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
         s.write_all(OK).await.unwrap();
         completed.await.unwrap();
 
+        // A ledger finished and acknowledged and a completion delivered: a
+        // stop then exits 0, whatever the build's own errors.
+        assert_eq!(completion.ended(), Some(Ok(())));
+
         // Once only.
         completion.complete(0, None).await;
         assert!(completion.done());
@@ -198,7 +203,7 @@ fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
 }
 
 #[test]
-fn a_failed_ledger_is_named_in_the_completion() {
+fn a_failed_ledger_is_named_in_the_completion_and_in_how_it_ended() {
     runtime().block_on(async {
         let (client, mut collector) = client();
         let failed = Arc::new(FailClosed::default());
@@ -233,5 +238,46 @@ fn a_failed_ledger_is_named_in_the_completion() {
         assert!(body.contains("507"), "{body}");
         s.write_all(OK).await.unwrap();
         completed.await.unwrap();
+        // The completion was delivered, but the ledger was not finished.
+        let ended = completion.ended().unwrap().unwrap_err();
+        assert!(
+            ended.starts_with("the ledger was not finished: "),
+            "{ended}"
+        );
+    });
+}
+
+#[test]
+fn a_completion_the_collector_refuses_ends_in_error() {
+    runtime().block_on(async {
+        let (client, mut collector) = client();
+        let failed = Arc::new(FailClosed::default());
+        let upload = client.upload("/v1/ledger", false).await.unwrap();
+        let (l, header) = Ledger::start(ledger::signer("ed25519-sha512", &[7; 32]).unwrap(), None);
+        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let gates = Gates::new(failed);
+        let now = 1_800_000_000;
+        let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
+        let authority = Arc::new(Authority::new(now, None).unwrap());
+        let interceptor = Interceptor::new(authority, Arc::clone(&clock), Box::new(|_| {}));
+        let completion = Completion::new(client, writer, gates, interceptor, clock);
+
+        let running = Arc::clone(&completion);
+        let completed = tokio::spawn(async move { running.complete(0, None).await });
+        let mut ledger = collector.recv().await.unwrap();
+        receive(&mut ledger).await;
+        ledger.write_all(OK).await.unwrap();
+        let mut s = collector.recv().await.unwrap();
+        receive(&mut s).await;
+        s.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        completed.await.unwrap();
+        let ended = completion.ended().unwrap().unwrap_err();
+        assert!(
+            ended.starts_with("the completion was not delivered: "),
+            "{ended}"
+        );
+        assert!(ended.contains("500"), "{ended}");
     });
 }

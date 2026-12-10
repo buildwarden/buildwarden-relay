@@ -11,8 +11,9 @@
 //! problem on its own line of the standard error, then the usage, and exit
 //! status 2, before anything is served. In container mode it then serves
 //! its claim endpoint, starts relay-core with the claim, and serves the
-//! build until SIGTERM or SIGINT. vm mode is not served yet: it says so and
-//! exits 1.
+//! build until SIGTERM or SIGINT. A stop exits 0 after a completion sent
+//! with the ledger finished and acknowledged, and 1 otherwise, saying why.
+//! vm mode is not served yet: it says so and exits 1.
 
 #![forbid(unsafe_code)]
 

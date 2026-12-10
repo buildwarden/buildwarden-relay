@@ -42,8 +42,26 @@ fn stop_on_signal() {
     if set.thread_block().is_ok() {
         std::thread::spawn(move || {
             let _ = set.wait();
-            std::process::exit(0);
+            let ended = match platform::COMPLETION.get() {
+                None => Err("the relay was not claimed".to_owned()),
+                Some(completion) => completion
+                    .ended()
+                    .unwrap_or_else(|| Err("the build had not completed".to_owned())),
+            };
+            std::process::exit(stop_status(ended));
         });
+    }
+}
+
+/// The exit status of a stop: 0 after a completion sent with the ledger
+/// finished and acknowledged, otherwise 1, with the reason told.
+fn stop_status(ended: Result<(), String>) -> i32 {
+    match ended {
+        Ok(()) => 0,
+        Err(why) => {
+            let _ = writeln!(std::io::stderr(), "relay: stopped: {why}");
+            1
+        }
     }
 }
 
@@ -75,5 +93,16 @@ async fn run(launch: args::Launch) -> ExitCode {
             let _ = writeln!(stderr, "relay: the claim endpoint: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stop_status;
+
+    #[test]
+    fn a_stop_exits_0_only_after_a_delivered_completion() {
+        assert_eq!(stop_status(Ok(())), 0);
+        assert_eq!(stop_status(Err("the ledger was not finished".into())), 1);
     }
 }

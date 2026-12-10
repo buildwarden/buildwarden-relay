@@ -3,13 +3,14 @@
 //! (GUEST-2, FORM-36).
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use nix::sys::socket::SockaddrIn;
 use relay_core::claim::{Claim, Refusal};
 use relay_core::clock::{Clock, SystemClock};
 use relay_core::io::{BoxFuture, DatagramDialer, Dialer, Listener as _};
 use relay_core::proxy::Conn;
+use relay_core::session::Completion;
 use relay_core::start::{Platform, Services};
 use tokio::net::UdpSocket;
 
@@ -21,6 +22,10 @@ pub const PROXY: u16 = 80;
 pub const INTERCEPT: u16 = 443;
 /// DNS, over UDP and TCP.
 pub const DNS: u16 = 53;
+
+/// The build's completion once the relay is claimed, for a stop to read
+/// how it ended.
+pub static COMPLETION: OnceLock<Arc<Completion>> = OnceLock::new();
 
 /// The one IPv4 address `name` holds.
 ///
@@ -81,6 +86,7 @@ impl Platform for Container {
 /// Binds every build-facing port on the relay's address, then serves
 /// each: a port that cannot be bound fails the start.
 async fn serve(services: Services) -> Result<(), String> {
+    let _ = COMPLETION.set(Arc::clone(&services.completion));
     let at = |port: u16| SocketAddr::from((services.relay, port));
     let bind = |port: u16| async move {
         net::listen(at(port))

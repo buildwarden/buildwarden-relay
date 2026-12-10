@@ -7,7 +7,8 @@ This is the BuildWarden relay (`buildwarden/buildwarden-relay`), the Rust
 rewrite of the relay: the build environment's only network path, which records
 every byte the build receives to a signed ledger and streams every output to
 the host's collector. It is a component of the componentization program. The
-workspace holds no relay behaviour yet: M2 writes the first.
+relay's behaviour is in `relay-core`, over the kernel's network path, and
+`relay-native` serves it on Linux.
 
 ## Where things are
 
