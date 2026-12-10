@@ -940,3 +940,51 @@ fn after_completion_inputs_and_artifacts_get_503_and_the_heartbeat_still_answers
         assert_eq!(h.ledger().await, expected(&[]));
     });
 }
+
+#[test]
+fn an_intercepted_connection_is_proxied_over_tls_and_recorded_under_its_server_name() {
+    use crate::clock::{Clock, SystemClock};
+    use crate::tls::{self, Authority, Interceptor};
+    use rustls::pki_types::ServerName;
+
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let authority = Arc::new(Authority::new(clock.now(), None).unwrap());
+        let roots = vec![authority.der().to_vec()];
+        let interceptor = Interceptor::new(authority, clock, Box::new(|_| {}));
+        let (near, far) = tokio::io::duplex(1 << 16);
+        let proxy = Arc::clone(&h.proxy);
+        let config = interceptor.server_config().unwrap();
+        let served = tokio::spawn(async move {
+            proxy.serve_intercepted(Box::new(far), config).await;
+        });
+        let client = tokio_rustls::TlsConnector::from(tls::upstream(&roots).unwrap());
+        let name = ServerName::try_from("secure.test").unwrap();
+        let mut build = client.connect(name, near).await.unwrap();
+        let req = b"GET /x HTTP/1.1\r\nHost: secure.test\r\nConnection: close\r\n\r\n";
+        build.write_all(req).await.unwrap();
+        build.flush().await.unwrap();
+
+        let (place, mut up) = h.upstreams.recv().await.unwrap();
+        assert_eq!(
+            (place.host.as_str(), place.port, place.tls),
+            ("secure.test", 443, true)
+        );
+        upstream_head(&mut up, &mut Vec::new()).await;
+        let resp = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+        up.write_all(resp).await.unwrap();
+        let mut got = Vec::new();
+        let _ = build.read_to_end(&mut got).await;
+        assert_eq!(got, resp);
+        served.await.unwrap();
+
+        let steps = [
+            Step::Open("GET", "https://secure.test/x", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(resp, headers(resp, true)),
+            Step::Close(b"", 204),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}

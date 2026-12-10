@@ -610,6 +610,24 @@ impl Proxy {
         }
     }
 
+    /// Serves one connection to port 443: the TLS handshake under the
+    /// interceptor's `config` within 10 s, then its requests, the server
+    /// name the client sent naming them in the record. A handshake the
+    /// configuration refuses (no server name, or past the CA's not-after)
+    /// ends the connection with the alert rustls sends.
+    pub async fn serve_intercepted(&self, stream: BoxStream, config: Arc<rustls::ServerConfig>) {
+        let accept = tokio_rustls::TlsAcceptor::from(config).accept(stream);
+        let Ok(Ok(tls)) = tokio::time::timeout(crate::upstream::HANDSHAKE_TIME, accept).await
+        else {
+            return;
+        };
+        let Some(sni) = tls.get_ref().1.server_name().map(str::to_owned) else {
+            return;
+        };
+        let mut conn = Conn::new(Box::new(tls));
+        self.serve(&mut conn, Some(&sni)).await;
+    }
+
     /// Answers one request: whether the connection stays open.
     async fn exchange(
         &self,

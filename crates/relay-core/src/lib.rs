@@ -27,7 +27,9 @@
 //!   reserved hosts `artifacts` and `cwd`, behind the completion and
 //!   fail-closed gates;
 //! - [`control`]: the control plane on 8300, the console's budget among it;
-//! - [`session`]: the heartbeat and the completion.
+//! - [`session`]: the heartbeat and the completion;
+//! - [`upstream`]: the proxy's way upstream, under the egress rule and the
+//!   claim's roots.
 
 #![forbid(unsafe_code)]
 
@@ -48,3 +50,4 @@ pub mod ledger;
 pub mod proxy;
 pub mod session;
 pub mod tls;
+pub mod upstream;
