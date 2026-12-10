@@ -9,7 +9,7 @@ that run against a relay, the same five buildwarden runs against its Go relay:
 |---|---|---|
 | `relay-claim/` | the relay's claim | `v0.1.0` |
 | `relay-guest-api/` | the relay guest API | `v0.1.0` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.1.0` |
+| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.1` |
 | `collector-inputs/` | the collector protocol, inputs | `v0.1.0` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.1.0` |
 
