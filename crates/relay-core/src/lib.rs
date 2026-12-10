@@ -26,7 +26,8 @@
 //! - [`proxy`]: the proxy on 80 and 443, each exchange recorded, and the
 //!   reserved hosts `artifacts` and `cwd`, behind the completion and
 //!   fail-closed gates;
-//! - [`control`]: the control plane on 8300, the console's budget among it.
+//! - [`control`]: the control plane on 8300, the console's budget among it;
+//! - [`session`]: the heartbeat and the completion.
 
 #![forbid(unsafe_code)]
 
@@ -45,4 +46,5 @@ pub mod io;
 pub mod json;
 pub mod ledger;
 pub mod proxy;
+pub mod session;
 pub mod tls;
