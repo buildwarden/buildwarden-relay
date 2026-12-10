@@ -1,0 +1,8 @@
+# A pin-check fixture: relay crates with a build script, one a build.rs beside
+# its Cargo.toml, the other named by a package.build key.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

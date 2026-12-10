@@ -1,0 +1,10 @@
+# A pin-check fixture: cargo configuration that changes what clippy or rustc enforces.
+[workspace]
+resolver = "3"
+members = ["crates/a"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

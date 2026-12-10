@@ -1,0 +1,18 @@
+[package]
+name = "relay-native"
+description = "The relay as a native binary, on the host's stable toolchain."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "relay"
+path = "src/main.rs"
+
+# No dependency yet, relay-core included: the entry point holds no behaviour.
+
+[lints]
+workspace = true

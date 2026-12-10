@@ -1,0 +1,8 @@
+# A pin-check fixture: a relay crate that depends on xtask and on lint-fixtures, the
+# workspace's tooling members, which lint-sources does not read.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

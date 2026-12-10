@@ -1,0 +1,31 @@
+# What the relay is built with, in one place. `cargo xtask check-pins` holds
+# rust-toolchain.toml and the workflows to it, and with --online checks each
+# fork's tag against its commit and the Hermit channel against hermit-rs.
+
+[toolchains]
+# The host toolchain, one exact stable release (rust-toolchain.toml).
+host = "1.100.1"
+# The nightly the carried hermit-rs pins in its rust-toolchain.toml. The
+# workspace's rust-version is this nightly's last stable release, 1.94.
+hermit = "nightly-2026-02-01"
+
+# The carried forks of Hermit (umbrella design, Decision 15), each by tag and
+# the full commit that tag names.
+[forks.hermit-rs]
+repository = "https://github.com/buildwarden/hermit-rs"
+tag = "hermit-0.13.2-bw.1"
+commit = "d73a481110ed6b3e8d233654fabf4cb77266eade"
+
+[forks.hermit-kernel]
+repository = "https://github.com/buildwarden/hermit-kernel"
+tag = "v0.13.2-bw.1"
+commit = "497bce24a8301f0d43cce785f1fcaa1854b5d8e8"
+
+[forks.hermit-loader]
+repository = "https://github.com/buildwarden/hermit-loader"
+tag = "v0.5.7-bw.1"
+commit = "47c70ab7c247dd72d38b3c9a2d3c4a1405be69ed"
+
+# Tools the gate runs, each at one version.
+[tools]
+cargo-deny = "0.22.3"

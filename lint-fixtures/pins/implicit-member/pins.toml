@@ -1,0 +1,7 @@
+# A pin-check fixture: a path dependency that is not a listed member.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

@@ -1,0 +1,10 @@
+# A pin-check fixture: a member outside crates/, where lint-sources does not read.
+[workspace]
+resolver = "3"
+members = ["helpers/a"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

@@ -1,0 +1,7 @@
+# A pin-check fixture: a path package outside the workspace that takes a member's name.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

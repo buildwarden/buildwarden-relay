@@ -1,0 +1,8 @@
+# A pin-check fixture: relay-core, moved to crates/core, inheriting the
+# workspace's lints in place of holding the nine at forbid.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

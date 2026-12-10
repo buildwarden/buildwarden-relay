@@ -1,0 +1,9 @@
+[alias]
+xtask = "run --locked --quiet --package xtask --"
+
+[build]
+rustflags = ["-A", "clippy::unwrap_used"]
+rustc-wrapper = "lower-the-lints.sh"
+
+[env]
+CLIPPY_CONF_DIR = "elsewhere"

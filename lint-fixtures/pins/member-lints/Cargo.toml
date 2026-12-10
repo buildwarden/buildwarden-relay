@@ -1,0 +1,10 @@
+# A pin-check fixture: a member lacks [lints] workspace = true.
+[workspace]
+resolver = "3"
+members = ["crates/a"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

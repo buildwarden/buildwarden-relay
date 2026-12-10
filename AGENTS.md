@@ -1,0 +1,37 @@
+# AGENTS.md
+
+Context for AI agents working in this repository. It is a map, not a
+rulebook: each rule lives in one of the places it points to.
+
+This is the BuildWarden relay (`buildwarden/buildwarden-relay`), the Rust
+rewrite of the relay: the build environment's only network path, which records
+every byte the build receives to a signed ledger and streams every output to
+the host's collector. It is a component of the componentization program. The
+workspace holds no relay behaviour yet: M2 writes the first.
+
+## Where things are
+
+| You need | Read |
+|---|---|
+| The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
+| The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
+| The toolchains, the Hermit forks and the tool versions | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
+| The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel entry) |
+| The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
+| The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
+| The program: where it ends, the seams, the milestones (Track R, M1 to M6) | `docs/program/componentization.md` in [`buildwarden/buildwarden-ai-workflow`](https://github.com/buildwarden/buildwarden-ai-workflow) |
+| How work is designed, queued, reviewed and merged | `LOOP.md` in [`buildwarden/buildwarden-ai-workflow`](https://github.com/buildwarden/buildwarden-ai-workflow); this repository's profile is [`loop-profile.yaml`](loop-profile.yaml) |
+| The VZ spike (M0), cited by path from the program and the forks | [`spike/`](spike/), outside the workspace; a record, not changed |
+
+## Working here
+
+- `program/componentization` is the program trunk. It moves only by merged
+  pull requests: no agent pushes to it, force-pushes it or deletes it, and
+  the same holds for `main`.
+- Before pushing: `cargo xtask gate`. It stops at the first failure and names
+  the step; a tool it lacks is a failure that names the install command.
+- A change to what enforces an invariant (`crates/`, `xtask/`, the manifests
+  and lock file, `pins.toml`, `clippy.toml`, `deny.toml`, `.cargo/`,
+  `.github/`, `SECURITY.md`, `loop-profile.yaml`) raises the loop's security
+  trigger. There is no suppression mechanism: an exception is a design
+  change.

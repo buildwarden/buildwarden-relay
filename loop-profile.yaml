@@ -1,20 +1,18 @@
 # This repository's loop profile, read by the loop in
-# buildwarden/buildwarden-ai-workflow once its config.yaml names this file.
-# The fast gate is the rust job of .github/workflows/ci.yml; M1
-# (m1-relay-foundation) rewrites this profile for its workspace.
+# buildwarden/buildwarden-ai-workflow at this trunk, once its config.yaml names
+# this file. The fast gate is `cargo xtask gate`, which CI's gate job runs too.
 version: 1
 trunk: program/componentization
 fast_gate:
-  - [cargo, fmt, --check]
-  - [cargo, build, --locked]
-  - [cargo, test, --locked]
+  - [cargo, xtask, gate]
+toolchain_check: [cargo, --version]
 triggers:
-  # The code, its build and toolchain, CI and this profile: a branch that
-  # changes one raises the security trigger.
-  security:
-    - src/
-    - Cargo.toml
-    - Cargo.lock
-    - rust-toolchain.toml
-    - .github/
-    - loop-profile.yaml
+  # The seam specifications' suites the relay is held to, and its targets.
+  seam: [conformance/]
+  # The relay's code and everything that enforces its invariants: a branch
+  # that changes one raises the security trigger, so relaxing one reaches
+  # Jeff. .cargo/ holds the alias that says what `cargo xtask` runs; a
+  # legacy rust-toolchain file would replace rust-toolchain.toml.
+  security: [crates/, xtask/, Cargo.toml, Cargo.lock, rust-toolchain.toml,
+             rust-toolchain, pins.toml, clippy.toml, deny.toml, .cargo/,
+             .github/, SECURITY.md, loop-profile.yaml]

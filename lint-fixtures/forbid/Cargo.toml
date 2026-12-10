@@ -1,0 +1,12 @@
+# A lint fixture, a workspace of its own: an `allow` of each clippy lint
+# relay-core forbids. `cargo xtask lint-fixtures` copies this directory under
+# target/ and appends the `[lints]` table check-pins holds relay-core to (the
+# workspace's, with the nine at "forbid"); clippy must then fail with E0453
+# for each.
+[package]
+name = "allow-forbidden"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]

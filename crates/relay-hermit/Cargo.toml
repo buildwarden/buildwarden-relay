@@ -1,0 +1,16 @@
+[package]
+name = "relay-hermit"
+description = "The relay's unikernel entry, built for the Hermit targets on Hermit's pinned nightly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No dependency yet, relay-core included: the entry point holds no behaviour.
+# Linking the kernel fork (hermit) is image work, which the milestone that
+# first builds an image adds.
+
+[lints]
+workspace = true

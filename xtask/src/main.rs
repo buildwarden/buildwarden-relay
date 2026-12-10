@@ -1,0 +1,66 @@
+//! The relay's contributor tooling, run as `cargo xtask <command>` from
+//! anywhere in the workspace. `gate` is the one gate: the loop profile's fast
+//! gate and CI's `gate` job run it, and a contributor runs it before pushing.
+
+mod cmd;
+mod conformance;
+mod fixtures;
+mod gate;
+mod pins;
+mod sources;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// What every command returns: an error is a message that says what failed
+/// and how to fix it.
+pub type Result<T = ()> = std::result::Result<T, String>;
+
+const USAGE: &str = "usage: cargo xtask <command>
+
+  gate                  every check below but conformance, then the tests and
+                        the Hermit channel's builds and clippy, stopping at
+                        the first failure
+  check-pins [--online] hold rust-toolchain.toml and the workflows to
+                        pins.toml, and check the workspace's lints, the
+                        members, their lints and build scripts, the lock
+                        file's path packages and the relay crates'
+                        dependencies, and the toolchain, clippy and cargo
+                        configuration;
+                        --online also checks the forks' tags and the Hermit
+                        channel against hermit-rs
+  lint-sources          scan crates/*/src for filesystem, process and unsafe
+                        use and for lint suppressions
+  lint-fixtures         require each lint fixture to fail with its own lint
+  conformance           build the pinned conformance suites and run each against
+                        every target in conformance/targets";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let root = root();
+    let result = match args.as_slice() {
+        ["gate"] => gate::run(&root),
+        ["check-pins"] => pins::check(&root, false),
+        ["check-pins", "--online"] => pins::check(&root, true),
+        ["lint-sources"] => sources::run(&root),
+        ["lint-fixtures"] => fixtures::run(&root),
+        ["conformance"] => conformance::run(&root),
+        _ => Err(USAGE.to_string()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xtask: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The workspace root: xtask's own directory is one level below it.
+fn root() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .parent()
+        .map_or_else(|| manifest_dir.to_path_buf(), Path::to_path_buf)
+}

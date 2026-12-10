@@ -1,0 +1,8 @@
+# A pin-check fixture: a legacy rust-toolchain file beside rust-toolchain.toml, which
+# rustup reads in its place.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

@@ -1,0 +1,2 @@
+# Replaces the root clippy.toml for crates/a, dropping its bans.
+allow-unwrap-in-tests = true

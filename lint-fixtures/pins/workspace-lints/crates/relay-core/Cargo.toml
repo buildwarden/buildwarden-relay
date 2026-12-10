@@ -1,0 +1,19 @@
+[package]
+name = "relay-core"
+version = "0.0.0"
+edition = "2024"
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+incompatible_msrv = "forbid"
+disallowed_types = "forbid"
+disallowed_methods = "forbid"
+unwrap_used = "forbid"
+expect_used = "forbid"
+panic = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"

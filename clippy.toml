@@ -1,0 +1,61 @@
+# Clippy's configuration for every crate but xtask, which has its own.
+# docs/invariants.md says what each entry enforces; there is no
+# suppression: an exception is a change to the relay's design.
+
+# The panicking lints the workspace denies, and relay-core forbids, do not
+# apply to tests.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+# No filesystem (RELAY-07) and no spawned process. Clippy sees the cfg
+# branches it compiles: the gate runs it on the host and, on the Hermit
+# channel, for both Hermit targets. The source scan (`cargo xtask
+# lint-sources`) reads every cfg branch, but only for the paths it names:
+# std::fs, std::process's spawning types, std::os's fs and process modules
+# and the async runtimes' equivalents; Path's filesystem methods and
+# std::env's are banned here alone.
+disallowed-types = [
+    { path = "std::fs::File", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::OpenOptions", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::DirBuilder", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::DirEntry", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::ReadDir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::process::Command", reason = "the relay spawns no process" },
+    { path = "std::process::Child", reason = "the relay spawns no process" },
+    { path = "std::process::Stdio", reason = "the relay spawns no process" },
+]
+disallowed-methods = [
+    { path = "std::fs::canonicalize", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::copy", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::create_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::create_dir_all", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::exists", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::hard_link", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::metadata", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::read", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::read_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::read_link", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::read_to_string", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::remove_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::remove_dir_all", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::remove_file", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::rename", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::set_permissions", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::soft_link", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::symlink_metadata", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::fs::write", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::canonicalize", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::exists", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::is_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::is_file", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::is_symlink", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::metadata", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::read_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::read_link", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::symlink_metadata", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::path::Path::try_exists", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::env::temp_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::env::set_current_dir", reason = "RELAY-07: the relay keeps nothing on disk; every input and output goes through the collector" },
+    { path = "std::process::Command::new", reason = "the relay spawns no process" },
+]

@@ -1,0 +1,9 @@
+# A pin-check fixture: the workspace's lints without unwrap_used, and with
+# disallowed_methods at allow; and unsafe_code at deny, there and in
+# relay-core's table.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+
+[tools]
+cargo-deny = "0.22.3"

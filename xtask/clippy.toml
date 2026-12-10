@@ -1,0 +1,8 @@
+# xtask is contributor tooling that runs on the host: it reads files and runs
+# cargo, rustup, git and go. The root clippy.toml's filesystem and process
+# bans are the relay's, and do not apply here.
+
+# As in the root clippy.toml: the panicking lints do not apply to tests.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
