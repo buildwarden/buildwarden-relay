@@ -30,6 +30,10 @@ unimplemented = "forbid"
 dbg_macro = "forbid"
 
 [dependencies]
+# The tunnel's HTTP/2 client (design, Decision 10), with the types it takes.
+bytes = { version = "1.12.2", default-features = false, features = ["std"] }
+h2 = { version = "0.4.21", default-features = false }
+http = { version = "1.6.0", default-features = false, features = ["std"] }
 # The four hashes of a ledger hash block, and the ledger's ed25519-sha512
 # signature (build-ledger v1); pure Rust, one digest version for all.
 blake2 = { version = "0.11.0", default-features = false }

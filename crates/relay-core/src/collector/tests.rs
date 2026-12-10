@@ -373,3 +373,112 @@ fn a_reset_or_another_status_at_the_end_fails_the_ledger() {
         assert!(writer.open(None).await.is_err());
     });
 }
+
+mod tunnel {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use bytes::Bytes;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::super::Client;
+    use super::super::tunnel::Tunnel;
+    use super::runtime;
+    use crate::io::BoxStream;
+
+    /// A tunnel whose other end is an HTTP/2 server the test drives.
+    async fn tunnel() -> (
+        Client,
+        Arc<Tunnel>,
+        h2::server::Connection<tokio::io::DuplexStream, Bytes>,
+    ) {
+        let (near, far) = tokio::io::duplex(1 << 16);
+        let server = tokio::spawn(h2::server::handshake(far));
+        let tunnel = Tunnel::start(Box::new(near) as BoxStream, Vec::new())
+            .await
+            .unwrap();
+        let server = server.await.unwrap().unwrap();
+        let transport: Arc<dyn super::super::Transport> = tunnel.clone();
+        (Client::new(transport, Some("tok".into())), tunnel, server)
+    }
+
+    #[test]
+    fn an_upload_goes_over_the_tunnel_with_its_trailer() {
+        runtime().block_on(async {
+            let (client, _tunnel, mut server) = tunnel().await;
+            let collector = tokio::spawn(async move {
+                let (request, mut respond) = server.accept().await.unwrap().unwrap();
+                // The connection is driven by accepting, here in a task.
+                tokio::spawn(async move { while server.accept().await.is_some() {} });
+                let (parts, mut body) = request.into_parts();
+                let mut got = Vec::new();
+                while let Some(data) = body.data().await {
+                    let data = data.unwrap();
+                    body.flow_control().release_capacity(data.len()).unwrap();
+                    got.extend_from_slice(&data);
+                }
+                let trailers = body.trailers().await.unwrap().unwrap();
+                let response = ::http::Response::builder().status(200).body(()).unwrap();
+                respond.send_response(response, true).unwrap();
+                (parts, got, trailers)
+            });
+            let mut upload = client.upload("/v1/captures/c", true).await.unwrap();
+            upload.send(vec![b'x'; 100_000]).await.unwrap();
+            upload.finish().await.unwrap();
+
+            let (parts, got, trailers) = collector.await.unwrap();
+            assert_eq!(parts.method, "PUT");
+            assert_eq!(parts.uri, "http://collector.tunnel/v1/captures/c");
+            assert_eq!(parts.headers["authorization"], "Bearer tok");
+            assert_eq!(parts.headers["trailer"], "Warden-Hash");
+            assert_eq!(got, vec![b'x'; 100_000]);
+            assert_eq!(trailers["warden-hash"].len(), 64);
+        });
+    }
+
+    #[test]
+    fn an_input_streams_back_over_the_tunnel() {
+        runtime().block_on(async {
+            let (client, _tunnel, mut server) = tunnel().await;
+            tokio::spawn(async move {
+                let (request, mut respond) = server.accept().await.unwrap().unwrap();
+                assert_eq!(request.uri().path(), "/v1/build-script");
+                let response = ::http::Response::builder().status(200).body(()).unwrap();
+                let mut body = respond.send_response(response, false).unwrap();
+                body.send_data(Bytes::from_static(b"echo hi"), true)
+                    .unwrap();
+                server.accept().await
+            });
+            let mut input = client.fetch("/v1/build-script").await.unwrap();
+            let mut got = Vec::new();
+            while let Some(chunk) = input.chunk().await.unwrap() {
+                got.extend(chunk);
+            }
+            assert_eq!(got, b"echo hi");
+        });
+    }
+
+    #[test]
+    fn a_closed_tunnel_ends_every_exchange() {
+        runtime().block_on(async {
+            let (client, tunnel, server) = tunnel().await;
+            drop(server);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(tunnel.ended().is_some());
+            assert!(client.signal("/v1/ready", None).await.is_err());
+        });
+    }
+
+    #[test]
+    fn bytes_read_past_the_upgrade_come_first() {
+        runtime().block_on(async {
+            let (near, mut far) = tokio::io::duplex(1 << 10);
+            let mut prefixed = super::super::tunnel::prefixed(Box::new(near), b"ab".to_vec());
+            far.write_all(b"cd").await.unwrap();
+            drop(far);
+            let mut got = Vec::new();
+            prefixed.read_to_end(&mut got).await.unwrap();
+            assert_eq!(got, b"abcd");
+        });
+    }
+}

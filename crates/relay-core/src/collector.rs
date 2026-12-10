@@ -7,8 +7,9 @@
 //! that is how the ledger's request fails closed (design, Decision 12).
 //!
 //! [`Http1`] is the transport to a `collector_url` the relay dials itself:
-//! one HTTP/1.1 connection per request, closed after its reply. The tunnel's
-//! HTTP/2 transport implements the same trait.
+//! one HTTP/1.1 connection per request, closed after its reply.
+//! [`tunnel::Tunnel`] is the tunnel's: HTTP/2 over the claim endpoint's
+//! upgraded stream.
 //!
 //! [`Client`] adds what every request carries (the bearer token, COLLOUT-9)
 //! and reads replies as the protocol says: only 200 is an output stored or an
@@ -641,6 +642,8 @@ impl Upload {
         }
     }
 }
+
+pub mod tunnel;
 
 #[cfg(test)]
 mod tests;
