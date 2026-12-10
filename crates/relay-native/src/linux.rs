@@ -1,9 +1,9 @@
 //! The relay on Linux: its runtime, its sockets, its signals.
 
+mod log;
 mod net;
 mod platform;
 
-use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ use relay_core::claim::endpoint::{Ended, Endpoint, Starter};
 use relay_core::start::{Platform, Start};
 
 use crate::args;
+use log::Level;
 
 /// Serves the claim, then the build, until SIGTERM or SIGINT.
 pub fn serve(launch: args::Launch) -> ExitCode {
@@ -25,7 +26,7 @@ pub fn serve(launch: args::Launch) -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(e) => {
-            let _ = writeln!(std::io::stderr(), "relay: the runtime: {e}");
+            log::event(Level::Error, &format!("the runtime: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -57,16 +58,28 @@ fn stop_on_signal() {
 /// finished and acknowledged, otherwise 1, with the reason told.
 fn stop_status(ended: Result<(), String>) -> i32 {
     match ended {
-        Ok(()) => 0,
+        Ok(()) => {
+            log::event(Level::Info, "stopped after the build's completion");
+            0
+        }
         Err(why) => {
-            let _ = writeln!(std::io::stderr(), "relay: stopped: {why}");
+            log::event(Level::Error, &format!("stopped: {why}"));
             1
         }
     }
 }
 
 async fn run(launch: args::Launch) -> ExitCode {
-    let mut stderr = std::io::stderr();
+    log::event(
+        Level::Info,
+        &format!(
+            "relay {} started: mode {}, claim address {}, build interface {}",
+            env!("CARGO_PKG_VERSION"),
+            launch.mode.name(),
+            launch.claim_addr,
+            launch.build_if,
+        ),
+    );
     let platform: Arc<dyn Platform> = Arc::new(platform::Container {
         build_if: launch.build_if.clone(),
     });
@@ -74,7 +87,7 @@ async fn run(launch: args::Launch) -> ExitCode {
     let listener = match net::listen(launch.claim_addr).await {
         Ok(listener) => listener,
         Err(e) => {
-            let _ = writeln!(stderr, "relay: binding {}: {e}", launch.claim_addr);
+            log::event(Level::Error, &format!("binding {}: {e}", launch.claim_addr));
             return ExitCode::FAILURE;
         }
     };
@@ -86,11 +99,11 @@ async fn run(launch: args::Launch) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Ended::Spent(why)) => {
-            let _ = writeln!(stderr, "relay: {why}");
+            log::event(Level::Error, &why);
             ExitCode::FAILURE
         }
         Err(e) => {
-            let _ = writeln!(stderr, "relay: the claim endpoint: {e}");
+            log::event(Level::Error, &format!("the claim endpoint: {e}"));
             ExitCode::FAILURE
         }
     }
