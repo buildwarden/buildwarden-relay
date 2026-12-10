@@ -1,11 +1,14 @@
-//! The address lease (`relay-guest-api` GUEST-8 to GUEST-11) as a pure
-//! function: one BOOTP request in, the one reply out or none. The relay
+//! The address lease (`relay-guest-api` GUEST-8 to GUEST-11): a pure
+//! function, one BOOTP request in, the one reply out or none, and the
+//! server that runs it on port 67. The relay
 //! keeps no lease state: every DISCOVER gets the same OFFER and every
 //! REQUEST the same ACK, of the link's guest address (GUEST-10).
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::Arc;
 
 use crate::claim::BuildLink;
+use crate::io::Datagrams;
 
 /// The BOOTP fixed header's length.
 const FIXED: usize = 236;
@@ -88,12 +91,29 @@ pub fn reply(request: &[u8], link: &BuildLink) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Where every reply goes: the broadcast address, port 68 (GUEST-8).
+pub const CLIENTS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, 68));
+
+/// Serves the lease on `socket`, bound to port 67 of the build link, for
+/// ever: each reply broadcast to port 68.
+pub async fn serve(socket: Arc<dyn Datagrams>, link: BuildLink) {
+    loop {
+        let Ok((request, _)) = socket.recv().await else {
+            continue;
+        };
+        if let Some(answer) = reply(&request, &link) {
+            let _ = socket.send(&answer, CLIENTS).await;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::Ipv4Addr;
 
-    use super::{REPLY_LEN, reply};
+    use super::{CLIENTS, REPLY_LEN, reply, serve};
     use crate::claim::BuildLink;
+    use crate::io::{BoxFuture, Datagrams};
 
     fn link() -> BuildLink {
         BuildLink {
@@ -162,5 +182,61 @@ mod tests {
         assert_eq!(reply(&request(&[])[..239], &link()), None);
         // Options that run to the end without 255 are still read.
         assert!(reply(&request(&[53, 1, 1]), &link()).is_some());
+    }
+
+    /// Port 67: requests in, and what was sent where.
+    struct Port {
+        requests: std::sync::Mutex<Vec<Vec<u8>>>,
+        sent: std::sync::Mutex<Vec<(Vec<u8>, std::net::SocketAddr)>>,
+    }
+
+    impl Datagrams for Port {
+        fn recv(&self) -> BoxFuture<'_, std::io::Result<(Vec<u8>, std::net::SocketAddr)>> {
+            let next = self.requests.lock().unwrap().pop();
+            Box::pin(async move {
+                match next {
+                    Some(r) => Ok((r, std::net::SocketAddr::from(([0, 0, 0, 0], 68)))),
+                    None => std::future::pending().await,
+                }
+            })
+        }
+
+        fn send<'a>(
+            &'a self,
+            bytes: &'a [u8],
+            to: std::net::SocketAddr,
+        ) -> BoxFuture<'a, std::io::Result<()>> {
+            self.sent.lock().unwrap().push((bytes.to_vec(), to));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn the_server_broadcasts_each_reply_and_ignores_the_rest() {
+        let port = std::sync::Arc::new(Port {
+            // Popped from the end: a DISCOVER, then a RELEASE.
+            requests: std::sync::Mutex::new(vec![
+                request(&[53, 1, 7, 255]),
+                request(&[53, 1, 1, 255]),
+            ]),
+            sent: std::sync::Mutex::new(Vec::new()),
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let served = std::sync::Arc::clone(&port);
+        runtime.block_on(async move {
+            let serving = tokio::spawn(serve(served, link()));
+            tokio::task::yield_now().await;
+            serving.abort();
+        });
+        let sent = port.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, CLIENTS);
+        assert_eq!(
+            Some(sent[0].0.clone()),
+            reply(&request(&[53, 1, 1, 255]), &link())
+        );
+        assert_eq!(CLIENTS.to_string(), "255.255.255.255:68");
     }
 }

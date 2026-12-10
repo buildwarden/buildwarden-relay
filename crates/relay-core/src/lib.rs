@@ -15,7 +15,7 @@
 //! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing;
 //! - [`ledger`]: the ledger's bytes, hashed and signed (build-ledger v1);
 //! - [`dns`] and [`dhcp`]: the build link's DNS messages and address lease,
-//!   with no I/O;
+//!   and their servers over the datagram traits;
 //! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
 //!   TLS configurations of both sides, with no I/O;
 //! - [`clock`]: the wall clock, injected; [`hex`], lower-case hex;
