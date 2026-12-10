@@ -9,6 +9,7 @@ use tokio::task::JoinHandle;
 use super::{
     Activity, Complete, Conn, Gates, Guest, MAX_ARTIFACT, Proxy, Target, Upstream, target,
 };
+use crate::claim::Capture;
 use crate::collector::{Client, Http1};
 use crate::http::{self, Chunked, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream, Dialer};
@@ -137,6 +138,10 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(artifact_limit: u64) -> Harness {
+    harness_capturing(artifact_limit, Capture::Nothing).await
+}
+
+async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
     let (tx, mut streams) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
     let client = Client::new(Arc::new(transport), None);
@@ -171,6 +176,7 @@ async fn harness_with(artifact_limit: u64) -> Harness {
         Arc::new(Memory(tx)),
         Arc::clone(&activity) as Arc<dyn Activity>,
         guest,
+        capture,
     );
     Harness {
         proxy: Arc::new(proxy),
@@ -986,5 +992,55 @@ fn an_intercepted_connection_is_proxied_over_tls_and_recorded_under_its_server_n
             Step::Close(b"", 204),
         ];
         assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn with_capture_all_each_head_and_body_is_captured_with_its_hash() {
+    runtime().block_on(async {
+        let mut h = harness_capturing(MAX_ARTIFACT, Capture::All).await;
+        let (mut build, served) = h.connect(None);
+        let req = b"POST /up/x?q=1 HTTP/1.1\r\nHost: example.test:8080\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc";
+        build.write_all(req).await.unwrap();
+        let (_, mut up) = h.upstreams.recv().await.unwrap();
+        let mut buf = Vec::new();
+        upstream_head(&mut up, &mut buf).await;
+        while buf.len() < 3 {
+            let mut chunk = [0; 64];
+            let n = up.read(&mut chunk).await.unwrap();
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        up.write_all(resp).await.unwrap();
+        assert_eq!(read_all(&mut build).await, resp);
+        served.await.unwrap();
+
+        let mut got = std::collections::BTreeMap::new();
+        for _ in 0..4 {
+            let mut s = h.inputs.recv().await.unwrap();
+            let (request, body) = receive(&mut s).await;
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            assert_eq!(
+                http::values(&request.fields, "trailer").next(),
+                Some(&b"Warden-Hash"[..])
+            );
+            let path = request.target.clone();
+            got.insert(path, body);
+        }
+        let base = "/v1/captures/001-POST-example.test-up-x";
+        let want: std::collections::BTreeMap<String, Vec<u8>> = [
+            (base.to_owned(), b"ok".to_vec()),
+            (format!("{base}.request-body"), b"abc".to_vec()),
+            (
+                format!("{base}.request-headers"),
+                req[..req.len() - 3].to_vec(),
+            ),
+            (format!("{base}.response-headers"), resp[..resp.len() - 2].to_vec()),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(got, want);
     });
 }

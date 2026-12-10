@@ -23,11 +23,13 @@
 //! closes. A record that cannot be written aborts the exchange.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
+use crate::claim::Capture;
+use crate::collector::Upload;
 use crate::guest::{self, Reserved};
 use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream};
@@ -409,15 +411,52 @@ enum Moved {
     To,
 }
 
+/// What a body's bytes, its transfer coding removed, go to besides the
+/// other side: the ledger's hasher, and its capture when there is one. A
+/// capture that fails is dropped: captures are not the ledger.
+struct Seen {
+    hashed: Hasher,
+    capture: Option<Upload>,
+}
+
+impl Seen {
+    fn new(capture: Option<Upload>) -> Self {
+        Self {
+            hashed: Hasher::new(),
+            capture,
+        }
+    }
+
+    async fn update(&mut self, data: &[u8]) {
+        self.hashed.update(data);
+        if let Some(capture) = &mut self.capture
+            && !data.is_empty()
+            && capture.send(data.to_vec()).await.is_err()
+        {
+            self.capture = None;
+        }
+    }
+
+    /// The hasher; the capture ends on its own.
+    fn finish(self) -> Hasher {
+        if let Some(capture) = self.capture {
+            tokio::spawn(async move {
+                let _ = capture.finish().await;
+            });
+        }
+        self.hashed
+    }
+}
+
 /// Moves one body of `framing` from `from` (whose extra bytes are in
-/// `buf`) to `to`, unchanged, and hashes it with its transfer coding
-/// removed: the hasher and the trailer block, if any.
+/// `buf`) to `to`, unchanged, and gives `hashed` its bytes with their
+/// transfer coding removed: the trailer block, if any.
 async fn move_body(
     from: &mut BoxStream,
     buf: &mut Vec<u8>,
     to: &mut BoxStream,
     framing: Framing,
-    hashed: &mut Hasher,
+    hashed: &mut Seen,
 ) -> Result<Option<HeaderBlock>, Moved> {
     let mut chunk = vec![0; READ];
     let mut more = async |from: &mut BoxStream, buf: &mut Vec<u8>| -> Result<(), Moved> {
@@ -433,7 +472,7 @@ async fn move_body(
         Framing::Length(mut left) => loop {
             let take = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
             if take > 0 {
-                hashed.update(&buf[..take]);
+                hashed.update(&buf[..take]).await;
                 to.write_all(&buf[..take]).await.map_err(|_| Moved::To)?;
                 buf.drain(..take);
                 left -= take as u64;
@@ -448,7 +487,7 @@ async fn move_body(
             loop {
                 let mut data = Vec::new();
                 let progress = decoder.decode(buf, &mut data).map_err(|_| Moved::From)?;
-                hashed.update(&data);
+                hashed.update(&data).await;
                 to.write_all(&buf[..progress.consumed])
                     .await
                     .map_err(|_| Moved::To)?;
@@ -461,7 +500,7 @@ async fn move_body(
         }
         Framing::UntilClose => loop {
             if !buf.is_empty() {
-                hashed.update(buf);
+                hashed.update(buf).await;
                 to.write_all(buf).await.map_err(|_| Moved::To)?;
                 buf.clear();
             }
@@ -481,6 +520,8 @@ pub struct Proxy {
     upstream: Arc<dyn Upstream>,
     activity: Arc<dyn Activity>,
     guest: Guest,
+    capture: Capture,
+    seq: AtomicU64,
 }
 
 /// An exchange's record, once opened.
@@ -562,8 +603,9 @@ type Responded = (Keep, Option<BoxStream>);
 
 impl Proxy {
     /// A proxy recording through `writer`, refusing by `gates`, connecting
-    /// through `upstream`, telling `activity` of each request, and serving
-    /// the reserved hosts with `guest`.
+    /// through `upstream`, telling `activity` of each request, serving
+    /// the reserved hosts with `guest`, and capturing what `capture` says
+    /// (CLAIM-25).
     #[must_use]
     pub fn new(
         writer: Writer,
@@ -571,6 +613,7 @@ impl Proxy {
         upstream: Arc<dyn Upstream>,
         activity: Arc<dyn Activity>,
         guest: Guest,
+        capture: Capture,
     ) -> Self {
         Self {
             writer,
@@ -578,6 +621,8 @@ impl Proxy {
             upstream,
             activity,
             guest,
+            capture,
+            seq: AtomicU64::new(0),
         }
     }
 
@@ -732,6 +777,34 @@ impl Proxy {
         Some(stream)
     }
 
+    fn captures_headers(&self) -> bool {
+        matches!(self.capture, Capture::Headers | Capture::All)
+    }
+
+    fn captures_bodies(&self) -> bool {
+        matches!(self.capture, Capture::Bodies | Capture::All)
+    }
+
+    /// Opens a capture's upload (COLLOUT-15): `None` when it fails, which
+    /// is not the build's failure.
+    async fn capture(&self, name: &str) -> Option<Upload> {
+        let path = format!("/v1/captures/{name}");
+        self.guest.client.upload(&path, true).await.ok()
+    }
+
+    /// Captures a head's bytes, on its own.
+    fn capture_block(&self, name: String, block: &HeaderBlock) {
+        let client = self.guest.client.clone();
+        let bytes = block.as_bytes().to_vec();
+        tokio::spawn(async move {
+            if let Ok(mut upload) = client.upload(&format!("/v1/captures/{name}"), true).await
+                && upload.send(bytes).await.is_ok()
+            {
+                let _ = upload.finish().await;
+            }
+        });
+    }
+
     /// Proxies one request, recording it: `Err` when a record could not be
     /// written, which ends the connection.
     async fn proxy(
@@ -742,6 +815,14 @@ impl Proxy {
         kept: &mut Option<Held>,
     ) -> Result<Keep, String> {
         let exchange = self.open(request, &target.url).await?;
+        // The capture names (N15): a sequence, the method, host and path.
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let path = target.path.split('?').next().unwrap_or_default();
+        let name =
+            |suffix: &str| guest::capture_name(seq, &request.method, &target.host, path, suffix);
+        if self.captures_headers() {
+            self.capture_block(name("request-headers"), &request.block);
+        }
         let refused = request.method == "CONNECT"
             || http::values(&request.fields, "upgrade").next().is_some();
         let framing = match http::request_framing(request) {
@@ -776,15 +857,14 @@ impl Proxy {
         {
             return Ok(false);
         }
-        let mut hashed = Hasher::new();
-        let moved = move_body(
-            &mut conn.stream,
-            &mut conn.buf,
-            &mut up,
-            framing,
-            &mut hashed,
-        )
-        .await;
+        let capture = if self.captures_bodies() && framing != Framing::Empty {
+            self.capture(&name("request-body")).await
+        } else {
+            None
+        };
+        let mut seen = Seen::new(capture);
+        let moved = move_body(&mut conn.stream, &mut conn.buf, &mut up, framing, &mut seen).await;
+        let hashed = seen.finish();
         let trailers = match moved {
             Ok(trailers) => trailers,
             Err(Moved::From) => return Ok(false),
@@ -796,7 +876,15 @@ impl Proxy {
             exchange.request_body(hashed).await?;
             exchange.trailers(trailers.as_ref(), false).await?;
         }
-        let (keep, reusable) = Self::respond(conn, request, &exchange, up).await?;
+        let (keep, reusable) = self
+            .respond(
+                conn,
+                request,
+                &exchange,
+                up,
+                [name(""), name("response-headers")],
+            )
+            .await?;
         *kept = reusable.map(|stream| Held {
             host: target.host.clone(),
             port: target.port,
@@ -809,10 +897,12 @@ impl Proxy {
     /// Reads the upstream's response and sends it to the build, recording
     /// it.
     async fn respond(
+        &self,
         conn: &mut Conn,
         request: &http::Request,
         exchange: &Exchange<'_>,
         mut up: BoxStream,
+        [body_name, headers_name]: [String; 2],
     ) -> Result<Responded, String> {
         let unreachable = "upstream unreachable";
         let mut buf = Vec::new();
@@ -853,12 +943,21 @@ impl Proxy {
             (block, fields)
         };
         exchange.head(&block, &fields, true).await?;
+        if self.captures_headers() {
+            self.capture_block(headers_name, &block);
+        }
         if conn.stream.write_all(block.as_bytes()).await.is_err() {
             exchange.close(Hasher::new(), response.status).await?;
             return Ok((false, None));
         }
-        let mut hashed = Hasher::new();
-        let moved = move_body(&mut up, &mut buf, &mut conn.stream, framing, &mut hashed).await;
+        let capture = if self.captures_bodies() && framing != Framing::Empty {
+            self.capture(&body_name).await
+        } else {
+            None
+        };
+        let mut seen = Seen::new(capture);
+        let moved = move_body(&mut up, &mut buf, &mut conn.stream, framing, &mut seen).await;
+        let hashed = seen.finish();
         let ended = match moved {
             Ok(trailers) => {
                 exchange.trailers(trailers.as_ref(), true).await?;
