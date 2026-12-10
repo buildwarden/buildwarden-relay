@@ -25,7 +25,8 @@
 //!   ledger's one writer and the fail-closed state;
 //! - [`proxy`]: the proxy on 80 and 443, each exchange recorded, and the
 //!   reserved hosts `artifacts` and `cwd`, behind the completion and
-//!   fail-closed gates.
+//!   fail-closed gates;
+//! - [`control`]: the control plane on 8300, the console's budget among it.
 
 #![forbid(unsafe_code)]
 
@@ -34,6 +35,7 @@ pub mod cbor;
 pub mod claim;
 pub mod clock;
 pub mod collector;
+pub mod control;
 pub mod dhcp;
 pub mod dns;
 pub mod guest;

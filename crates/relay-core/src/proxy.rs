@@ -150,12 +150,12 @@ pub fn head_bytes(status: u16, content_type: &str, len: u64, close: bool) -> Vec
 
 /// A build connection: its stream, and bytes read past what was used.
 pub struct Conn {
-    stream: BoxStream,
+    pub(crate) stream: BoxStream,
     buf: Vec<u8>,
 }
 
 /// Why a head could not be read.
-enum HeadError {
+pub(crate) enum HeadError {
     Io,
     TooLarge,
     Malformed,
@@ -180,7 +180,7 @@ impl Conn {
     }
 
     /// The next request's head: `None` at a clean end.
-    async fn request(&mut self) -> Result<Option<http::Request>, HeadError> {
+    pub(crate) async fn request(&mut self) -> Result<Option<http::Request>, HeadError> {
         loop {
             match http::read_request(&self.buf) {
                 Ok(Some((request, len))) => {
@@ -201,7 +201,7 @@ impl Conn {
 }
 
 /// A request body read in pieces, its transfer coding removed.
-struct BodyReader {
+pub(crate) struct BodyReader {
     framing: Framing,
     left: u64,
     decoder: Chunked,
@@ -209,7 +209,7 @@ struct BodyReader {
 }
 
 impl BodyReader {
-    fn new(framing: Framing) -> Self {
+    pub(crate) fn new(framing: Framing) -> Self {
         let left = match framing {
             Framing::Length(n) => n,
             _ => 0,
@@ -224,7 +224,7 @@ impl BodyReader {
 
     /// The body's next piece: `None` at its end, `Err` when the build's
     /// stream failed or ended first, or the body is malformed.
-    async fn next(&mut self, conn: &mut Conn) -> Result<Option<Vec<u8>>, ()> {
+    pub(crate) async fn next(&mut self, conn: &mut Conn) -> Result<Option<Vec<u8>>, ()> {
         loop {
             if self.ended {
                 return Ok(None);
@@ -261,7 +261,7 @@ impl BodyReader {
     }
 
     /// Reads the rest of the body, dropping it.
-    async fn drain(&mut self, conn: &mut Conn) -> Result<(), ()> {
+    pub(crate) async fn drain(&mut self, conn: &mut Conn) -> Result<(), ()> {
         while self.next(conn).await?.is_some() {}
         Ok(())
     }

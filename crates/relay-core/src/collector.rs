@@ -570,7 +570,28 @@ impl Client {
     ///
     /// Why the request could not be opened.
     pub async fn upload(&self, path: &str, hashed: bool) -> Result<Upload, String> {
-        let mut head = self.head("PUT", path, Body::Streamed);
+        self.stream("PUT", path, None, hashed).await
+    }
+
+    /// Opens the streamed request `method path`, with its `Content-Type`
+    /// when one is given: the console's `POST /v1/output` (COLLOUT-21),
+    /// whose body goes as the build sends it.
+    ///
+    /// # Errors
+    ///
+    /// Why the request could not be opened.
+    pub async fn stream(
+        &self,
+        method: &'static str,
+        path: &str,
+        content_type: Option<&str>,
+        hashed: bool,
+    ) -> Result<Upload, String> {
+        let mut head = self.head(method, path, Body::Streamed);
+        if let Some(content_type) = content_type {
+            head.fields
+                .push(("Content-Type".to_owned(), content_type.to_owned()));
+        }
         if hashed {
             head.fields
                 .push(("Trailer".to_owned(), "Warden-Hash".to_owned()));
