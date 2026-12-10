@@ -3,7 +3,8 @@
 //! host's and the Hermit targets'; this reads the tokens, so it covers every
 //! branch and every macro's input for what it scans for. It fails on a path
 //! or `use` of the filesystem and process APIs the relay may not use, on the
-//! keyword `unsafe`, on a feature gate in relay-core, on an `allow` or
+//! keyword `unsafe`, on a feature gate in relay-core (the crate whose
+//! Cargo.toml names that package, wherever it sits), on an `allow` or
 //! `expect` of a lint the workspace holds, and on a cfg that hides code from
 //! clippy. There is no suppression: an exception is a change to the relay's
 //! design.
@@ -13,8 +14,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
+use toml::Value;
 
 use crate::Result;
+use crate::pins;
 
 /// The paths the relay may not name, and what each is reported as. `*`
 /// stands for any one segment. A path that starts with one of these is
@@ -88,8 +91,9 @@ pub fn run(root: &Path) -> Result {
 }
 
 /// Every `.rs` file under `crates/*/src/`, each with whether it is
-/// relay-core's.
-fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
+/// relay-core's: whether the crate's Cargo.toml names the package
+/// `pins::CORE`, as check-pins finds it, whatever its directory is called.
+pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
     let crates = root.join("crates");
     let entries =
         std::fs::read_dir(&crates).map_err(|e| format!("cannot read {}: {e}", crates.display()))?;
@@ -97,7 +101,7 @@ fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
     for entry in entries.filter_map(std::result::Result::ok) {
         let src = entry.path().join("src");
         if src.is_dir() {
-            let core = entry.file_name() == "relay-core";
+            let core = is_core(&entry.path())?;
             let mut found = Vec::new();
             rust_files(&src, &mut found)?;
             files.extend(found.into_iter().map(|path| (path, core)));
@@ -105,6 +109,23 @@ fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
     }
     files.sort();
     Ok(files)
+}
+
+/// Whether the crate at dir is `pins::CORE`: its Cargo.toml's package name.
+/// A directory with no Cargo.toml is no package, so not relay-core; one
+/// whose Cargo.toml does not parse is an error, not a guess.
+fn is_core(dir: &Path) -> Result<bool> {
+    let manifest = dir.join("Cargo.toml");
+    if !manifest.exists() {
+        return Ok(false);
+    }
+    let doc = pins::read_toml(&manifest)?;
+    Ok(doc
+        .get("package")
+        .and_then(Value::as_table)
+        .and_then(|p| p.get("name"))
+        .and_then(Value::as_str)
+        == Some(pins::CORE))
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result {

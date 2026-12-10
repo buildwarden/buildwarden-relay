@@ -1,0 +1,7 @@
+# A source-scan fixture: relay-core, moved to crates/core. lint-sources finds
+# it by this package name, not by its directory's, and so fails on the
+# feature gate in its lib.rs.
+[package]
+name = "relay-core"
+version = "0.0.0"
+edition = "2024"

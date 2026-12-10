@@ -116,6 +116,16 @@ const SOURCES: [(&str, bool, &str); 14] = [
     ("cfg_not_clippy.rs", false, sources::SUPPRESSION),
 ];
 
+/// Source-scan cases on a tree, scanned as lint-sources scans the root: the
+/// directory under lint-fixtures/sources, the file in it that must be
+/// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
+/// so the scan must find it by its package name.
+const SOURCE_TREES: [(&str, &str, &str); 1] = [(
+    "core-moved",
+    "crates/core/src/lib.rs",
+    sources::FEATURE_GATE,
+)];
+
 /// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
 /// must fail with.
 const DENY: [(&str, &str); 7] = [
@@ -130,7 +140,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 19] = [
+const PINS: [(&str, &str, &str); 21] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -162,6 +172,16 @@ const PINS: [(&str, &str, &str); 19] = [
         "workspace-lints",
         "Cargo.toml",
         "does not deny disallowed_methods (at \"allow\"), unwrap_used (missing)",
+    ),
+    (
+        "workspace-lints",
+        "Cargo.toml",
+        "[workspace.lints.rust] does not forbid unsafe_code (at \"deny\")",
+    ),
+    (
+        "workspace-lints",
+        "crates/relay-core/Cargo.toml",
+        "at forbid, at rust.unsafe_code: write",
     ),
     (
         "core-lints",
@@ -212,6 +232,13 @@ pub fn run(root: &Path) -> Result {
     for (file, core, rule) in SOURCES {
         let path = root.join("lint-fixtures/sources").join(file);
         check(format!("lint-sources, {file}"), scanned(&path, core, rule));
+    }
+    for (dir, file, rule) in SOURCE_TREES {
+        let tree = root.join("lint-fixtures/sources").join(dir);
+        check(
+            format!("lint-sources, {dir}, {file}"),
+            scanned_tree(&tree, file, rule),
+        );
     }
     for (dir, code) in DENY {
         check(format!("cargo-deny, {dir}"), denied(root, dir, code));
@@ -416,6 +443,25 @@ fn scanned(path: &Path, core: bool, rule: &str) -> Result {
         Ok(())
     } else {
         Err(format!("the scan reported {findings:?}, not {rule}"))
+    }
+}
+
+/// lint-sources' files under the tree, each scanned as relay-core's or not
+/// as lint-sources decides, must report the rule in the file.
+fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
+    let want = tree.join(file);
+    let Some((path, core)) = sources::files(tree)?.into_iter().find(|(p, _)| *p == want) else {
+        return Err(format!("lint-sources does not read {}", want.display()));
+    };
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let findings = sources::scan(&text, core)?;
+    if findings.iter().any(|f| f.rule == rule) {
+        Ok(())
+    } else {
+        Err(format!(
+            "the scan reported {findings:?} in {file}, not {rule}"
+        ))
     }
 }
 

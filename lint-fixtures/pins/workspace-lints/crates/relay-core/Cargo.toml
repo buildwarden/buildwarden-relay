@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2024"
 publish.workspace = true
 
+[lints.rust]
+unsafe_code = "deny"
+
 [lints.clippy]
 incompatible_msrv = "forbid"
 disallowed_types = "forbid"

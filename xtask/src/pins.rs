@@ -1,9 +1,10 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
 //! toolchains, forks and tool versions are named. This holds
 //! rust-toolchain.toml and the workflows to it; it checks that the
-//! workspace's lints deny the held clippy lints, that every member sits where
-//! lint-sources reads it and has the workspace's lints (relay-core with the
-//! held clippy lints at forbid), that no relay crate has a build script, that
+//! workspace's lints deny the held clippy lints and forbid unsafe code, that
+//! every member sits where lint-sources reads it and has the workspace's
+//! lints (relay-core, found by its package name, with the held clippy lints
+//! and `unsafe_code` at forbid), that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. With `--online` it also checks each
@@ -71,7 +72,10 @@ pub const FORBIDDEN: [&str; 9] = [
 /// forbid, found by its name wherever it sits. Cargo cannot raise a
 /// workspace lint for one member, so it writes the table out, and the check
 /// holds it to `core_lints`.
-const CORE: &str = "relay-core";
+pub const CORE: &str = "relay-core";
+
+/// The rustc lint every member holds at forbid.
+const UNSAFE: &str = "unsafe_code";
 
 pub fn read_toml(path: &Path) -> Result<Table> {
     let text = std::fs::read_to_string(path)
@@ -247,38 +251,56 @@ fn level(value: &Value) -> Option<&str> {
 /// Each lint of `FORBIDDEN` is at deny, or forbid, in Cargo.toml's
 /// `[workspace.lints.clippy]`: that table is the only one that bans them in
 /// the members that inherit it (relay-native, relay-hermit and xtask), and
-/// `core_lints` raises them to forbid whatever the table says.
+/// `core_lints` raises them to forbid whatever the table says. And
+/// `unsafe_code` is at forbid in `[workspace.lints.rust]`, for every member.
 fn workspace_lints(manifest: &Table) -> Vec<Problem> {
-    let clippy = manifest
+    let lints = manifest
         .get("workspace")
         .and_then(Value::as_table)
         .and_then(|w| w.get("lints"))
-        .and_then(Value::as_table)
-        .and_then(|l| l.get("clippy"))
         .and_then(Value::as_table);
+    let tool = |name: &str| lints.and_then(|l| l.get(name)).and_then(Value::as_table);
+    let at = |table: Option<&Table>, lint: &str| match table.and_then(|t| t.get(lint)).map(level) {
+        Some(Some(level)) => format!("at {level:?}"),
+        Some(None) => "at no level".to_string(),
+        None => "missing".to_string(),
+    };
+    let clippy = tool("clippy");
     let lowered: Vec<String> = FORBIDDEN
         .into_iter()
-        .filter_map(|lint| match clippy.and_then(|c| c.get(lint)).map(level) {
-            Some(Some("deny" | "forbid")) => None,
-            Some(Some(other)) => Some(format!("{lint} (at {other:?})")),
-            Some(None) => Some(format!("{lint} (at no level)")),
-            None => Some(format!("{lint} (missing)")),
+        .filter(|lint| {
+            !matches!(
+                clippy.and_then(|c| c.get(*lint)).map(level),
+                Some(Some("deny" | "forbid"))
+            )
         })
+        .map(|lint| format!("{lint} ({})", at(clippy, lint)))
         .collect();
-    if lowered.is_empty() {
-        return Vec::new();
+    let mut problems = Vec::new();
+    if !lowered.is_empty() {
+        problems.push(Problem {
+            file: "Cargo.toml".into(),
+            text: format!(
+                "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; relay-native, relay-hermit and xtask inherit this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
+                lowered.join(", ")
+            ),
+        });
     }
-    vec![Problem {
-        file: "Cargo.toml".into(),
-        text: format!(
-            "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; relay-native, relay-hermit and xtask inherit this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
-            lowered.join(", ")
-        ),
-    }]
+    let rust = tool("rust");
+    if rust.and_then(|r| r.get(UNSAFE)).map(level) != Some(Some("forbid")) {
+        problems.push(Problem {
+            file: "Cargo.toml".into(),
+            text: format!(
+                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; every member but relay-core inherits this table, and check-pins holds relay-core's at forbid too (docs/invariants.md, \"No `unsafe`\")",
+                at(rust, UNSAFE)
+            ),
+        });
+    }
+    problems
 }
 
 /// The `[lints]` table `CORE` must have: the workspace's, with each lint of
-/// `FORBIDDEN` at forbid.
+/// `FORBIDDEN` and `unsafe_code` at forbid.
 pub fn core_lints(manifest: &Table) -> Table {
     let mut lints = manifest
         .get("workspace")
@@ -297,6 +319,15 @@ pub fn core_lints(manifest: &Table) -> Table {
         for lint in FORBIDDEN {
             clippy.insert(lint.to_string(), Value::String("forbid".into()));
         }
+    }
+    let rust = lints
+        .entry("rust")
+        .or_insert_with(|| Value::Table(Table::new()));
+    if !rust.is_table() {
+        *rust = Value::Table(Table::new());
+    }
+    if let Value::Table(rust) = rust {
+        rust.insert(UNSAFE.to_string(), Value::String("forbid".into()));
     }
     lints
 }
@@ -352,7 +383,7 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
                 problems.push(Problem {
                     file: file.clone(),
                     text: format!(
-                        "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
+                        "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} and clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
                         FORBIDDEN.join(", "),
                         differ.join(", ")
                     ),
@@ -963,11 +994,14 @@ mod tests {
 
     #[test]
     fn the_workspace_denies_the_held_lints() {
-        let manifest = |clippy: &str| {
-            format!("[workspace.lints.clippy]\n{clippy}")
-                .parse::<Table>()
-                .unwrap()
+        let with = |unsafe_code: &str, clippy: &str| {
+            format!(
+                "[workspace.lints.rust]\nunsafe_code = \"{unsafe_code}\"\n[workspace.lints.clippy]\n{clippy}"
+            )
+            .parse::<Table>()
+            .unwrap()
         };
+        let manifest = |clippy: &str| with("forbid", clippy);
         let all: Vec<String> = FORBIDDEN
             .iter()
             .map(|l| format!("{l} = \"deny\""))
@@ -991,7 +1025,31 @@ mod tests {
             "{}",
             problems[0].text
         );
-        assert_eq!(workspace_lints(&Table::new()).len(), 1);
+        let texts =
+            |m: &Table| -> Vec<String> { workspace_lints(m).into_iter().map(|p| p.text).collect() };
+        let none = texts(&Table::new());
+        assert_eq!(none.len(), 2, "{none:?}");
+        assert!(none[1].contains("does not forbid unsafe_code (missing)"));
+        let deny = texts(&with("deny", &all.join("\n")));
+        assert_eq!(deny.len(), 1, "{deny:?}");
+        assert!(deny[0].contains("does not forbid unsafe_code (at \"deny\")"));
+    }
+
+    #[test]
+    fn the_core_table_forbids_unsafe_code_whatever_the_workspace_says() {
+        let manifest = "[workspace.lints.rust]\nunsafe_code = \"deny\""
+            .parse::<Table>()
+            .unwrap();
+        let lints = core_lints(&manifest);
+        let rust = lints.get("rust").and_then(Value::as_table).unwrap();
+        assert_eq!(
+            rust.get("unsafe_code").and_then(Value::as_str),
+            Some("forbid")
+        );
+        let clippy = lints.get("clippy").and_then(Value::as_table).unwrap();
+        for lint in FORBIDDEN {
+            assert_eq!(clippy.get(lint).and_then(Value::as_str), Some("forbid"));
+        }
     }
 
     #[test]

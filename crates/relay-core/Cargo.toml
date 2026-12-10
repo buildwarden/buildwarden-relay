@@ -12,7 +12,7 @@ publish.workspace = true
 # an `allow` or `expect` of one here, however it is written or generated, is
 # error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member,
 # so the table is written out; `cargo xtask check-pins` holds it equal to
-# Cargo.toml's [workspace.lints] with those nine at "forbid".
+# Cargo.toml's [workspace.lints] with those nine and unsafe_code at "forbid".
 [lints.rust]
 unsafe_code = "forbid"
 
