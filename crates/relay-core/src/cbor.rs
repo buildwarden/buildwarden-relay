@@ -2,6 +2,10 @@
 //! N8): one CBOR data item (RFC 8949), well formed, that is a map with no
 //! tag, whose keys are text strings, none repeated, with nothing after it.
 //! The values inside the map may be any well-formed item.
+//!
+//! It also encodes the few shapes the relay writes itself, the ledger's
+//! header and record metadata, with [`Item`]: definite lengths, the
+//! shortest heads, keys in the order given.
 
 use std::fmt;
 
@@ -239,9 +243,114 @@ impl Reader<'_> {
     }
 }
 
+/// A CBOR item the relay writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    /// An integer.
+    Int(i64),
+    /// A text string.
+    Text(String),
+    /// An array.
+    Array(Vec<Item>),
+    /// A map with text keys, in this order.
+    Map(Vec<(String, Item)>),
+}
+
+impl Item {
+    /// The item's encoding.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.encode_into(&mut out);
+        out
+    }
+
+    fn encode_into(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Int(n) => match u64::try_from(*n) {
+                Ok(n) => head(out, 0, n),
+                // -1 - n, which fits a u64 for every negative i64.
+                Err(_) => head(out, 1, (-1 - *n).unsigned_abs()),
+            },
+            Self::Text(text) => {
+                head(out, 3, text.len() as u64);
+                out.extend_from_slice(text.as_bytes());
+            }
+            Self::Array(items) => {
+                head(out, 4, items.len() as u64);
+                for item in items {
+                    item.encode_into(out);
+                }
+            }
+            Self::Map(entries) => {
+                head(out, 5, entries.len() as u64);
+                for (key, value) in entries {
+                    Self::Text(key.clone()).encode_into(out);
+                    value.encode_into(out);
+                }
+            }
+        }
+    }
+}
+
+/// An item's head in its shortest form.
+fn head(out: &mut Vec<u8>, major: u8, n: u64) {
+    let major = major << 5;
+    match n {
+        0..=23 => out.push(major | n.to_be_bytes()[7]),
+        24..=0xff => out.extend_from_slice(&[major | 0x18, n.to_be_bytes()[7]]),
+        0x100..=0xffff => {
+            out.push(major | 0x19);
+            out.extend_from_slice(&n.to_be_bytes()[6..]);
+        }
+        0x1_0000..=0xffff_ffff => {
+            out.push(major | 0x1a);
+            out.extend_from_slice(&n.to_be_bytes()[4..]);
+        }
+        _ => {
+            out.push(major | 0x1b);
+            out.extend_from_slice(&n.to_be_bytes());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Error, check_map};
+    use super::{Error, Item, check_map};
+
+    #[test]
+    fn encodes_the_rfc_examples() {
+        for (item, want) in [
+            (Item::Int(0), &[0x00][..]),
+            (Item::Int(23), &[0x17]),
+            (Item::Int(24), &[0x18, 0x18]),
+            (Item::Int(1000), &[0x19, 0x03, 0xe8]),
+            (Item::Int(1_000_000), &[0x1a, 0x00, 0x0f, 0x42, 0x40]),
+            (
+                Item::Int(i64::MAX),
+                &[0x1b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            ),
+            (Item::Int(-1), &[0x20]),
+            (Item::Int(-1000), &[0x39, 0x03, 0xe7]),
+            (
+                Item::Int(i64::MIN),
+                &[0x3b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            ),
+            (Item::Text("IETF".into()), &[0x64, 0x49, 0x45, 0x54, 0x46]),
+            (
+                Item::Array(vec![Item::Int(1), Item::Int(2)]),
+                &[0x82, 0x01, 0x02],
+            ),
+            (
+                Item::Map(vec![("a".into(), Item::Int(1))]),
+                &[0xa1, 0x61, 0x61, 0x01],
+            ),
+        ] {
+            assert_eq!(item.encode(), want, "{item:?}");
+        }
+        let map = Item::Map(vec![("k".into(), Item::Text("v".into()))]).encode();
+        assert_eq!(check_map(&map), Ok(()));
+    }
 
     #[test]
     fn accepts_maps_with_distinct_text_keys() {

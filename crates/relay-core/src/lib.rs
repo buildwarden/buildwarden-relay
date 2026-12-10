@@ -12,7 +12,8 @@
 //!   with;
 //! - [`guest`]: the pure parts of the guest API: reserved hosts, artifact
 //!   names, context paths, exit codes and capture names;
-//! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing.
+//! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing;
+//! - [`ledger`]: the ledger's bytes, hashed and signed (build-ledger v1).
 
 #![forbid(unsafe_code)]
 
@@ -22,3 +23,4 @@ pub mod claim;
 pub mod guest;
 pub mod http;
 pub mod json;
+pub mod ledger;

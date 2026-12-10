@@ -30,4 +30,11 @@ unimplemented = "forbid"
 dbg_macro = "forbid"
 
 [dependencies]
+# The four hashes of a ledger hash block, and the ledger's ed25519-sha512
+# signature (build-ledger v1); pure Rust, one digest version for all.
+blake2 = { version = "0.11.0", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 httparse = { version = "1.10.1", default-features = false }
+md-5 = { version = "0.11.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
