@@ -18,7 +18,11 @@
 //!   with no I/O;
 //! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
 //!   TLS configurations of both sides, with no I/O;
-//! - [`clock`]: the wall clock, injected.
+//! - [`clock`]: the wall clock, injected; [`hex`], lower-case hex;
+//! - [`io`]: the byte streams and dialer relay-core works through, which the
+//!   entry point gives it (it opens no socket itself);
+//! - [`collector`]: the collector client, and [`ledger::writer`], the
+//!   ledger's one writer and the fail-closed state.
 
 #![forbid(unsafe_code)]
 
@@ -26,10 +30,13 @@ pub mod base64;
 pub mod cbor;
 pub mod claim;
 pub mod clock;
+pub mod collector;
 pub mod dhcp;
 pub mod dns;
 pub mod guest;
+pub mod hex;
 pub mod http;
+pub mod io;
 pub mod json;
 pub mod ledger;
 pub mod tls;

@@ -466,5 +466,7 @@ fn push_meta(out: &mut Vec<u8>, meta: Option<&Metadata>) {
     }
 }
 
+pub mod writer;
+
 #[cfg(test)]
 mod tests;

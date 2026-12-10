@@ -45,3 +45,11 @@ rustls = { version = "0.23.48", default-features = false, features = ["std", "tl
 rustls-graviola = { version = "0.4.6", default-features = false }
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
+# The runtime relay-core's tasks run on (design, Decision 9): no `net` (the
+# entry point owns the sockets), no `macros` (its attributes break
+# forbid(expect_used)), and no `fs` or `process` (deny.toml).
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util"] }
+
+[dev-dependencies]
+# Tests build their runtime by hand, with time paused.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util", "test-util"] }

@@ -21,7 +21,7 @@
 pub mod der;
 
 use std::collections::HashMap;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -283,12 +283,7 @@ impl Authority {
 
     /// The certificate's SHA-256 fingerprint, in lower-case hex, for the log.
     pub fn fingerprint(&self) -> String {
-        sha2::Sha256::digest(&self.der)
-            .iter()
-            .fold(String::new(), |mut hex, b| {
-                let _ = write!(hex, "{b:02x}");
-                hex
-            })
+        crate::hex::lower(&sha2::Sha256::digest(&self.der))
     }
 
     /// The leaf for `server_name`, made the first time it is asked for and
