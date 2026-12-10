@@ -5,7 +5,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-use super::{Platform, Services, Start, identity};
+use super::{Platform, Segment, Services, Start, identity};
 use crate::claim::endpoint::Starter;
 use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal};
 use crate::clock::{Clock, SystemClock};
@@ -50,13 +50,16 @@ struct Fake {
 }
 
 impl Platform for Fake {
-    fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Ipv4Addr, Refusal>> {
+    fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Segment, Refusal>> {
         let refuse = self.refuse;
         Box::pin(async move {
             if refuse {
                 Err(Refusal::Refused("build_link: in use".into()))
             } else {
-                Ok(Ipv4Addr::new(10, 0, 0, 1))
+                Ok(Segment {
+                    relay: Ipv4Addr::new(10, 0, 0, 1),
+                    link: None,
+                })
             }
         })
     }

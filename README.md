@@ -10,8 +10,8 @@ operating system and as a Hermit unikernel.
 **Status:** `relay-core` holds the relay's behaviour over the kernel's network
 path: the claim, the ledger, the proxy and its TLS interception, the reserved
 hosts, the control plane, DNS and DHCP. `relay-native` serves it on Linux in
-container mode; vm mode and the OCI image are in progress, and the Hermit
-entry holds no behaviour yet. Until the Rust relay replaces it, BuildWarden's
+vm and container mode; the OCI image is in progress, and the Hermit entry
+holds no behaviour yet. Until the Rust relay replaces it, BuildWarden's
 relay is the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is

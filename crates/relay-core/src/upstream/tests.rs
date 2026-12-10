@@ -6,7 +6,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 use super::{Connector, Egress};
-use crate::claim::BuildLink;
+
 use crate::clock::{Clock, SystemClock};
 use crate::dns::resolver::Resolver;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
@@ -86,12 +86,7 @@ fn connector(egress: Egress, tls: Option<Arc<rustls::ClientConfig>>) -> (Connect
 
 fn link() -> Egress {
     Egress {
-        link: Some(BuildLink {
-            network: Ipv4Addr::new(10, 0, 0, 0),
-            len: 24,
-            relay: Ipv4Addr::new(10, 0, 0, 1),
-            guest: Ipv4Addr::new(10, 0, 0, 2),
-        }),
+        link: Some((Ipv4Addr::new(10, 0, 0, 0), 24)),
     }
 }
 

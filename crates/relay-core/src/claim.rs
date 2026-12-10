@@ -528,10 +528,21 @@ fn ipv4(value: Option<&Value>, name: &str) -> Result<Ipv4Addr, String> {
 }
 
 fn mask(len: u8) -> u32 {
-    u32::MAX.checked_shl(32 - u32::from(len)).unwrap_or(0)
+    u32::MAX
+        .checked_shl(32_u32.saturating_sub(u32::from(len)))
+        .unwrap_or(0)
 }
 
-fn inside(network: Ipv4Addr, len: u8, addr: Ipv4Addr) -> bool {
+/// The network `addr` lies in at prefix length `len`.
+#[must_use]
+pub fn network(addr: Ipv4Addr, len: u8) -> Ipv4Addr {
+    Ipv4Addr::from(u32::from(addr) & mask(len))
+}
+
+/// Whether `addr` lies inside `network`/`len`, `network` holding no host
+/// bits.
+#[must_use]
+pub fn inside(network: Ipv4Addr, len: u8, addr: Ipv4Addr) -> bool {
     u32::from(addr) & mask(len) == u32::from(network)
 }
 

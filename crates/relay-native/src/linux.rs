@@ -2,8 +2,11 @@
 
 mod log;
 mod net;
+mod netlink;
 mod platform;
+mod vm;
 
+use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -80,9 +83,21 @@ async fn run(launch: args::Launch) -> ExitCode {
             launch.build_if,
         ),
     );
-    let platform: Arc<dyn Platform> = Arc::new(platform::Container {
-        build_if: launch.build_if.clone(),
-    });
+    let (mode, platform): (Mode, Arc<dyn Platform>) = match launch.mode {
+        args::Mode::Container => (
+            Mode::Container,
+            Arc::new(platform::Container {
+                build_if: launch.build_if.clone(),
+            }),
+        ),
+        args::Mode::Vm => match vm::Vm::new(&launch.build_if) {
+            Ok(vm) => (Mode::Vm, Arc::new(vm)),
+            Err(why) => {
+                let _ = writeln!(std::io::stderr(), "relay: {why}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
     let starter: Arc<dyn Starter> = Arc::new(Start::new(platform));
     let listener = match net::listen(launch.claim_addr).await {
         Ok(listener) => listener,
@@ -91,7 +106,7 @@ async fn run(launch: args::Launch) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let endpoint = Endpoint::new(Mode::Container, launch.token);
+    let endpoint = Endpoint::new(mode, launch.token);
     match endpoint.serve(listener.as_ref(), starter).await {
         Ok(Ended::Claimed) => {
             // The build is served until the relay is stopped.

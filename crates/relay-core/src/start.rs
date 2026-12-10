@@ -51,7 +51,7 @@ pub trait Platform: Send + Sync {
     /// Configures the build segment for `claim` (CLAIM-36 to CLAIM-41,
     /// CLAIM-54): the relay's address, or a refusal, `400` only when
     /// nothing has changed.
-    fn configure<'a>(&'a self, claim: &'a Claim) -> BoxFuture<'a, Result<Ipv4Addr, Refusal>>;
+    fn configure<'a>(&'a self, claim: &'a Claim) -> BoxFuture<'a, Result<Segment, Refusal>>;
     /// Starts the build-facing listeners on `services` (CLAIM-45).
     ///
     /// # Errors
@@ -64,6 +64,18 @@ pub trait Platform: Send + Sync {
     fn datagrams(&self) -> Arc<dyn DatagramDialer>;
     /// The wall clock.
     fn clock(&self) -> Arc<dyn Clock>;
+}
+
+/// The build segment as the platform configured it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    /// The relay's address on it.
+    pub relay: Ipv4Addr,
+    /// The build link's network and prefix length, inside which no
+    /// upstream address is dialled (CLAIM-41): the claim's `build_link`
+    /// (CLAIM-37), or the network of the address a vm-mode relay keeps
+    /// (CLAIM-38). None in container mode.
+    pub link: Option<(Ipv4Addr, u8)>,
 }
 
 /// The identity reply's body (CLAIM-33).
@@ -90,8 +102,8 @@ impl Start {
     }
 
     async fn run(&self, claim: Claim, tunnel: Option<Arc<Tunnel>>) -> Result<Vec<u8>, Refusal> {
-        let relay = self.platform.configure(&claim).await?;
-        self.started(claim, tunnel, relay)
+        let segment = self.platform.configure(&claim).await?;
+        self.started(claim, tunnel, segment)
             .await
             .map_err(Refusal::StartFailed)
     }
@@ -150,8 +162,9 @@ impl Start {
         &self,
         claim: Claim,
         tunnel: Option<Arc<Tunnel>>,
-        relay: Ipv4Addr,
+        segment: Segment,
     ) -> Result<Vec<u8>, String> {
+        let relay = segment.relay;
         let dialer = self.platform.dialer();
         let client = Self::client(&claim, tunnel, &dialer)?;
         let (writer, failed, public_key, first_id) = Self::ledger(&claim, &client).await?;
@@ -179,9 +192,7 @@ impl Start {
         let upstream: Arc<dyn Upstream> = Arc::new(Connector::new(
             Arc::clone(&resolver),
             Arc::clone(&dialer),
-            Egress {
-                link: claim.build_link,
-            },
+            Egress { link: segment.link },
             roots,
         ));
         let completion = Completion::new(

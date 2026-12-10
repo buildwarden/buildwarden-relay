@@ -11,7 +11,7 @@ use relay_core::clock::{Clock, SystemClock};
 use relay_core::io::{BoxFuture, DatagramDialer, Dialer, Listener as _};
 use relay_core::proxy::Conn;
 use relay_core::session::Completion;
-use relay_core::start::{Platform, Services};
+use relay_core::start::{Platform, Segment, Services};
 use tokio::net::UdpSocket;
 
 use super::net::{self, Tcp, Udp, UdpDialer};
@@ -61,9 +61,11 @@ pub struct Container {
 }
 
 impl Platform for Container {
-    fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Ipv4Addr, Refusal>> {
+    fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Segment, Refusal>> {
         // A build_link is refused when the claim is read (CLAIM-40).
-        Box::pin(async move { interface_address(&self.build_if) })
+        Box::pin(async move {
+            interface_address(&self.build_if).map(|relay| Segment { relay, link: None })
+        })
     }
 
     fn listen(&self, services: Services) -> BoxFuture<'_, Result<(), String>> {
@@ -85,7 +87,7 @@ impl Platform for Container {
 
 /// Binds every build-facing port on the relay's address, then serves
 /// each: a port that cannot be bound fails the start.
-async fn serve(services: Services) -> Result<(), String> {
+pub async fn serve(services: Services) -> Result<(), String> {
     let _ = COMPLETION.set(Arc::clone(&services.completion));
     let at = |port: u16| SocketAddr::from((services.relay, port));
     let bind = |port: u16| async move {

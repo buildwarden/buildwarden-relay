@@ -8,7 +8,7 @@
 //! included; in container mode nothing is (the driver's to bound). A claim
 //! with no upstream roots refuses every upstream TLS connection.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +16,6 @@ use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
-use crate::claim::BuildLink;
 use crate::dns::resolver::Resolver;
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::proxy::Upstream;
@@ -30,8 +29,9 @@ pub const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 /// What the relay refuses to connect to.
 #[derive(Clone, Debug, Default)]
 pub struct Egress {
-    /// The build link, every address of which is refused.
-    pub link: Option<BuildLink>,
+    /// The build link's network and prefix length, every address inside
+    /// which is refused.
+    pub link: Option<(Ipv4Addr, u8)>,
 }
 
 impl Egress {
@@ -39,7 +39,7 @@ impl Egress {
     #[must_use]
     pub fn refuses(&self, addr: IpAddr) -> bool {
         match (addr, &self.link) {
-            (IpAddr::V4(v4), Some(link)) => link.contains(v4),
+            (IpAddr::V4(v4), Some((network, len))) => crate::claim::inside(*network, *len, v4),
             _ => false,
         }
     }

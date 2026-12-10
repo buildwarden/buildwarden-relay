@@ -9,11 +9,12 @@
 //!
 //! It reads its launch values, and refuses them as FORM-29 requires: every
 //! problem on its own line of the standard error, then the usage, and exit
-//! status 2, before anything is served. In container mode it then serves
-//! its claim endpoint, starts relay-core with the claim, and serves the
-//! build until SIGTERM or SIGINT. A stop exits 0 after a completion sent
+//! status 2, before anything is served. It then serves its claim endpoint,
+//! configures the build link as its mode says (vm mode: the interface's
+//! addresses over route netlink and the lease on port 67; container mode:
+//! the interface's one address), starts relay-core with the claim, and
+//! serves the build until SIGTERM or SIGINT. A stop exits 0 after a completion sent
 //! with the ledger finished and acknowledged, and 1 otherwise, saying why.
-//! vm mode is not served yet: it says so and exits 1.
 
 #![forbid(unsafe_code)]
 
@@ -40,14 +41,6 @@ fn main() -> ExitCode {
         }
         Ok(launch) => launch,
     };
-    if launch.mode == args::Mode::Vm {
-        let _ = writeln!(
-            stderr,
-            "relay: vm mode, claim address {}, build interface {}: this build does not serve vm mode yet",
-            launch.claim_addr, launch.build_if,
-        );
-        return ExitCode::FAILURE;
-    }
     drop(stderr);
     serve(launch)
 }
