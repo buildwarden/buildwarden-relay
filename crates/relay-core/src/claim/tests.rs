@@ -268,6 +268,15 @@ fn refuses_unusable_roots() {
         ),
         "upstream_ca_certs[1]: a CERTIFICATE block is not a DER certificate",
     );
+    // One DER sequence, but no certificate rustls can use as a root.
+    let empty = "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n";
+    invalid(
+        &with(
+            "upstream_ca_certs",
+            &format!("[{},{}]", quote(CERT), quote(empty)),
+        ),
+        "upstream_ca_certs[1]: ",
+    );
     let open = "-----BEGIN CERTIFICATE-----\nMAA=\n";
     invalid(
         &with("upstream_ca_certs", &format!("[{}]", quote(open))),

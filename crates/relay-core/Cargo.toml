@@ -34,7 +34,14 @@ dbg_macro = "forbid"
 # signature (build-ledger v1); pure Rust, one digest version for all.
 blake2 = { version = "0.11.0", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# The authority's and its leaves' ECDSA P-256 keys and signatures, and
+# serial numbers' randomness (design, Decisions 5 and 6); pure Rust.
+graviola = { version = "0.4.6", default-features = false }
 httparse = { version = "1.10.1", default-features = false }
 md-5 = { version = "0.11.0", default-features = false }
+# TLS on both sides, at least 0.23.46 (RUSTSEC-2026-0349), with no
+# built-in provider: rustls-graviola's, pure Rust (design, Decision 5).
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = { version = "0.4.6", default-features = false }
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }

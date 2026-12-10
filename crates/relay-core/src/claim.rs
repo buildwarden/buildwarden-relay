@@ -353,6 +353,9 @@ fn upstream_roots(value: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, String>
         if certs.is_empty() {
             return Err(format!("upstream_ca_certs[{i}] holds no PEM certificate"));
         }
+        for cert in &certs {
+            crate::tls::check_root(cert).map_err(|why| format!("upstream_ca_certs[{i}]: {why}"))?;
+        }
         roots.extend(certs);
     }
     Ok(Some(roots))
@@ -361,7 +364,7 @@ fn upstream_roots(value: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, String>
 /// The DER bodies of the `CERTIFICATE` blocks of a PEM bundle (RFC 7468):
 /// text outside the blocks and blocks of other labels are passed over, as
 /// PEM allows. Each body must be base64 and one DER `SEQUENCE`; that it is a
-/// certificate the TLS library accepts is checked when the roots are built.
+/// certificate the TLS library accepts is checked by the caller.
 fn pem_certificates(text: &str) -> Result<Vec<Vec<u8>>, String> {
     const BEGIN: &str = "-----BEGIN ";
     let mut certs = Vec::new();

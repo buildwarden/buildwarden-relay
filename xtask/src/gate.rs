@@ -64,9 +64,30 @@ fn hermit(root: &Path) -> Result {
     let pins = Pins::load(root)?;
     require_hermit(root, &pins)?;
     for args in hermit_runs() {
-        Cmd::cargo_on(&pins.hermit, root).args(args).run()?;
+        let mut cmd = Cmd::cargo_on(&pins.hermit, root);
+        if let Some((key, value)) = hermit_env(&args) {
+            cmd = cmd.env(key, value);
+        }
+        cmd.args(args).run()?;
     }
     Ok(())
+}
+
+/// The target features the aarch64 Hermit build is compiled with: graviola's
+/// AES and SHA-2 instructions, which the unikernel cannot detect at run time
+/// (design, Decision 5). They are set in the step's own environment, since
+/// `.cargo/config.toml` holds only the alias.
+pub const AARCH64_HERMIT_RUSTFLAGS: (&str, &str) = (
+    "CARGO_TARGET_AARCH64_UNKNOWN_HERMIT_RUSTFLAGS",
+    "-C target-feature=+aes,+sha2",
+);
+
+/// The environment a hermit run adds: [`AARCH64_HERMIT_RUSTFLAGS`] for a run
+/// on the aarch64 target.
+fn hermit_env(args: &[&str]) -> Option<(&'static str, &'static str)> {
+    args.windows(2)
+        .any(|w| w == ["--target", "aarch64-unknown-hermit"])
+        .then_some(AARCH64_HERMIT_RUSTFLAGS)
 }
 
 /// The cargo commands of the hermit step, in order, each as its arguments.
@@ -266,6 +287,19 @@ mod tests {
             );
         }
         assert!(runs.iter().all(|r| r.contains(&"--locked")), "{runs:?}");
+    }
+
+    #[test]
+    fn the_aarch64_hermit_runs_and_only_they_carry_the_target_features() {
+        for run in hermit_runs() {
+            let aarch64 = run.contains(&"aarch64-unknown-hermit");
+            let env = hermit_env(&run);
+            assert_eq!(env.is_some(), aarch64, "{run:?}");
+            if let Some((key, value)) = env {
+                assert_eq!(key, "CARGO_TARGET_AARCH64_UNKNOWN_HERMIT_RUSTFLAGS");
+                assert_eq!(value, "-C target-feature=+aes,+sha2");
+            }
+        }
     }
 
     #[test]

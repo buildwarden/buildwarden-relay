@@ -147,7 +147,7 @@ relay-core must build with it as well as with the host's stable.
 |---|---|
 | `rust-version = "1.94"`, the Hermit channel's last stable release, and `incompatible_msrv` denied: a std API stabilized later fails | `Cargo.toml` |
 | No feature gate (`#![feature]`, also inside `cfg_attr`) in relay-core, the crate under `crates/` whose `Cargo.toml` names that package, whatever its directory is called | `cargo xtask lint-sources` |
-| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
+| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit, the aarch64 target with `-C target-feature=+aes,+sha2` (graviola's instructions, which the unikernel cannot detect at run time) in the step's own environment; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
 
 `rust-version` moves only when `pins.toml`'s Hermit channel moves.
 

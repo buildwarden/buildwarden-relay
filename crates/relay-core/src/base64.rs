@@ -2,6 +2,9 @@
 //! the length a multiple of four, no white space, padding only at the end,
 //! and the unused bits of the last group zero.
 
+/// The alphabet, in value order.
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
 /// Why a string is not standard base64 with padding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Error;
@@ -52,9 +55,29 @@ pub fn decode(text: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
+/// Encodes `bytes`, with padding.
+#[must_use]
+pub fn encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let mut word = [0u8; 4];
+        word[1..=group.len()].copy_from_slice(group);
+        let word = u32::from_be_bytes(word);
+        for i in 0..4 {
+            if i <= group.len() {
+                let sextet = (word >> (18 - 6 * i)) & 0x3f;
+                out.push(char::from(ALPHABET[sextet as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Error, decode};
+    use super::{Error, decode, encode};
 
     #[test]
     fn decodes_the_rfc_vectors() {
@@ -70,6 +93,22 @@ mod tests {
             assert_eq!(decode(text.as_bytes()).unwrap(), want.as_bytes());
         }
         assert_eq!(decode(b"+/+/").unwrap(), [0xfb, 0xff, 0xbf]);
+    }
+
+    #[test]
+    fn encodes_the_rfc_vectors() {
+        for (want, bytes) in [
+            ("", ""),
+            ("Zg==", "f"),
+            ("Zm8=", "fo"),
+            ("Zm9v", "foo"),
+            ("Zm9vYg==", "foob"),
+            ("Zm9vYmE=", "fooba"),
+            ("Zm9vYmFy", "foobar"),
+        ] {
+            assert_eq!(encode(bytes.as_bytes()), want);
+        }
+        assert_eq!(encode(&[0xfb, 0xff, 0xbf]), "+/+/");
     }
 
     #[test]

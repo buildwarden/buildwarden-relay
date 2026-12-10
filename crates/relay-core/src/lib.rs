@@ -15,16 +15,21 @@
 //! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing;
 //! - [`ledger`]: the ledger's bytes, hashed and signed (build-ledger v1);
 //! - [`dns`] and [`dhcp`]: the build link's DNS messages and address lease,
-//!   with no I/O.
+//!   with no I/O;
+//! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
+//!   TLS configurations of both sides, with no I/O;
+//! - [`clock`]: the wall clock, injected.
 
 #![forbid(unsafe_code)]
 
 pub mod base64;
 pub mod cbor;
 pub mod claim;
+pub mod clock;
 pub mod dhcp;
 pub mod dns;
 pub mod guest;
 pub mod http;
 pub mod json;
 pub mod ledger;
+pub mod tls;
