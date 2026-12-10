@@ -488,6 +488,16 @@ fn chunk_size(line: &[u8]) -> Result<u64, Error> {
         .ok_or(Error::Malformed("a chunk size is too large"))
 }
 
+/// The fields of a trailer block that [`Chunked`] gave, in order.
+#[must_use]
+pub fn trailer_fields(block: &HeaderBlock) -> Vec<Field> {
+    let mut headers = vec![httparse::EMPTY_HEADER; header_room(&block.0)];
+    match httparse::parse_headers(&block.0, &mut headers) {
+        Ok(httparse::Status::Complete((_, parsed))) => fields_of(parsed),
+        _ => Vec::new(),
+    }
+}
+
 /// The trailer section at the start of `rest`, which holds a field at
 /// least: `Ok(None)` while it is not whole.
 fn trailer_block(rest: &[u8]) -> Result<Option<HeaderBlock>, Error> {

@@ -22,7 +22,9 @@
 //! - [`io`]: the byte streams and dialer relay-core works through, which the
 //!   entry point gives it (it opens no socket itself);
 //! - [`collector`]: the collector client, and [`ledger::writer`], the
-//!   ledger's one writer and the fail-closed state.
+//!   ledger's one writer and the fail-closed state;
+//! - [`proxy`]: the proxy on 80 and 443, each exchange recorded, behind
+//!   the completion and fail-closed gates.
 
 #![forbid(unsafe_code)]
 
@@ -39,4 +41,5 @@ pub mod http;
 pub mod io;
 pub mod json;
 pub mod ledger;
+pub mod proxy;
 pub mod tls;
