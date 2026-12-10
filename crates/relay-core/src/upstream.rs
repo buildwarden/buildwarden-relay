@@ -8,6 +8,7 @@
 //! included; in container mode nothing is (the driver's to bound). A claim
 //! with no upstream roots refuses every upstream TLS connection.
 
+use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -112,6 +113,48 @@ impl Connector {
             Ok(Err(e)) => Err(format!("{host}: TLS: {e}")),
             Err(_) => Err(format!("{host}: no TLS handshake within 10 s")),
         }
+    }
+}
+
+/// A dialer that reaches a host name at the addresses the claim's
+/// resolvers give it (CLAIM-31), in order, and an address literal as it
+/// is: how the relay reaches a `collector_url` by name.
+pub struct Resolving {
+    resolver: Arc<Resolver>,
+    dialer: Arc<dyn Dialer>,
+}
+
+impl Resolving {
+    /// A dialer over `dialer` that resolves through `resolver`.
+    #[must_use]
+    pub fn new(resolver: Arc<Resolver>, dialer: Arc<dyn Dialer>) -> Self {
+        Self { resolver, dialer }
+    }
+
+    async fn reach(&self, host: &str, port: u16) -> io::Result<BoxStream> {
+        let addrs = self.resolver.lookup(host).await.map_err(io::Error::other)?;
+        let mut why = io::Error::other(format!("{host} has no address"));
+        for addr in addrs {
+            match tokio::time::timeout(CONNECT_TIME, self.dialer.dial(&addr.to_string(), port))
+                .await
+            {
+                Ok(Ok(stream)) => return Ok(stream),
+                Ok(Err(e)) => why = io::Error::new(e.kind(), format!("{addr}:{port}: {e}")),
+                Err(_) => {
+                    why = io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("{addr}:{port}: no connection within 10 s"),
+                    );
+                }
+            }
+        }
+        Err(why)
+    }
+}
+
+impl Dialer for Resolving {
+    fn dial<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, io::Result<BoxStream>> {
+        Box::pin(self.reach(host, port))
     }
 }
 

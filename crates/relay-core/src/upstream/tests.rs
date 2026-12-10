@@ -5,7 +5,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-use super::{Connector, Egress};
+use super::{Connector, Egress, Resolving};
 
 use crate::clock::{Clock, SystemClock};
 use crate::dns::resolver::Resolver;
@@ -149,5 +149,27 @@ fn tls_needs_the_claims_roots_and_is_checked_against_them() {
         up.read_exact(&mut got).await.unwrap();
         assert_eq!(&got, b"pong");
         assert_eq!(&origin_side.await.unwrap(), b"ping");
+    });
+}
+
+#[test]
+fn a_collector_name_is_reached_at_what_the_claims_resolvers_give() {
+    runtime().block_on(async {
+        let (tx, mut dialed) = mpsc::unbounded_channel();
+        let memory: Arc<dyn Dialer> = Arc::new(Memory(tx));
+        let resolver = Resolver::new(
+            vec![Ipv4Addr::new(192, 0, 2, 1)],
+            Arc::new(Udp),
+            Arc::clone(&memory),
+            1,
+        );
+        let resolving = Resolving::new(resolver, memory);
+        resolving.dial("collector.test", 8080).await.unwrap();
+        let (host, port, _) = dialed.recv().await.unwrap();
+        assert_eq!((host.as_str(), port), ("203.0.113.1", 8080));
+        // A literal is dialled as it is, and no build-link refusal applies.
+        resolving.dial("10.0.0.7", 80).await.unwrap();
+        let (host, _, _) = dialed.recv().await.unwrap();
+        assert_eq!(host, "10.0.0.7");
     });
 }

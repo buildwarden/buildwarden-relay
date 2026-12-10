@@ -27,7 +27,7 @@ use crate::ledger::{self, Ledger};
 use crate::proxy::{Activity, Complete, Gates, Guest, MAX_ARTIFACT, Proxy, Upstream};
 use crate::session::{Completion, Heartbeat, json_string};
 use crate::tls::{self, Authority, Interceptor};
-use crate::upstream::{Connector, Egress};
+use crate::upstream::{Connector, Egress, Resolving};
 
 /// What a started relay serves, for the platform's listeners to run.
 pub struct Services {
@@ -128,15 +128,14 @@ impl Start {
     }
 
     /// The ledger: its key, its stream, and the environment before its
-    /// record (COLLOUT-27). The writer, its fail-closed state, the public
-    /// key in hex, and a random first ID for the resolver.
+    /// record (COLLOUT-27). The writer, its fail-closed state and the public
+    /// key in hex.
     async fn ledger(
         claim: &Claim,
         client: &Client,
-    ) -> Result<(Writer, Arc<FailClosed>, String, u16), String> {
-        let mut seed = [0; 34];
-        graviola::random::fill(&mut seed).map_err(|e| format!("reading randomness: {e:?}"))?;
-        let [key @ .., id_high, id_low] = seed;
+    ) -> Result<(Writer, Arc<FailClosed>, String), String> {
+        let mut key = [0; 32];
+        graviola::random::fill(&mut key).map_err(|e| format!("reading randomness: {e:?}"))?;
         let signer = ledger::signer("ed25519-sha512", &key)?;
         let kind = claim.environment.as_ref().map(|e| e.kind.as_str());
         let (ledger, header) = Ledger::start(signer, kind);
@@ -150,12 +149,7 @@ impl Start {
                 .await?;
             writer.environment(environment).await?;
         }
-        Ok((
-            writer,
-            failed,
-            public_key,
-            u16::from_be_bytes([id_high, id_low]),
-        ))
+        Ok((writer, failed, public_key))
     }
 
     async fn started(
@@ -166,8 +160,20 @@ impl Start {
     ) -> Result<Vec<u8>, String> {
         let relay = segment.relay;
         let dialer = self.platform.dialer();
-        let client = Self::client(&claim, tunnel, &dialer)?;
-        let (writer, failed, public_key, first_id) = Self::ledger(&claim, &client).await?;
+        // The resolvers come first: a collector_url's name is theirs to
+        // resolve (CLAIM-31).
+        let mut first_id = [0; 2];
+        graviola::random::fill(&mut first_id).map_err(|e| format!("reading randomness: {e:?}"))?;
+        let resolver = Resolver::new(
+            claim.upstream_dns.clone(),
+            self.platform.datagrams(),
+            Arc::clone(&dialer),
+            u16::from_be_bytes(first_id),
+        );
+        let to_collector: Arc<dyn Dialer> =
+            Arc::new(Resolving::new(Arc::clone(&resolver), Arc::clone(&dialer)));
+        let client = Self::client(&claim, tunnel, &to_collector)?;
+        let (writer, failed, public_key) = Self::ledger(&claim, &client).await?;
 
         // The CA, and the services over it.
         let clock = self.platform.clock();
@@ -183,12 +189,6 @@ impl Start {
             .map(tls::upstream)
             .transpose()?;
         let gates = Gates::new(Arc::clone(&failed));
-        let resolver = Resolver::new(
-            claim.upstream_dns.clone(),
-            self.platform.datagrams(),
-            Arc::clone(&dialer),
-            first_id,
-        );
         let upstream: Arc<dyn Upstream> = Arc::new(Connector::new(
             Arc::clone(&resolver),
             Arc::clone(&dialer),

@@ -24,6 +24,9 @@ check a change and send it.
 
 - **Go**, only for the conformance hook (`cargo xtask conformance`), at the
   version the `go` line of `conformance/*/go.mod` names.
+- **Docker**, only for the conformance hook's `oci` target, which runs the
+  relay's image. The musl targets the hook builds for come with the
+  toolchain: `rust-toolchain.toml` names them.
 
 If `pins.toml` has moved since this page was written, the gate's message names
 the command for the version it needs.
@@ -43,6 +46,20 @@ relay-hermit, then relay-core's tests. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
 same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, and the
 conformance hook.
+
+## Running the conformance suites
+
+```sh
+cargo xtask conformance build
+sudo env "PATH=$PATH" target/debug/xtask conformance run
+```
+
+`build`, as yourself, builds the relay as a static binary for the host's musl
+triple, stages it at `target/conformance/relay`, builds the image
+`buildwarden-relay:conformance` (`image/Dockerfile`), and builds each pinned
+suite. `run` needs root: the harness makes network namespaces, binds the low
+ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
+target in `conformance/targets/`, with no cargo, rustup or Go build in it.
 
 ## The invariants
 

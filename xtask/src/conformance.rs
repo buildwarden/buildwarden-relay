@@ -2,11 +2,17 @@
 //! released suites against the relay. Each `conformance/<directory>/go.mod`
 //! pins one specification of buildwarden/buildwarden-specs at a release (or,
 //! until an item's tags exist, at one commit: `pin_problem`) and names its
-//! command, `bw-conformance-<directory>`, in a tool directive. This
-//! builds each command from its own pin module, with `GOWORK=off`, then runs
-//! every suite against each target file in `conformance/targets/` whose `os`
-//! names this host's. With no target file the hook is inactive: it says so
-//! and passes.
+//! command, `bw-conformance-<directory>`, in a tool directive.
+//!
+//! `conformance build`, unprivileged, builds relay-native as a static
+//! release binary for the host's musl triple, checks that it is static (no
+//! `PT_INTERP`, no `DT_NEEDED`), stages it at `target/conformance/relay`,
+//! builds the image `buildwarden-relay:conformance` when a target launches
+//! one, and builds each suite's command from its own pin module, with
+//! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
+//! every suite against each target file in `conformance/targets/` whose
+//! `os` names this host's, with no cargo, rustup or `go build` in it.
+//! `conformance` alone does both.
 
 use std::path::Path;
 
@@ -18,7 +24,10 @@ use crate::pins::read_toml;
 
 const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 
-pub fn run(root: &Path) -> Result {
+/// The image an `oci` target runs.
+pub const IMAGE: &str = "buildwarden-relay:conformance";
+
+pub fn build(root: &Path) -> Result {
     let dir = root.join("conformance");
     let suites = suites(&dir)?;
     if suites.is_empty() {
@@ -49,7 +58,25 @@ pub fn run(root: &Path) -> Result {
             })?;
         println!("conformance: built bw-conformance-{suite}");
     }
+    let targets = targets(&dir.join("targets"))?;
+    if !targets.is_empty() {
+        crate::relay::stage(root)?;
+    }
+    let mut oci = false;
+    for target in &targets {
+        oci |= read_toml(target)?.get("launcher").and_then(Value::as_str) == Some("oci");
+    }
+    if oci {
+        crate::relay::image(root, IMAGE)?;
+    }
+    Ok(())
+}
 
+pub fn run(root: &Path) -> Result {
+    let dir = root.join("conformance");
+    let suites = suites(&dir)?;
+    let exe = std::env::consts::EXE_SUFFIX;
+    let bin = root.join("target/conformance/bin");
     let targets = targets(&dir.join("targets"))?;
     if targets.is_empty() {
         println!(
@@ -57,8 +84,11 @@ pub fn run(root: &Path) -> Result {
         );
         return Ok(());
     }
-    let host = Cmd::new("go", root).args(["env", "GOOS"]).read()?;
-    let host = host.trim();
+    // The host's name as Go's GOOS spells it, as target files do.
+    let host = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
     let mut failed = Vec::new();
     let mut ran = 0;
     for target in &targets {

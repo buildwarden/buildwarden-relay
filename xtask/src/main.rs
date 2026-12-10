@@ -7,6 +7,7 @@ mod conformance;
 mod fixtures;
 mod gate;
 mod pins;
+mod relay;
 mod sources;
 
 use std::path::{Path, PathBuf};
@@ -32,8 +33,11 @@ const USAGE: &str = "usage: cargo xtask <command>
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions
   lint-fixtures         require each lint fixture to fail with its own lint
-  conformance           build the pinned conformance suites and run each against
-                        every target in conformance/targets";
+  conformance [build|run]
+                        build: the static relay for the host's musl triple,
+                        its image when a target needs one, and the pinned
+                        suites; run: each suite against every target in
+                        conformance/targets, as root; with neither, both";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,7 +49,9 @@ fn main() -> ExitCode {
         ["check-pins", "--online"] => pins::check(&root, true),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
-        ["conformance"] => conformance::run(&root),
+        ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root)),
+        ["conformance", "build"] => conformance::build(&root),
+        ["conformance", "run"] => conformance::run(&root),
         _ => Err(USAGE.to_string()),
     };
     match result {

@@ -85,7 +85,7 @@ impl Platform for Fake {
 fn claim() -> Claim {
     Claim {
         collector: Collector::Url(CollectorUrl {
-            host: "collector.test".into(),
+            host: "192.0.2.80".into(),
             port: 80,
             base_path: String::new(),
         }),

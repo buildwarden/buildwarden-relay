@@ -175,6 +175,17 @@ async fn read_body(
     }
 }
 
+/// Ends a connection whose request may not have been read to its end, as
+/// a claim over [`MAX_BODY`] is not: the reply sent, the write side is shut,
+/// and what the claimant still sends is read and dropped until it closes or
+/// `deadline`, so that a reset does not cost it the reply.
+async fn linger(stream: &mut BoxStream, deadline: Instant) {
+    let _ = stream.shutdown().await;
+    let mut sink = vec![0; 64 << 10];
+    let drain = async { while matches!(stream.read(&mut sink).await, Ok(n) if n > 0) {} };
+    let _ = tokio::time::timeout_at(deadline, drain).await;
+}
+
 enum Event {
     Accepted(io::Result<BoxStream>),
     Ended(Ended),
@@ -257,15 +268,14 @@ impl Endpoint {
         } else if path == "/v1/tunnel" {
             return self.tunnel(stream, &request, rest).await;
         } else {
-            match self
-                .claim(&mut stream, &request, rest, deadline, starter)
+            // A claim that is answered writes its own answer.
+            self.claim(&mut stream, &request, rest, deadline, starter)
                 .await?
-            {
-                Some(answer) => answer,
-                None => return Ok(()),
-            }
+                .unwrap_or_default()
         };
-        stream.write_all(&answer).await
+        stream.write_all(&answer).await?;
+        linger(&mut stream, deadline).await;
+        Ok(())
     }
 
     /// Whether the request carries the token as CLAIM-8 has it; of several

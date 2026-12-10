@@ -101,10 +101,15 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The seam specifications' suites against each target in
-  # conformance/targets/; with none, the hook says so and passes.
+  # conformance/targets/: relay-native in vm and container mode, and its
+  # image, on both architectures.
   conformance:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,8 +118,15 @@ jobs:
         with:
           go-version-file: conformance/relay-claim/go.mod
           cache: false
+      # rust-toolchain.toml names the musl targets.
       - run: rustup toolchain install
-      - run: cargo xtask conformance
+      # The oci target is never skipped: a runner without Docker gets it.
+      - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
+      - run: docker version
+      # Unprivileged: the static relay, its image and the suites.
+      - run: cargo xtask conformance build
+      # As root, with no cargo, rustup or go build in it.
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
 
   # The forks' tags still name the commits pins.toml gives, and hermit-rs
   # still pins the Hermit channel: weekly, and on demand.

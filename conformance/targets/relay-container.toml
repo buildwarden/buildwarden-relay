@@ -1,0 +1,15 @@
+# relay-native in container mode, launched by the harness as a process.
+role = "relay"
+os = ["linux"]
+launcher = "exec"
+
+[exec]
+argv = ["../../target/conformance/relay", "--mode=container", "--claim-addr={claim}", "--build-if={build_if}"]
+env = { WARDEN_CLAIM_TOKEN = "{token}" }
+
+[relay]
+mode = "container"
+link = "ip"
+address_by_launcher = true
+no_resolver_config = true
+token_required = true
