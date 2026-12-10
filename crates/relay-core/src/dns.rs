@@ -225,5 +225,7 @@ pub fn addresses(answer: &[u8], query: &[u8]) -> Result<Vec<IpAddr>, String> {
     Ok(out)
 }
 
+pub mod resolver;
+
 #[cfg(test)]
 mod tests;

@@ -5,7 +5,9 @@
 //! streams the build's console to the collector under one budget of
 //! 256 MiB for the build, reserved as the bytes arrive: the request that
 //! crosses it is cut at it and answered `413` (D11). `/v1/complete`
-//! completes the build as `http://artifacts/exit` does (N21).
+//! completes the build as `http://artifacts/exit` does (N21). Once the
+//! ledger has failed, output is refused `503 ledger unavailable`, as every
+//! request the relay would record is (GUEST-46).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +17,7 @@ use tokio::io::AsyncWriteExt as _;
 use crate::collector::Client;
 use crate::guest;
 use crate::http::{self, Framing};
+use crate::ledger::writer::FailClosed;
 use crate::proxy::{BodyReader, Complete, Conn, HEAD_TIME, HeadError, TEXT, reply, reply_bytes};
 
 /// The control plane's port.
@@ -28,6 +31,7 @@ pub struct Control {
     client: Client,
     ca_pem: Vec<u8>,
     complete: Arc<dyn Complete>,
+    failed: Arc<FailClosed>,
     /// What is left of the output budget.
     budget: AtomicU64,
 }
@@ -37,19 +41,22 @@ type Keep = bool;
 
 impl Control {
     /// A control plane sending output through `client`, serving `ca_pem`,
-    /// completing through `complete`, with `output_limit` bytes of output
+    /// completing through `complete`, refusing output once the ledger has
+    /// `failed` (GUEST-46), with `output_limit` bytes of output
     /// ([`MAX_OUTPUT`] but in tests).
     #[must_use]
     pub fn new(
         client: Client,
         ca_pem: Vec<u8>,
         complete: Arc<dyn Complete>,
+        failed: Arc<FailClosed>,
         output_limit: u64,
     ) -> Self {
         Self {
             client,
             ca_pem,
             complete,
+            failed,
             budget: AtomicU64::new(output_limit),
         }
     }
@@ -142,6 +149,9 @@ impl Control {
         framing: Framing,
         keep: Keep,
     ) -> Keep {
+        if self.failed.cause().is_some() {
+            return Self::send(conn, &reply(503, "ledger unavailable", true), false).await;
+        }
         let exceeded = reply(413, "output limit exceeded", true);
         if self.budget.load(Ordering::SeqCst) == 0 {
             return Self::send(conn, &exceeded, false).await;

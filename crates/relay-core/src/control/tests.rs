@@ -9,6 +9,7 @@ use super::{Control, MAX_OUTPUT};
 use crate::collector::{Client, Http1};
 use crate::http::{self, Chunked};
 use crate::io::{BoxFuture, BoxStream, Dialer};
+use crate::ledger::writer::FailClosed;
 use crate::proxy::{Complete, Conn, TEXT, reply, reply_bytes};
 
 fn runtime() -> Runtime {
@@ -42,19 +43,24 @@ impl Complete for Done {
     }
 }
 
-fn control(
-    limit: u64,
-) -> (
+/// A control plane, its completions, and its collector's ends.
+type Harness = (
     Arc<Control>,
     Arc<Done>,
     mpsc::UnboundedReceiver<DuplexStream>,
-) {
+);
+
+fn control(limit: u64) -> Harness {
+    control_failing(limit, Arc::default())
+}
+
+fn control_failing(limit: u64, failed: Arc<FailClosed>) -> Harness {
     let (tx, rx) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
     let client = Client::new(Arc::new(transport), None);
     let done = Arc::new(Done::default());
     let complete = Arc::clone(&done) as Arc<dyn Complete>;
-    let control = Control::new(client, b"PEM\n".to_vec(), complete, limit);
+    let control = Control::new(client, b"PEM\n".to_vec(), complete, failed, limit);
     (Arc::new(control), done, rx)
 }
 
@@ -205,5 +211,31 @@ fn output_the_collector_refuses_is_a_500_that_says_why() {
         assert!(text.starts_with("HTTP/1.1 500 "), "{text}");
         assert!(text.contains("/v1/output: "), "{text}");
         assert!(text.ends_with("503\n"), "{text}");
+    });
+}
+
+#[test]
+fn after_a_ledger_failure_output_gets_503_and_health_still_answers() {
+    runtime().block_on(async {
+        let failed = Arc::new(FailClosed::default());
+        failed.fail("reset".into());
+        let (control, _, mut collector) = control_failing(MAX_OUTPUT, failed);
+        let (mut build, served) = connect(&control);
+        build
+            .write_all(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let ok = reply_bytes(200, TEXT, b"ok", false);
+        assert_eq!(read_n(&mut build, ok.len()).await, ok);
+        build
+            .write_all(b"POST /v1/output HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\nx")
+            .await
+            .unwrap();
+        assert_eq!(
+            read_all(&mut build).await,
+            reply(503, "ledger unavailable", true)
+        );
+        served.await.unwrap();
+        assert!(collector.try_recv().is_err());
     });
 }

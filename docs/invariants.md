@@ -73,6 +73,19 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 Fixtures: `process-command` (clippy); `sources/process_alias.rs`,
 `sources/process_glob.rs`; `deny/tokio-feature` (`feature-banned`).
 
+## No socket in relay-core
+
+relay-core opens no socket: it works over the stream, listener, dialer and
+datagram traits of its `io` module, which an entry point gives it over the
+kernel's sockets on the host and over the relay's own stack on frames
+(design, Decision 9). The other crates may.
+
+| Check | Where |
+|---|---|
+| A path or `use` of `tokio::net` or `std::net::{TcpStream, TcpListener, UdpSocket}` in relay-core, or a glob that brings one in, in every cfg branch and macro input | `cargo xtask lint-sources` |
+
+No fixture: the scan's own tests hold it.
+
 ## Errors are returned, not panicked (GLOBAL-03)
 
 | Check | Where |

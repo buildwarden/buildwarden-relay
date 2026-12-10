@@ -37,6 +37,15 @@ const BANNED: [(&[&str], &str); 12] = [
     (&["smol", "process"], "smol::process"),
 ];
 
+/// The paths relay-core may not name besides: the sockets, which only an
+/// entry point opens (design, Decision 9).
+const CORE_BANNED: [(&[&str], &str); 4] = [
+    (&["tokio", "net"], "tokio::net"),
+    (&["std", "net", "TcpStream"], "std::net::TcpStream"),
+    (&["std", "net", "TcpListener"], "std::net::TcpListener"),
+    (&["std", "net", "UdpSocket"], "std::net::UdpSocket"),
+];
+
 /// What the scan reports for the keyword, for a feature gate and for a lint
 /// suppression.
 pub const UNSAFE: &str = "unsafe";
@@ -165,7 +174,7 @@ struct Tokens {
 }
 
 /// Scans one file's source. `core` is whether it is relay-core's, where a
-/// feature gate is forbidden too.
+/// feature gate and the sockets are forbidden too.
 pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
     let stream = TokenStream::from_str(source).map_err(|e| format!("does not tokenize: {e}"))?;
     let mut tokens = Tokens::default();
@@ -187,9 +196,9 @@ pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
     for import in &tokens.imports {
         for full in expand(&import.segments, &names) {
             let rule = if import.glob {
-                brings_in(&full)
+                brings_in(&full, core)
             } else {
-                banned(&full)
+                banned(&full, core)
             };
             if let Some(rule) = rule {
                 let star = if import.glob { "::*" } else { "" };
@@ -203,7 +212,7 @@ pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
     }
     for path in &tokens.paths {
         for full in expand(&path.segments, &names) {
-            if let Some(rule) = banned(&full) {
+            if let Some(rule) = banned(&full, core) {
                 findings.push(Finding {
                     line: path.line,
                     rule,
@@ -254,20 +263,25 @@ fn matches(pattern: &[&str], segments: &[String]) -> bool {
         .all(|(p, s)| *p == "*" || p == s)
 }
 
+/// The patterns banned in a file: relay-core's when `core`.
+fn patterns(core: bool) -> impl Iterator<Item = &'static (&'static [&'static str], &'static str)> {
+    let extra: &'static [(&'static [&'static str], &'static str)] =
+        if core { &CORE_BANNED } else { &[] };
+    BANNED.iter().chain(extra)
+}
+
 /// The banned pattern a path starts with.
-fn banned(segments: &[String]) -> Option<&'static str> {
-    BANNED
-        .iter()
+fn banned(segments: &[String], core: bool) -> Option<&'static str> {
+    patterns(core)
         .find(|(pattern, _)| segments.len() >= pattern.len() && matches(pattern, segments))
         .map(|(_, rule)| *rule)
 }
 
 /// The banned pattern a glob import of the path brings in: one the path
 /// itself starts with, or one under it.
-fn brings_in(segments: &[String]) -> Option<&'static str> {
-    banned(segments).or_else(|| {
-        BANNED
-            .iter()
+fn brings_in(segments: &[String], core: bool) -> Option<&'static str> {
+    banned(segments, core).or_else(|| {
+        patterns(core)
             .find(|(pattern, _)| pattern.len() > segments.len() && matches(pattern, segments))
             .map(|(_, rule)| *rule)
     })
@@ -573,6 +587,27 @@ mod tests {
         assert_eq!(rules("unsafe fn f() {}"), vec![UNSAFE]);
         assert_eq!(rules("fn f() { unsafe {} }"), vec![UNSAFE]);
         assert_eq!(rules("fn r#unsafe() {}"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_sockets_in_relay_core_only() {
+        let core = |source: &str| -> Vec<&str> {
+            scan(source, true).unwrap().iter().map(|f| f.rule).collect()
+        };
+        assert_eq!(core("use tokio::net::TcpStream;"), vec!["tokio::net"]);
+        assert_eq!(
+            core("fn f() { std::net::UdpSocket::bind(a); }"),
+            vec!["std::net::UdpSocket"]
+        );
+        assert_eq!(core("use std::net::*;"), vec!["std::net::TcpStream"]);
+        assert_eq!(
+            core("use std::net::{IpAddr, SocketAddr};"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            scan("use tokio::net::TcpListener;", false).unwrap(),
+            Vec::new()
+        );
     }
 
     #[test]
