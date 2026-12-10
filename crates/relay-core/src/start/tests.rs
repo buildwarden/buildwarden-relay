@@ -1,0 +1,215 @@
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc;
+
+use super::{Platform, Services, Start, identity};
+use crate::claim::endpoint::Starter;
+use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal};
+use crate::clock::{Clock, SystemClock};
+use crate::http;
+use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
+use crate::proxy::Conn;
+
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap()
+}
+
+struct Memory(mpsc::UnboundedSender<DuplexStream>);
+
+impl Dialer for Memory {
+    fn dial<'a>(&'a self, _: &'a str, _: u16) -> BoxFuture<'a, std::io::Result<BoxStream>> {
+        let (near, far) = tokio::io::duplex(1 << 16);
+        let sent = self.0.send(far);
+        Box::pin(async move {
+            sent.map_err(|_| std::io::Error::other("no collector"))?;
+            Ok(Box::new(near) as BoxStream)
+        })
+    }
+}
+
+struct NoDatagrams;
+
+impl DatagramDialer for NoDatagrams {
+    fn open(&self, _: SocketAddr) -> BoxFuture<'_, std::io::Result<Box<dyn Datagrams>>> {
+        Box::pin(async { Err(std::io::Error::other("no network")) })
+    }
+}
+
+/// A platform that records what it was asked, and keeps the services.
+struct Fake {
+    dialer: Arc<dyn Dialer>,
+    refuse: bool,
+    services: Mutex<Option<Services>>,
+}
+
+impl Platform for Fake {
+    fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Ipv4Addr, Refusal>> {
+        let refuse = self.refuse;
+        Box::pin(async move {
+            if refuse {
+                Err(Refusal::Refused("build_link: in use".into()))
+            } else {
+                Ok(Ipv4Addr::new(10, 0, 0, 1))
+            }
+        })
+    }
+
+    fn listen(&self, services: Services) -> BoxFuture<'_, Result<(), String>> {
+        *self.services.lock().unwrap() = Some(services);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn dialer(&self) -> Arc<dyn Dialer> {
+        Arc::clone(&self.dialer)
+    }
+
+    fn datagrams(&self) -> Arc<dyn DatagramDialer> {
+        Arc::new(NoDatagrams)
+    }
+
+    fn clock(&self) -> Arc<dyn Clock> {
+        Arc::new(SystemClock)
+    }
+}
+
+fn claim() -> Claim {
+    Claim {
+        collector: Collector::Url(CollectorUrl {
+            host: "collector.test".into(),
+            port: 80,
+            base_path: String::new(),
+        }),
+        collector_token: None,
+        capture: Capture::Nothing,
+        upstream_roots: None,
+        environment: Some(Environment {
+            kind: "example".into(),
+            payload: b"{\"type\":\"example\"}".to_vec(),
+            metadata: vec![0xa0],
+        }),
+        build_link: None,
+        upstream_dns: vec![Ipv4Addr::new(192, 0, 2, 53)],
+        build_timeout_seconds: None,
+    }
+}
+
+/// The collector: each request's line, in the order they came, answered
+/// 200 at once but the ledger's.
+fn collector(mut streams: mpsc::UnboundedReceiver<DuplexStream>) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    tokio::spawn(async move {
+        while let Some(mut s) = streams.recv().await {
+            let mut buf = Vec::new();
+            let request = loop {
+                if let Some((request, _)) = http::read_request(&buf).unwrap() {
+                    break request;
+                }
+                let mut chunk = [0; 4096];
+                let n = s.read(&mut chunk).await.unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+            };
+            log.lock()
+                .unwrap()
+                .push(format!("{} {}", request.method, request.target));
+            if request.target != "/v1/ledger" {
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .unwrap();
+            }
+            tokio::spawn(async move {
+                let mut sink = Vec::new();
+                let _ = s.read_to_end(&mut sink).await;
+            });
+        }
+    });
+    seen
+}
+
+#[test]
+fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
+    runtime().block_on(async {
+        let (tx, streams) = mpsc::unbounded_channel();
+        let seen = collector(streams);
+        let platform = Arc::new(Fake {
+            dialer: Arc::new(Memory(tx)),
+            refuse: false,
+            services: Mutex::new(None),
+        });
+        let start = Start::new(Arc::clone(&platform) as Arc<dyn Platform>);
+        let reply = start.start(claim(), None).await.unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["PUT /v1/ledger", "PUT /v1/environment", "POST /v1/ready"]
+        );
+        let reply = String::from_utf8(reply).unwrap();
+        assert!(
+            reply.starts_with("{\"ca_cert\":\"-----BEGIN CERTIFICATE-----\\n"),
+            "{reply}"
+        );
+        let key = reply.rsplit_once("\"ledger_public_key\":\"").unwrap().1;
+        assert_eq!(key.len(), 64 + 2, "{key}");
+
+        // The services answer: the control plane's health.
+        let services = platform.services.lock().unwrap().take().unwrap();
+        assert_eq!(services.relay, Ipv4Addr::new(10, 0, 0, 1));
+        let (mut near, far) = tokio::io::duplex(1 << 16);
+        let control = Arc::clone(&services.control);
+        tokio::spawn(async move { control.serve(&mut Conn::new(Box::new(far))).await });
+        near.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut got = Vec::new();
+        near.read_to_end(&mut got).await.unwrap();
+        assert!(got.ends_with(b"\r\n\r\nok"));
+    });
+}
+
+#[test]
+fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
+    runtime().block_on(async {
+        let (tx, streams) = mpsc::unbounded_channel();
+        let seen = collector(streams);
+        let platform = Arc::new(Fake {
+            dialer: Arc::new(Memory(tx)),
+            refuse: true,
+            services: Mutex::new(None),
+        });
+        let start = Start::new(platform);
+        let err = start.start(claim(), None).await.err().unwrap();
+        assert_eq!(err, Refusal::Refused("build_link: in use".into()));
+        tokio::task::yield_now().await;
+        assert!(seen.lock().unwrap().is_empty());
+
+        // A tunnel claim with no tunnel cannot start.
+        let (tx, _streams) = mpsc::unbounded_channel();
+        let platform = Arc::new(Fake {
+            dialer: Arc::new(Memory(tx)),
+            refuse: false,
+            services: Mutex::new(None),
+        });
+        let mut tunnelled = claim();
+        tunnelled.collector = Collector::Tunnel;
+        let err = Start::new(platform)
+            .start(tunnelled, None)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, Refusal::StartFailed(_)), "{err:?}");
+    });
+}
+
+#[test]
+fn the_identity_reply_escapes_the_pem() {
+    assert_eq!(
+        identity("-----A-----\nB\n", "ab"),
+        b"{\"ca_cert\":\"-----A-----\\nB\\n\",\"ledger_public_key\":\"ab\"}"
+    );
+}

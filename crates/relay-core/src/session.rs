@@ -68,7 +68,8 @@ impl Heartbeat {
 }
 
 /// `text` as a JSON string.
-fn json_string(text: &str) -> String {
+#[must_use]
+pub fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {
