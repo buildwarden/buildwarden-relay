@@ -1,0 +1,108 @@
+name: appliance-merge
+
+# When ci ends on an update pull request (appliance-update.yml, a head
+# appliance-update/*), merges it if its CI is green and its whole diff is a
+# simple update, `cargo xtask appliance check-update`: a higher point release
+# of one Alpine stable branch, in pins.toml [appliance] alone. The merge is
+# at the head SHA that was checked, with the ruleset's merge method, so a
+# later push cannot ride along. Anything else is labelled `needs-review`,
+# with the reasons, and waits for Jeff.
+#
+# GitHub runs workflow_run workflows only from the default branch. The App's
+# id and key are secrets of the environment appliance-update, which only the
+# default branch may deploy to. This one checks out the trunk, never the pull
+# request: check-update reads the pull request's pins.toml and changed files
+# through the API.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appliance-merge-${{ github.event.workflow_run.head_branch }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  merge:
+    if: github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'appliance-update/')
+    environment: appliance-update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - env:
+          APP_ID: ${{ secrets.APPLIANCE_UPDATE_APP_ID }}
+          APP_KEY: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
+        run: |
+          missing=""
+          [ -n "$APP_ID" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_ID of the environment appliance-update,"
+          [ -n "$APP_KEY" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_KEY of the environment appliance-update,"
+          if [ -n "$missing" ]; then
+            echo "::error::the appliance merge needs${missing%,}: CONTRIBUTING.md, \"The appliance update\""
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build -p xtask --locked
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APPLIANCE_UPDATE_APP_ID }}
+          private-key: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -eu
+          number=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$HEAD_BRANCH" --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "no open pull request from $HEAD_BRANCH"
+            exit 0
+          fi
+          base=$(gh api "repos/$REPO/pulls/$number" --jq .base.ref)
+          now=$(gh api "repos/$REPO/pulls/$number" --jq .head.sha)
+          if [ "$now" != "$HEAD_SHA" ]; then
+            echo "pull request $number moved past $HEAD_SHA: its own CI decides"
+            exit 0
+          fi
+          review() {
+            gh api "repos/$REPO/issues/$number/labels" -f 'labels[]=needs-review' --silent
+            gh api "repos/$REPO/issues/$number/comments" -f body="Not merged at $HEAD_SHA: $1" --silent
+            echo "labelled needs-review: $1"
+          }
+          if [ "$CONCLUSION" != success ]; then
+            review "ci ended $CONCLUSION."
+            exit 0
+          fi
+          work=$(mktemp -d)
+          gh api "repos/$REPO/contents/pins.toml?ref=$base" -H 'Accept: application/vnd.github.raw' > "$work/base.toml"
+          gh api "repos/$REPO/contents/pins.toml?ref=$HEAD_SHA" -H 'Accept: application/vnd.github.raw' > "$work/head.toml"
+          gh api "repos/$REPO/pulls/$number/files?per_page=100" --paginate --jq '.[].filename' > "$work/changed"
+          if ! out=$(target/debug/xtask appliance check-update "$work/base.toml" "$work/head.toml" "$work/changed" 2>&1); then
+            echo "$out"
+            review "the update is not simple:
+          $(printf '%s\n' "$out" | sed -n 's/^appliance check-update: not simple: /- /p')"
+            exit 0
+          fi
+          echo "$out"
+          # The ruleset's merge method for the base branch.
+          method=$(gh api "repos/$REPO/rules/branches/$base" \
+            --jq '[.[] | select(.type == "pull_request") | .parameters.allowed_merge_methods[]?][0] // empty')
+          if [ -z "$method" ]; then
+            review "no ruleset on $base names a merge method for pull requests."
+            exit 0
+          fi
+          gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$HEAD_SHA" -f merge_method="$method" --silent
+          echo "merged pull request $number at $HEAD_SHA by $method"

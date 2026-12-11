@@ -1,0 +1,22 @@
+# The relay's appliance for aarch64 (appliance/, `cargo xtask appliance build`),
+# a kernel and an initramfs that qemu boots directly, its build link first.
+role = "relay"
+os = ["linux"]
+launcher = "qemu"
+
+[qemu]
+binary = "qemu-system-aarch64"
+machine = "virt"
+kernel = "../../target/appliance/aarch64/vmlinuz"
+initrd = "../../target/appliance/aarch64/initramfs"
+memory_mib = 512
+append = "console=ttyAMA0 quiet panic=-1 warden.net=static warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = "relay .* started: mode vm, "
+
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true

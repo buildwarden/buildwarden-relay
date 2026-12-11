@@ -184,6 +184,15 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
             ),
         });
     }
+    let doc = read_toml(&root.join("pins.toml"))?;
+    if let Err(text) = crate::appliance::pins(&doc) {
+        problems.push(Problem {
+            file: "pins.toml".into(),
+            text: format!(
+                "{text}; `cargo xtask appliance update` rewrites the [appliance] tables in this form"
+            ),
+        });
+    }
     if root.join("rust-toolchain").exists() {
         problems.push(Problem {
             file: "rust-toolchain".into(),

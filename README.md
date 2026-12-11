@@ -28,7 +28,10 @@ WARDEN_CLAIM_TOKEN=<token> relay --mode=vm --claim-addr=<address>:<port> --build
 WARDEN_CLAIM_TOKEN=<token> relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
 ```
 
-The relay then waits for its claim. [`docs/running.md`](docs/running.md)
+The relay then waits for its claim. The appliance, a kernel and an
+initramfs that qemu boots with the relay as its one service, is built by
+`cargo xtask appliance build`; docs/running.md, "The appliance", has its boot
+keys, NICs, firewall and console. [`docs/running.md`](docs/running.md)
 has the launch, its refusals, the exit statuses, the log, the ports and the
 replies the relay words itself.
 
@@ -42,8 +45,9 @@ replies the relay words itself.
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
+| `appliance` | The appliance's init and the kernel modules it loads; `cargo xtask appliance` builds it from `pins.toml` `[appliance]`. |
 | `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
-| `pins.toml` | The toolchains, the Hermit forks, the tool versions and the Go relay's commit. |
+| `pins.toml` | The toolchains, the Hermit forks, the tool versions, the Go relay's commit and the appliance's Alpine release. |
 | `spike` | The VZ spike (M0), outside the workspace. |
 
 ## Building and checking

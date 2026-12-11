@@ -102,6 +102,7 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 400 claim refused: upstream_dns is absent and the relay has no resolver configuration
 400 claim refused: build_link: container mode does not take one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
+400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
 ```
 
 An `https` `collector_url`: `500 relay start failed: collector_url: https needs roots this relay does not have`.
@@ -128,6 +129,60 @@ alone, its `Content-Length` the line's (RFC 9112, section 6.3):
 
 They are joined with `; ` when there are several.
 
+## The appliance
+
+The relay's Linux appliance for qemu (`appliance/`): a kernel and one
+initramfs per architecture, built by `cargo xtask appliance build` from the
+Alpine release `pins.toml` `[appliance]` names, to
+`target/appliance/<arch>/{vmlinuz,initramfs}`. qemu boots them directly:
+`q35` on x86_64, `virt` on aarch64. It has no disk; its init is a busybox
+script, PID 1, and relay-native is its one child.
+
+**NICs**, in the order the hypervisor gives them:
+
+| NIC | What |
+|---|---|
+| `eth0` | The build link. Brought up with no address: the relay addresses it from the claim's `build_link` (CLAIM-37), and refuses a claim without one (`400 claim refused: --build-if=eth0 holds no IPv4 address and the claim has no build_link`, CLAIM-38). |
+| `eth1` | The upstream link, addressed as `warden.net` says. The claim address is `<its address>:8301`. |
+
+**Boot keys**, words of the kernel command line (the Go relay's names). A
+missing or malformed one stops the boot.
+
+| Key | Value |
+|---|---|
+| `warden.net` | `dhcp` (default) or `static` |
+| `warden.nat_ip` | static: the upstream address, a dotted quad |
+| `warden.nat_prefix` | static: its prefix length, 1 to 30 |
+| `warden.nat_gw` | static: its gateway, a dotted quad |
+| `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
+
+`warden.net=static` needs all three of its keys. `warden.dns`, and any other
+`warden.` key, is refused: the relay's resolvers are the claim's
+`upstream_dns`. The token is on the command line, as the Go relay's: visible
+in the host's process list and the guest's `/proc/cmdline` (BOOT-06).
+
+**Firewall**: the Go relay's rules, unchanged. Forwarded traffic is dropped
+but established; the build side's TCP 80 and 443 and DNS 53 are redirected
+to the relay; from the build side TCP 8301 and ICMP are dropped and 8300
+accepted; the upstream side is masqueraded. IPv6 is disabled.
+
+The rules run on one of two backends, chosen at boot by what the kernel
+offers, the newer first: iptables on nf_tables (`iptables-nft`) when the
+kernel's nf_tables modules load, legacy iptables (`iptables-legacy`)
+otherwise. The console says which, `init: firewall: nf_tables` or
+`init: firewall: legacy`, and names a backend left out and why
+(`init: no legacy backend: ...`). With neither, or when a rule fails, the
+boot stops and no relay starts. CI proves the nf_tables path; the legacy
+path is untested until a kernel with legacy xtables boots it (Alpine 3.25's
+has none). No conformance case checks the rules themselves yet: no
+specification rule says them.
+
+**Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
+lines, then the relay's own log (Log, above); last,
+`init: relay exited (<status>)`. A boot that stops says
+`init: stopped: <reason>`. Either way the VM then powers off: a relay that
+exits is not started again, and is never claimable again.
+
 ## Target files (relay `conformance/targets/`)
 
 ```toml
@@ -149,5 +204,25 @@ token_required = true
 #   [relay] mode = "container", link = "ip", address_by_launcher = true, no_resolver_config, token_required
 # relay-oci.toml: launcher = "oci", [oci] runtime = "docker", image = "buildwarden-relay:conformance",
 #   args as relay-container, the same env and [relay]
+
+# relay-appliance-x86_64.toml (relay-appliance-aarch64.toml: qemu-system-aarch64, virt, ttyAMA0)
+role = "relay"
+os = ["linux"]
+launcher = "qemu"
+[qemu]
+binary = "qemu-system-x86_64"
+machine = "q35"
+kernel = "../../target/appliance/x86_64/vmlinuz"
+initrd = "../../target/appliance/x86_64/initramfs"
+memory_mib = 512
+append = "console=ttyS0 quiet panic=-1 warden.net=static warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = "relay .* started: mode vm, "
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true
 ```
 

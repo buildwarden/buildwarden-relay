@@ -1,0 +1,36 @@
+# The kernel modules the init loads: one to a line, its set and its name.
+# `cargo xtask appliance build` adds each module they need and writes each
+# set's load order; a name the kernel builds in needs no file.
+#
+# The set `base` is required: a kernel without one of its modules fails the
+# build. The sets `nf_tables` and `legacy` are the firewall's two backends,
+# each kept when the kernel has all of its modules and left out, with a line,
+# when it does not; the build fails when the kernel has neither. At boot the
+# init loads each set it has and runs the rules on nf_tables when it loaded,
+# on legacy iptables otherwise.
+
+# The links: virtio-net-pci NICs, and udhcpc's raw socket.
+base virtio_net
+base af_packet
+# The guest's entropy, for the relay's keys at its first claim.
+base virtio_rng
+
+# iptables on nf_tables (iptables-nft): the tables and chains, the xtables
+# matches and targets of the rules through nft_compat, and NAT.
+nf_tables nf_tables
+nf_tables nft_compat
+nf_tables nft_chain_nat
+nf_tables xt_state
+nf_tables xt_tcpudp
+nf_tables xt_REDIRECT
+nf_tables xt_MASQUERADE
+
+# Legacy iptables (iptables-legacy): the filter and nat tables, and the same
+# matches and targets.
+legacy ip_tables
+legacy iptable_filter
+legacy iptable_nat
+legacy xt_state
+legacy xt_tcpudp
+legacy xt_REDIRECT
+legacy xt_MASQUERADE
