@@ -1,7 +1,7 @@
 //! `cargo xtask conformance`: the hook that runs the seam specifications'
 //! released suites against the relay. Each `conformance/<directory>/go.mod`
 //! pins one specification of buildwarden/buildwarden-specs at a release (or,
-//! until m2-relay-core's tags exist, at its one commit: `INTERIM`) and
+//! while no tag is made for it, at one commit: `INTERIM`) and
 //! names its command, `bw-conformance-<directory>`, in a tool directive.
 //!
 //! `conformance build`, unprivileged, builds relay-native as a static
@@ -13,7 +13,10 @@
 //! one, and builds each suite's command from its own pin module, with
 //! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
 //! every suite against each target file in `conformance/targets/` whose
-//! `os` names this host's, with no cargo, rustup or `go build` in it.
+//! `os` names this host's, with no cargo, rustup or `go build` in it; it
+//! leaves out an appliance target of another architecture, or one whose
+//! appliance is not built. `conformance run -smoke` runs only the smoke set
+//! ([`SMOKE`]) against the appliance of the host's architecture.
 //! `conformance` alone does both.
 
 use std::path::Path;
@@ -74,7 +77,57 @@ pub fn build(root: &Path) -> Result {
     Ok(())
 }
 
-pub fn run(root: &Path) -> Result {
+/// The smoke set (CONTRIBUTING.md, "Test tiers"): the cases `run -smoke`
+/// runs against the appliance of the host's architecture, by suite, and
+/// whether `aarch64` runs each too. `x86_64` runs them all, under KVM; `aarch64`,
+/// whose CI runners emulate, runs one claim to completion.
+pub const SMOKE: [(&str, &str, bool); 5] = [
+    (
+        "relay-claim",
+        "a vm-mode relay takes the build_link's relay address and leases its guest address",
+        false,
+    ),
+    (
+        "relay-claim",
+        "a vm-mode relay claimed without a build_link accepts the claim, or refuses it when its build interface holds no address",
+        false,
+    ),
+    (
+        "relay-guest-api",
+        "on port 80 a request for another host, in origin or absolute form, over HTTP/1.1 or HTTP/1.0, is proxied to it over HTTP",
+        false,
+    ),
+    (
+        "relay-guest-api",
+        "a request inside TLS is proxied to the name sent, over HTTPS on port 443, with its Host unchanged",
+        false,
+    ),
+    (
+        "relay-guest-api",
+        "/exit completes the build with its code: the ledger ends and is sent, then the completion, then 200 and ok",
+        true,
+    ),
+];
+
+/// The smoke cases of suite for an appliance of arch.
+pub fn smoke_cases(suite: &str, arch: &str) -> Vec<&'static str> {
+    SMOKE
+        .iter()
+        .filter(|(s, _, every)| *s == suite && (arch == "x86_64" || *every))
+        .map(|(_, case, _)| *case)
+        .collect()
+}
+
+/// The architecture of a qemu target's appliance: the directory its kernel
+/// is in, under target/appliance/.
+fn appliance_arch(doc: &toml::Table) -> Option<String> {
+    let kernel = doc.get("qemu")?.get("kernel")?.as_str()?;
+    let mut parts = kernel.rsplit('/');
+    parts.next();
+    parts.next().map(str::to_string)
+}
+
+pub fn run(root: &Path, smoke: bool) -> Result {
     let dir = root.join("conformance");
     let suites = suites(&dir)?;
     let exe = std::env::consts::EXE_SUFFIX;
@@ -107,28 +160,62 @@ pub fn run(root: &Path) -> Result {
             );
             continue;
         }
+        let qemu = doc.get("launcher").and_then(Value::as_str) == Some("qemu");
+        if smoke && !qemu {
+            println!("conformance: leaving out {name}: -smoke runs only the appliance");
+            continue;
+        }
+        let arch = appliance_arch(&doc).unwrap_or_default();
+        if qemu {
+            let host_arch = crate::appliance::host_arch()?;
+            if arch != host_arch {
+                println!(
+                    "conformance: leaving out {name}: its appliance is {arch:?}, and this host is {host_arch}"
+                );
+                continue;
+            }
+            let built = root.join("target/appliance").join(&arch);
+            if !built.join("vmlinuz").exists() || !built.join("initramfs").exists() {
+                println!(
+                    "conformance: leaving out {name}: target/appliance/{arch} is not built; `cargo xtask appliance build` builds it"
+                );
+                continue;
+            }
+        }
         ran += 1;
         for suite in &suites {
+            let cases = if smoke {
+                smoke_cases(suite, &arch)
+            } else {
+                Vec::new()
+            };
+            if smoke && cases.is_empty() {
+                continue;
+            }
             println!("== {name}: {suite}");
-            let result = Cmd::new(
+            let mut cmd = Cmd::new(
                 &bin.join(format!("bw-conformance-{suite}{exe}"))
                     .display()
                     .to_string(),
                 root,
             )
             .args(["run", "-target"])
-            .args([target.as_os_str()])
-            .run();
-            if let Err(e) = result {
+            .args([target.as_os_str()]);
+            for case in cases {
+                cmd = cmd.args(["-case", case]);
+            }
+            if let Err(e) = cmd.run() {
                 eprintln!("conformance: {e}");
                 failed.push(format!("{suite} against {name}"));
             }
         }
     }
     if ran == 0 {
-        return Err(format!(
-            "no target in conformance/targets/ declares os {host}, so no suite ran"
-        ));
+        return Err(if smoke {
+            "no appliance of this host's architecture is built, so no smoke case ran; `cargo xtask appliance build` builds it".into()
+        } else {
+            format!("no target in conformance/targets/ declares os {host}, so no suite ran")
+        });
     }
     if failed.is_empty() {
         println!("conformance: every suite passed against every target that ran");
@@ -163,12 +250,13 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
     Ok(targets)
 }
 
-/// The one commit of the specifications a pin may name, m2-relay-core's
-/// alone, until its pre-release tags exist: buildwarden-specs#15's head
-/// (Jeff's answer, m2-relay-core). The commit that moves the pins to those
-/// tags deletes it, with the allowance in `pin_problem` and its tests, and
-/// restores the refusal of every commit and every replace line.
-const INTERIM: &str = "a1b7a9bcb14f";
+/// The one commit of the specifications a pin may name while no tag is made
+/// for it (Jeff's relaxed pinning, 2026-12-11): the head of the
+/// specifications' pull request of the item that moves the pins,
+/// buildwarden-specs#16 (m2-relay-appliance). The commit that moves the pins
+/// to tags deletes it, with the allowance in `pin_problem` and its tests,
+/// and restores the refusal of every commit and every replace line.
+const INTERIM: &str = "3f7ecc02f94a";
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -266,6 +354,31 @@ fn is_pseudo(version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_smoke_set_is_five_cases_on_x86_64_and_completion_on_aarch64() {
+        assert_eq!(smoke_cases("relay-claim", "x86_64").len(), 2);
+        assert_eq!(smoke_cases("relay-guest-api", "x86_64").len(), 3);
+        assert_eq!(smoke_cases("relay-claim", "aarch64"), Vec::<&str>::new());
+        assert_eq!(
+            smoke_cases("relay-guest-api", "aarch64"),
+            vec![
+                "/exit completes the build with its code: the ledger ends and is sent, then the completion, then 200 and ok"
+            ]
+        );
+        assert_eq!(
+            smoke_cases("bootstrap-config", "x86_64"),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn an_appliance_targets_architecture_is_its_kernels_directory() {
+        let doc: toml::Table = "[qemu]\nkernel = \"../../target/appliance/aarch64/vmlinuz\"\n"
+            .parse()
+            .unwrap();
+        assert_eq!(appliance_arch(&doc).as_deref(), Some("aarch64"));
+    }
 
     const PIN: &str = "module github.com/buildwarden/buildwarden-relay/conformance/relay-claim
 

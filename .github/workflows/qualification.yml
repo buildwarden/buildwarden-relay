@@ -1,0 +1,71 @@
+name: qualification
+
+# The qualification run (CONTRIBUTING.md, "Test tiers"): every pinned suite
+# in full against the appliance of each architecture, outside ci-ok. It runs
+# on a pull request labelled `qualify`, on a relay release or pre-release
+# tag, and, from the default branch, weekly and on demand. One green run on
+# both architectures, linked in its pull request, is M2's done-when.
+#
+# Hardening as ci.yml's: a read-only token and no secret, no
+# pull_request_target, checkouts without persisted credentials, actions
+# pinned by full commit SHA, a timeout on every job.
+
+on:
+  pull_request:
+    types: [labeled, opened, reopened, synchronize]
+    branches: [main, 'program/**']
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '23 3 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  qualify:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'qualify')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            qemu: qemu-system-x86
+          - runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm
+    runs-on: ${{ matrix.runner }}
+    # Sized from a measured run: relay-claim and relay-guest-api in full
+    # against the x86_64 appliance under TCG, emulated as the arm runners'
+    # is, took 12 minutes on a 4-core host; with the builds and every other
+    # target, six times that.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: conformance/relay-claim/go.mod
+          cache: false
+      - run: rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
+      - run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+      - run: cargo xtask appliance build
+      - run: cargo xtask conformance build
+      # Every suite against every target of this host, the appliance of its
+      # architecture among them.
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run

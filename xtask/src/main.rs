@@ -2,6 +2,7 @@
 //! anywhere in the workspace. `gate` is the one gate: the loop profile's fast
 //! gate and CI's `gate` job run it, and a contributor runs it before pushing.
 
+mod appliance;
 mod cmd;
 mod conformance;
 mod fixtures;
@@ -34,11 +35,22 @@ const USAGE: &str = "usage: cargo xtask <command>
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions
   lint-fixtures         require each lint fixture to fail with its own lint
-  conformance [build|run]
+  appliance build       the host architecture's appliance for qemu, from
+                        the inputs pins.toml [appliance] names, to
+                        target/appliance/<arch>/{vmlinuz,initramfs}
+  appliance update      move pins.toml [appliance] to Alpine's latest
+                        stable release and its packages' versions
+  appliance check-update <base pins.toml> <head pins.toml> <changed files>
+                        whether an update's whole diff is simple: a higher
+                        point release of one stable branch, in
+                        pins.toml [appliance] alone; <changed files> lists
+                        the changed paths, one to a line
+  conformance [build|run [-smoke]]
                         build: the static relay for the host's musl triple,
                         its image when a target needs one, and the pinned
                         suites; run: each suite against every target in
-                        conformance/targets, as root; with neither, both
+                        conformance/targets, as root; -smoke runs only
+                        the smoke cases; with neither, both
   parity [build|run]    build: the static relay, the Go relay from the
                         buildwarden commit pins.toml names, the parity
                         driver and the metadata schemas; run: the
@@ -55,9 +67,15 @@ fn main() -> ExitCode {
         ["check-pins", "--online"] => pins::check(&root, true),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
-        ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root)),
+        ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root, false)),
         ["conformance", "build"] => conformance::build(&root),
-        ["conformance", "run"] => conformance::run(&root),
+        ["conformance", "run"] => conformance::run(&root, false),
+        ["conformance", "run", "-smoke"] => conformance::run(&root, true),
+        ["appliance", "build"] => appliance::build(&root),
+        ["appliance", "update"] => appliance::update(&root),
+        ["appliance", "check-update", base, head, changed] => {
+            appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))
+        }
         ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
         ["parity", "build"] => parity::build(&root),
         ["parity", "run"] => parity::run(&root),

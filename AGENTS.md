@@ -15,9 +15,9 @@ relay's behaviour is in `relay-core`, over the kernel's network path, and
 | You need | Read |
 |---|---|
 | The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
-| How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies | [`docs/running.md`](docs/running.md) |
+| How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies; the appliance's boot keys, NICs, firewall and console | [`docs/running.md`](docs/running.md) |
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
-| The toolchains, the Hermit forks, the tool versions and the Go relay's commit | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
+| The toolchains, the Hermit forks, the tool versions, the Go relay's commit and the appliance's Alpine release | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel entry) |
 | The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
@@ -35,6 +35,6 @@ relay's behaviour is in `relay-core`, over the kernel's network path, and
   the step; a tool it lacks is a failure that names the install command.
 - A change to what enforces an invariant (`crates/`, `xtask/`, the manifests
   and lock file, `pins.toml`, `clippy.toml`, `deny.toml`, `.cargo/`,
-  `.github/`, `SECURITY.md`, `loop-profile.yaml`) raises the loop's security
+  `.github/`, `SECURITY.md`, `loop-profile.yaml`, `appliance/`) raises the loop's security
   trigger. There is no suppression mechanism: an exception is a design
   change.

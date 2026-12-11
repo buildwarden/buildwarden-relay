@@ -47,7 +47,7 @@ relay-hermit, then relay-core's tests; then relay-native's debug build for
 both Linux musl targets, linked by rust-lld. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
 same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, the
-conformance hook and the parity run.
+conformance hook, the appliance's smoke tier and the parity run.
 
 ## Running the conformance suites
 
@@ -63,6 +63,72 @@ malformed launch (FORM-29) with exit status 2 before it listens, builds the imag
 suite. `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/`, with no cargo, rustup or Go build in it.
+
+## The appliance
+
+```sh
+cargo xtask appliance build
+cargo xtask conformance build
+sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
+```
+
+`appliance build` (Linux, with network, `curl`, `tar`, `gzip`,
+`sha256sum` and `unsquashfs` from squashfs-tools) builds the host
+architecture's appliance (docs/running.md, "The appliance"): it fetches the
+Alpine netboot and minirootfs tarballs and the packages `pins.toml`
+`[appliance]` names into `target/appliance/cache`, checks each against its
+sha256 before use, layers the packages, the kernel modules
+`appliance/modules` names (with those they need), `appliance/init` and the
+static relay, and writes `target/appliance/<arch>/{vmlinuz,initramfs}`. Its
+conformance targets (`conformance/targets/relay-appliance-<arch>.toml`)
+need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
+`/dev/kvm` opens and emulation otherwise, and says which. `conformance run`
+leaves out, with a line that says so, an appliance of another architecture
+or one not built.
+
+### Test tiers
+
+- **Smoke**, CI's `appliance` job on every pull request and trunk push,
+  inside `ci-ok`: both appliances are built; x86_64, under KVM, runs a claim
+  with a `build_link` and its lease (CLAIM-37), the claim without one refused
+  (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
+  under emulation, runs one claim to completion. `conformance run -smoke`
+  runs exactly these, with the harness's `-case`.
+- **Qualification**, `qualification.yml`, outside `ci-ok`: every suite in
+  full against the appliance of both architectures, on a pull request
+  labelled `qualify`, on a release or pre-release tag, and, from the
+  default branch, weekly and on demand.
+
+### The appliance update
+
+`pins.toml` `[appliance]` pins one Alpine point release and its packages,
+only so that a release known to carry a critical CVE can be moved past
+surgically. `cargo xtask appliance update` moves them to Alpine's latest
+stable release and each package's newest version in it, checking each new
+sha256 by download. `cargo xtask appliance check-update <base pins.toml>
+<head pins.toml> <changed files>` says whether an update's whole diff is
+simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
+release of the same stable branch, each package at a higher version, and
+every URL Alpine's layout gives it.
+
+From the default branch, `appliance-update.yml` runs the update weekly and
+on demand and opens a pull request labelled `appliance-update` from
+`appliance-update/<version>`, as a GitHub App, so that its CI runs
+unattended; it brings an open update pull request behind the trunk up to
+date with the REST update-branch call. When CI ends on one,
+`appliance-merge.yml` runs `check-update` from the trunk's checkout, reading
+the pull request's files through the API, and merges it at the head it
+checked with the ruleset's merge method when CI is green and the update is
+simple; otherwise it labels it `needs-review` with the reasons. Until the
+program reaches `main`, the pins move by hand, in a pull request like any
+other.
+
+Setup, once, by a repository admin: create a GitHub App with contents and
+pull requests write on this repository only, install it, add its id and
+private key as the Actions secrets `APPLIANCE_UPDATE_APP_ID` and
+`APPLIANCE_UPDATE_APP_KEY`, and create the labels `appliance-update`,
+`needs-review` and `qualify`. Until then both workflows fail, naming what
+is missing.
 
 ## Running the parity run
 

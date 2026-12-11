@@ -128,6 +128,48 @@ jobs:
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
 
+  # The appliance (appliance/, docs/running.md "The appliance") of each
+  # architecture, built from pins.toml [appliance] and booted by qemu: the
+  # smoke set (CONTRIBUTING.md, "Test tiers"), x86_64 under KVM, aarch64
+  # under emulation. The full suites against it are qualification.yml's.
+  appliance:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            qemu: qemu-system-x86
+          - runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: conformance/relay-claim/go.mod
+          cache: false
+      # rust-toolchain.toml names the musl targets.
+      - run: rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      # KVM for the launcher, where the runner has it; it falls back to TCG
+      # and logs which.
+      - run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+      # conformance build builds the oci target's image too.
+      - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
+      # Unprivileged: the appliance, the static relay in it, and the suites.
+      - run: cargo xtask appliance build
+      - run: cargo xtask conformance build
+      # As root, with no cargo, rustup or go build in it.
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
+
   # The differential run against the Go relay (parity/): every record's
   # metadata validates against buildwarden's schemas, and the two relays'
   # ledgers agree on material content.
@@ -164,7 +206,7 @@ jobs:
       - run: cargo xtask check-pins --online
 
   ci-ok:
-    needs: [gate, test, conformance, parity, pins-online]
+    needs: [gate, test, conformance, appliance, parity, pins-online]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

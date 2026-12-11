@@ -1,0 +1,117 @@
+name: appliance-update
+
+# Moves pins.toml [appliance] to Alpine's latest stable release (CONTRIBUTING.md,
+# "The appliance update"): `cargo xtask appliance update` rewrites the pins,
+# checking each new sha256 by download, and a pull request labelled
+# `appliance-update` from the branch appliance-update/<version> carries the
+# change. It is opened as the GitHub App, so that its CI runs unattended;
+# appliance-merge.yml merges it when it is simple and its CI is green. An
+# open update pull request behind the trunk is brought up to date by the REST
+# update-branch call, never by a force-push.
+#
+# GitHub runs scheduled workflows only from the default branch. The App's
+# token is taken after the trunk's code has run, and nothing of a pull
+# request's is checked out or run with it.
+
+on:
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appliance-update
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Jeff's setup, once (CONTRIBUTING.md, "The appliance update"): until
+      # it is done, the run fails naming what is missing.
+      - env:
+          APP_ID: ${{ secrets.APPLIANCE_UPDATE_APP_ID }}
+          APP_KEY: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
+        run: |
+          missing=""
+          [ -n "$APP_ID" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_ID,"
+          [ -n "$APP_KEY" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_KEY,"
+          if [ -n "$missing" ]; then
+            echo "::error::the appliance update needs${missing%,}: CONTRIBUTING.md, \"The appliance update\""
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo xtask appliance update
+      - id: change
+        run: |
+          if git diff --quiet -- pins.toml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            version=$(sed -n 's/^alpine = "\(.*\)"$/\1/p' pins.toml | sort -u | paste -sd- -)
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APPLIANCE_UPDATE_APP_ID }}
+          private-key: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          missing=""
+          for label in appliance-update needs-review qualify; do
+            gh api "repos/$REPO/labels/$label" --silent 2>/dev/null || missing="$missing $label"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::the appliance update needs the labels$missing: CONTRIBUTING.md, \"The appliance update\""
+            exit 1
+          fi
+      # Every open update pull request behind the trunk is brought up to
+      # date, at the head it was read at.
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.head.repo.full_name == env.REPO and (.head.ref | startswith("appliance-update/"))) | "\(.number) \(.head.sha)"' |
+          while read -r number sha; do
+            gh api -X PUT "repos/$REPO/pulls/$number/update-branch" -f expected_head_sha="$sha" --silent ||
+              echo "::warning::pull request $number could not be brought up to date"
+          done
+      - if: steps.change.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          VERSION: ${{ steps.change.outputs.version }}
+        run: |
+          branch="appliance-update/$VERSION"
+          if gh api "repos/$REPO/branches/$branch" --silent 2>/dev/null; then
+            echo "the branch $branch exists already: its pull request carries this update"
+            exit 0
+          fi
+          # The commit, made through the API as the App, on the trunk's head.
+          parent=$(git rev-parse HEAD)
+          blob=$(gh api "repos/$REPO/git/blobs" -f encoding=base64 -f content="$(base64 -w0 pins.toml)" --jq .sha)
+          tree=$(gh api "repos/$REPO/git/trees" -f base_tree="$(git rev-parse 'HEAD^{tree}')" \
+            -f 'tree[][path]=pins.toml' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' -f "tree[][sha]=$blob" --jq .sha)
+          commit=$(gh api "repos/$REPO/git/commits" -f message="pins: the appliance on Alpine $VERSION" \
+            -f tree="$tree" -f "parents[]=$parent" --jq .sha)
+          gh api "repos/$REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
+          number=$(gh api "repos/$REPO/pulls" -f title="pins: the appliance on Alpine $VERSION" \
+            -f head="$branch" -f base="$BASE" \
+            -f body="cargo xtask appliance update: Alpine's latest stable is $VERSION. appliance-merge.yml merges this when its CI is green and its diff is simple; otherwise it is labelled needs-review." \
+            --jq .number)
+          gh api "repos/$REPO/issues/$number/labels" -f 'labels[]=appliance-update' --silent

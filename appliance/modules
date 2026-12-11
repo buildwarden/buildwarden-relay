@@ -1,0 +1,9 @@
+# The kernel modules the init loads, by name, one to a line; `cargo xtask
+# appliance build` adds each module they need and writes their load order.
+# A name the kernel builds in needs no file.
+
+# The links: virtio-net-pci NICs, and udhcpc's raw socket.
+virtio_net
+af_packet
+# The guest's entropy, for the relay's keys at its first claim.
+virtio_rng

@@ -13,7 +13,8 @@ triggers:
   # The relay's code and everything that enforces its invariants: a branch
   # that changes one raises the security trigger, so relaxing one reaches
   # Jeff. .cargo/ holds the alias that says what `cargo xtask` runs; a
-  # legacy rust-toolchain file would replace rust-toolchain.toml.
+  # legacy rust-toolchain file would replace rust-toolchain.toml. appliance/
+  # is the appliance's init and modules: its firewall is a trust boundary.
   security: [crates/, xtask/, Cargo.toml, Cargo.lock, rust-toolchain.toml,
              rust-toolchain, pins.toml, clippy.toml, deny.toml, .cargo/,
-             .github/, SECURITY.md, loop-profile.yaml]
+             .github/, SECURITY.md, loop-profile.yaml, appliance/]
