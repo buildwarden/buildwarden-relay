@@ -174,7 +174,8 @@ otherwise. The console says which, `init: firewall: nf_tables` or
 (`init: no legacy backend: ...`). With neither, or when a rule fails, the
 boot stops and no relay starts. CI proves the nf_tables path; the legacy
 path is untested until a kernel with legacy xtables boots it (Alpine 3.25's
-has none).
+has none). No conformance case checks the rules themselves yet: no
+specification rule says them.
 
 **Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
 lines, then the relay's own log (Log, above); last,

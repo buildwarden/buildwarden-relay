@@ -19,7 +19,9 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
 `cargo xtask conformance build` stages the binary and builds the image;
 `cargo xtask appliance build` builds the host architecture's appliance;
 `cargo xtask conformance run`, as root, runs every pinned suite against each
-target whose `os` is the host's, leaving out, with a line that says so, an
-appliance of another architecture or one not built. `run -smoke` runs only
-the appliance of the host's architecture, and only the smoke cases
-(CONTRIBUTING.md, "Test tiers").
+target whose `os` is the host's and that needs no appliance, naming each
+target it leaves out. An appliance target runs only when asked for:
+`run -target <name>` (repeatable) runs every suite against the targets named,
+and `run -smoke` only the smoke cases (CONTRIBUTING.md, "Test tiers") against
+the appliance of the host's architecture. Either refuses a target that
+cannot run on this host, and an appliance that is not built.

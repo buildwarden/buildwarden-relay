@@ -45,12 +45,16 @@ const USAGE: &str = "usage: cargo xtask <command>
                         point release of one stable branch, in
                         pins.toml [appliance] alone; <changed files> lists
                         the changed paths, one to a line
-  conformance [build|run [-smoke]]
+  conformance [build|run [-smoke | -target <name>...]]
                         build: the static relay for the host's musl triple,
                         its image when a target needs one, and the pinned
                         suites; run: each suite against every target in
-                        conformance/targets, as root; -smoke runs only
-                        the smoke cases; with neither, both
+                        conformance/targets that needs no appliance, as
+                        root; -target <name>, repeatable, runs every suite
+                        against the targets named instead; -smoke runs the
+                        smoke cases against the host architecture's
+                        appliance; an appliance not built is refused; with
+                        neither build nor run, both
   parity [build|run]    build: the static relay, the Go relay from the
                         buildwarden commit pins.toml names, the parity
                         driver and the metadata schemas; run: the
@@ -67,10 +71,13 @@ fn main() -> ExitCode {
         ["check-pins", "--online"] => pins::check(&root, true),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
-        ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root, false)),
+        ["conformance"] => conformance::build(&root)
+            .and_then(|()| conformance::run(&root, &conformance::Select::Default)),
         ["conformance", "build"] => conformance::build(&root),
-        ["conformance", "run"] => conformance::run(&root, false),
-        ["conformance", "run", "-smoke"] => conformance::run(&root, true),
+        ["conformance", "run", flags @ ..] => match conformance::Select::parse(flags) {
+            Some(select) => conformance::run(&root, &select),
+            None => Err(USAGE.to_string()),
+        },
         ["appliance", "build"] => appliance::build(&root),
         ["appliance", "update"] => appliance::update(&root),
         ["appliance", "check-update", base, head, changed] => {

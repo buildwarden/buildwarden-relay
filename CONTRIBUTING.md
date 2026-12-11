@@ -62,7 +62,11 @@ malformed launch (FORM-29) with exit status 2 before it listens, builds the imag
 `buildwarden-relay:conformance` (`image/Dockerfile`), and builds each pinned
 suite. `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
-target in `conformance/targets/`, with no cargo, rustup or Go build in it.
+target in `conformance/targets/` whose `os` is the host's and that needs no
+appliance, with no cargo, rustup or Go build in it, and names each target it
+leaves out. `run -target <name>`, repeatable, runs every suite against the
+targets named, by file name without `.toml`, instead; one that cannot run on
+this host is refused.
 
 ## The appliance
 
@@ -84,9 +88,11 @@ firewall backend whose modules the kernel lacks is left out with a line that
 names them; `base` lacking one, or neither backend, fails the build. Its
 conformance targets (`conformance/targets/relay-appliance-<arch>.toml`)
 need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
-`/dev/kvm` opens and emulation otherwise, and says which. `conformance run`
-leaves out, with a line that says so, an appliance of another architecture
-or one not built.
+`/dev/kvm` opens and emulation otherwise, and says which. An appliance
+target runs only when asked for: `conformance run -smoke` runs the smoke set
+against the appliance of the host's architecture, and `conformance run
+-target relay-appliance-<arch>` every suite against it. Either refuses an
+appliance that is not built: run `cargo xtask appliance build` first.
 
 ### Test tiers
 
@@ -95,7 +101,10 @@ or one not built.
   with a `build_link` and its lease (CLAIM-37), the claim without one refused
   (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
   under emulation, runs one claim to completion. `conformance run -smoke`
-  runs exactly these, with the harness's `-case`.
+  runs exactly these, with the harness's `-case`. No case checks the
+  firewall's rules themselves (the build side's 80, 443 and 53 redirected to
+  the relay, 8301 dropped from it): the HTTP and HTTPS cases send to the
+  relay's own address, and no specification rule says either yet.
 - **Qualification**, `qualification.yml`, outside `ci-ok`: every suite in
   full against the appliance of both architectures, on a pull request
   labelled `qualify`, on a release or pre-release tag, and, from the

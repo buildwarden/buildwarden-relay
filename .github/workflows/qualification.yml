@@ -39,13 +39,15 @@ jobs:
         include:
           - runner: ubuntu-24.04
             qemu: qemu-system-x86
+            arch: x86_64
           - runner: ubuntu-24.04-arm
             qemu: qemu-system-arm
+            arch: aarch64
     runs-on: ${{ matrix.runner }}
     # Sized from a measured run: relay-claim and relay-guest-api in full
     # against the x86_64 appliance under TCG, emulated as the arm runners'
-    # is, took 12 minutes on a 4-core host; with the builds and every other
-    # target, six times that.
+    # is, took 12 minutes on a 4-core host; six times that leaves room for
+    # the builds and the emulated runner.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +68,7 @@ jobs:
           fi
       - run: cargo xtask appliance build
       - run: cargo xtask conformance build
-      # Every suite against every target of this host, the appliance of its
-      # architecture among them.
-      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
+      # Every suite against the appliance of this runner's architecture,
+      # named: conformance run's default runs no appliance (ci.yml's
+      # conformance job runs the other targets).
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-${{ matrix.arch }}

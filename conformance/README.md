@@ -44,7 +44,9 @@ last commit here moves the pins to the tags, as below, and drops the
 `cargo xtask conformance` builds each command from its own module with
 `GOWORK=off`, so each carries the harness its own release names, then runs
 every suite against each target file in [`targets/`](targets/) whose `os`
-names this host's. With no target file it says so and passes: the relay has
+names this host's and that needs no appliance; an appliance target runs only
+when named (`run -target <name>`) or through `run -smoke`
+([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask
 gate`; CI's `conformance` job runs it.

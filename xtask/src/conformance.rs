@@ -13,11 +13,13 @@
 //! one, and builds each suite's command from its own pin module, with
 //! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
 //! every suite against each target file in `conformance/targets/` whose
-//! `os` names this host's, with no cargo, rustup or `go build` in it; it
-//! leaves out an appliance target of another architecture, or one whose
-//! appliance is not built. `conformance run -smoke` runs only the smoke set
-//! ([`SMOKE`]) against the appliance of the host's architecture.
-//! `conformance` alone does both.
+//! `os` names this host's and that needs no appliance, with no cargo,
+//! rustup or `go build` in it. An appliance target runs only when asked
+//! for ([`Select`]): `conformance run -target <name>` runs every suite
+//! against each target named, and `conformance run -smoke` the smoke set
+//! ([`SMOKE`]) against the appliance of the host's architecture; either
+//! refuses an appliance that is not built. `conformance` alone does both
+//! `build` and `run`.
 
 use std::path::Path;
 
@@ -127,13 +129,143 @@ fn appliance_arch(doc: &toml::Table) -> Option<String> {
     parts.next().map(str::to_string)
 }
 
-pub fn run(root: &Path, smoke: bool) -> Result {
+/// Which targets `conformance run` runs. No appliance target runs unasked.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Select {
+    /// Every suite against each target of the host's `os` that needs no
+    /// appliance.
+    Default,
+    /// The smoke set against the appliance of the host's architecture.
+    Smoke,
+    /// Every suite against each target named, by its file's stem.
+    Named(Vec<String>),
+}
+
+impl Select {
+    /// The selection `conformance run`'s flags make: none, `-smoke`, or
+    /// one or more `-target <name>`; `None` for any other.
+    pub fn parse(flags: &[&str]) -> Option<Self> {
+        match flags {
+            [] => Some(Self::Default),
+            ["-smoke"] => Some(Self::Smoke),
+            _ => {
+                let mut names = Vec::new();
+                for pair in flags.chunks(2) {
+                    match pair {
+                        ["-target", name] if !name.starts_with('-') => {
+                            names.push((*name).to_string());
+                        }
+                        _ => return None,
+                    }
+                }
+                Some(Self::Named(names))
+            }
+        }
+    }
+}
+
+/// A target file as `conformance run` selects it.
+struct Target {
+    name: String,
+    os: Vec<String>,
+    /// The architecture of its appliance; `None` for a target that needs none.
+    appliance: Option<String>,
+}
+
+/// The indices of the targets to run, in order, and a line for each one
+/// left out; or why the selection is refused. `built` says whether the
+/// appliance of an architecture is built.
+fn select(
+    targets: &[Target],
+    select: &Select,
+    host: &str,
+    host_arch: &str,
+    built: impl Fn(&str) -> bool,
+) -> Result<(Vec<usize>, Vec<String>)> {
+    let not_built = |name: &str, arch: &str| {
+        format!(
+            "{name}'s appliance, target/appliance/{arch}, is not built: run `cargo xtask appliance build` first"
+        )
+    };
+    let mut run = Vec::new();
+    let mut lines = Vec::new();
+    if let Select::Named(names) = select {
+        for (i, wanted) in names.iter().enumerate() {
+            if names[..i].contains(wanted) {
+                return Err(format!("-target {wanted} is named twice"));
+            }
+            let Some(at) = targets.iter().position(|t| t.name == *wanted) else {
+                let all: Vec<&str> = targets.iter().map(|t| t.name.as_str()).collect();
+                return Err(format!(
+                    "no target {wanted} in conformance/targets/; its targets are {}",
+                    all.join(", ")
+                ));
+            };
+            let t = &targets[at];
+            if !t.os.iter().any(|os| os == host) {
+                return Err(format!(
+                    "{wanted} declares os {:?}, and this host's is {host}",
+                    t.os
+                ));
+            }
+            if let Some(arch) = &t.appliance {
+                if arch != host_arch {
+                    return Err(format!(
+                        "{wanted}'s appliance is {arch:?}, and this host is {host_arch}"
+                    ));
+                }
+                if !built(arch) {
+                    return Err(not_built(wanted, arch));
+                }
+            }
+            run.push(at);
+        }
+        return Ok((run, lines));
+    }
+    for (at, t) in targets.iter().enumerate() {
+        let name = &t.name;
+        if !t.os.iter().any(|os| os == host) {
+            lines.push(format!(
+                "leaving out {name}: it declares os {:?}, and this host's is {host}",
+                t.os
+            ));
+            continue;
+        }
+        match (&t.appliance, select) {
+            (None, Select::Smoke) => {
+                lines.push(format!("leaving out {name}: -smoke runs only the appliance"));
+            }
+            (Some(_), Select::Default) => lines.push(format!(
+                "leaving out {name}: an appliance target runs only when named with -target, or with -smoke"
+            )),
+            (Some(arch), Select::Smoke) if arch != host_arch => lines.push(format!(
+                "leaving out {name}: its appliance is {arch:?}, and this host is {host_arch}"
+            )),
+            (Some(arch), _) if !built(arch) => return Err(not_built(name, arch)),
+            _ => run.push(at),
+        }
+    }
+    if run.is_empty() {
+        return Err(if *select == Select::Smoke {
+            format!(
+                "no appliance target in conformance/targets/ is for this host ({host}, {host_arch}), so no smoke case ran"
+            )
+        } else {
+            format!(
+                "no target in conformance/targets/ that needs no appliance declares os {host}, so no suite ran"
+            )
+        });
+    }
+    Ok((run, lines))
+}
+
+pub fn run(root: &Path, which: &Select) -> Result {
     let dir = root.join("conformance");
     let suites = suites(&dir)?;
     let exe = std::env::consts::EXE_SUFFIX;
     let bin = root.join("target/conformance/bin");
-    let targets = targets(&dir.join("targets"))?;
-    if targets.is_empty() {
+    let paths = targets(&dir.join("targets"))?;
+    if paths.is_empty() {
         println!(
             "conformance: no target in conformance/targets/, so no suite runs; the hook is inactive until the relay has a target"
         );
@@ -144,48 +276,45 @@ pub fn run(root: &Path, smoke: bool) -> Result {
         "macos" => "darwin",
         os => os,
     };
-    let mut failed = Vec::new();
-    let mut ran = 0;
-    for target in &targets {
-        let doc = read_toml(target)?;
-        let name = target.file_stem().unwrap_or_default().to_string_lossy();
-        let os: Vec<&str> = doc
-            .get("os")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        if !os.contains(&host) {
-            println!(
-                "conformance: leaving out {name}: it declares os {os:?}, and this host's is {host}"
-            );
-            continue;
-        }
+    let mut targets = Vec::new();
+    for path in &paths {
+        let doc = read_toml(path)?;
         let qemu = doc.get("launcher").and_then(Value::as_str) == Some("qemu");
-        if smoke && !qemu {
-            println!("conformance: leaving out {name}: -smoke runs only the appliance");
-            continue;
-        }
-        let arch = appliance_arch(&doc).unwrap_or_default();
-        if qemu {
-            let host_arch = crate::appliance::host_arch()?;
-            if arch != host_arch {
-                println!(
-                    "conformance: leaving out {name}: its appliance is {arch:?}, and this host is {host_arch}"
-                );
-                continue;
-            }
-            let built = root.join("target/appliance").join(&arch);
-            if !built.join("vmlinuz").exists() || !built.join("initramfs").exists() {
-                println!(
-                    "conformance: leaving out {name}: target/appliance/{arch} is not built; `cargo xtask appliance build` builds it"
-                );
-                continue;
-            }
-        }
-        ran += 1;
+        targets.push(Target {
+            name: path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            os: doc
+                .get("os")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            appliance: qemu.then(|| appliance_arch(&doc).unwrap_or_default()),
+        });
+    }
+    let built = |arch: &str| {
+        let dir = root.join("target/appliance").join(arch);
+        dir.join("vmlinuz").exists() && dir.join("initramfs").exists()
+    };
+    let (chosen, lines) = select(&targets, which, host, std::env::consts::ARCH, built)?;
+    for line in lines {
+        println!("conformance: {line}");
+    }
+    let smoke = *which == Select::Smoke;
+    let mut failed = Vec::new();
+    for &at in &chosen {
+        let (target, name) = (&paths[at], &targets[at].name);
+        let arch = targets[at].appliance.as_deref().unwrap_or_default();
         for suite in &suites {
             let cases = if smoke {
-                smoke_cases(suite, &arch)
+                smoke_cases(suite, arch)
             } else {
                 Vec::new()
             };
@@ -210,15 +339,14 @@ pub fn run(root: &Path, smoke: bool) -> Result {
             }
         }
     }
-    if ran == 0 {
-        return Err(if smoke {
-            "no appliance of this host's architecture is built, so no smoke case ran; `cargo xtask appliance build` builds it".into()
-        } else {
-            format!("no target in conformance/targets/ declares os {host}, so no suite ran")
-        });
-    }
     if failed.is_empty() {
-        println!("conformance: every suite passed against every target that ran");
+        let names: Vec<&str> = chosen.iter().map(|&at| targets[at].name.as_str()).collect();
+        let what = if smoke {
+            "the smoke set"
+        } else {
+            "every suite"
+        };
+        println!("conformance: {what} passed against {}", names.join(", "));
         Ok(())
     } else {
         Err(format!("suites failed: {}", failed.join(", ")))
@@ -370,6 +498,138 @@ mod tests {
             smoke_cases("bootstrap-config", "x86_64"),
             Vec::<&str>::new()
         );
+    }
+
+    fn target(name: &str, appliance: Option<&str>) -> Target {
+        Target {
+            name: name.to_string(),
+            os: vec!["linux".to_string()],
+            appliance: appliance.map(str::to_string),
+        }
+    }
+
+    fn relay_targets() -> Vec<Target> {
+        vec![
+            target("relay-appliance-aarch64", Some("aarch64")),
+            target("relay-appliance-x86_64", Some("x86_64")),
+            target("relay-container", None),
+            Target {
+                os: vec!["darwin".to_string()],
+                ..target("relay-mac", None)
+            },
+            target("relay-vm", None),
+        ]
+    }
+
+    fn names(targets: &[Target], chosen: &[usize]) -> Vec<String> {
+        chosen.iter().map(|&at| targets[at].name.clone()).collect()
+    }
+
+    #[test]
+    fn the_flags_parse_to_a_selection() {
+        assert_eq!(Select::parse(&[]), Some(Select::Default));
+        assert_eq!(Select::parse(&["-smoke"]), Some(Select::Smoke));
+        assert_eq!(
+            Select::parse(&["-target", "relay-vm", "-target", "relay-oci"]),
+            Some(Select::Named(vec!["relay-vm".into(), "relay-oci".into()]))
+        );
+        for bad in [
+            &["-target"][..],
+            &["-target", "-smoke"],
+            &["-smoke", "-target", "relay-vm"],
+            &["-target", "relay-vm", "-smoke"],
+            &["relay-vm"],
+            &["-case", "x"],
+        ] {
+            assert_eq!(Select::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_runs_no_appliance_and_says_so() {
+        let targets = relay_targets();
+        let (chosen, lines) =
+            select(&targets, &Select::Default, "linux", "x86_64", |_| true).unwrap();
+        assert_eq!(names(&targets, &chosen), ["relay-container", "relay-vm"]);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].starts_with(
+            "leaving out relay-appliance-aarch64: an appliance target runs only when named"
+        ));
+        assert!(lines[2].starts_with("leaving out relay-mac: it declares os"));
+        let only_appliances = &targets[..2];
+        let err = select(only_appliances, &Select::Default, "linux", "x86_64", |_| {
+            true
+        })
+        .unwrap_err();
+        assert!(err.contains("so no suite ran"), "{err}");
+    }
+
+    #[test]
+    fn the_smoke_set_runs_the_built_appliance_of_the_hosts_architecture() {
+        let targets = relay_targets();
+        let (chosen, lines) =
+            select(&targets, &Select::Smoke, "linux", "x86_64", |_| true).unwrap();
+        assert_eq!(names(&targets, &chosen), ["relay-appliance-x86_64"]);
+        assert!(
+            lines[0].contains("its appliance is \"aarch64\""),
+            "{lines:?}"
+        );
+        let err = select(&targets, &Select::Smoke, "linux", "x86_64", |arch| {
+            arch != "x86_64"
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "relay-appliance-x86_64's appliance, target/appliance/x86_64, is not built: run `cargo xtask appliance build` first"
+        );
+        let err = select(&targets, &Select::Smoke, "linux", "riscv64", |_| true).unwrap_err();
+        assert!(err.contains("no smoke case ran"), "{err}");
+    }
+
+    #[test]
+    fn named_targets_run_in_full_or_are_refused() {
+        let targets = relay_targets();
+        let named =
+            |names: &[&str]| Select::Named(names.iter().map(|n| (*n).to_string()).collect());
+        let (chosen, lines) = select(
+            &targets,
+            &named(&["relay-appliance-x86_64", "relay-vm"]),
+            "linux",
+            "x86_64",
+            |_| true,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&targets, &chosen),
+            ["relay-appliance-x86_64", "relay-vm"]
+        );
+        assert_eq!(lines, Vec::<String>::new());
+        for (names, built, refusal) in [
+            (
+                &["relay-appliance-x86_64"][..],
+                false,
+                "is not built: run `cargo xtask appliance build` first",
+            ),
+            (
+                &["relay-appliance-aarch64"],
+                true,
+                "appliance is \"aarch64\", and this host is x86_64",
+            ),
+            (&["relay-mac"], true, "declares os [\"darwin\"]"),
+            (
+                &["relay-nothing"],
+                true,
+                "no target relay-nothing in conformance/targets/; its targets are relay-appliance-aarch64,",
+            ),
+            (
+                &["relay-vm", "relay-vm"],
+                true,
+                "-target relay-vm is named twice",
+            ),
+        ] {
+            let err = select(&targets, &named(names), "linux", "x86_64", |_| built).unwrap_err();
+            assert!(err.contains(refusal), "{names:?}: {err}");
+        }
     }
 
     #[test]
