@@ -197,12 +197,13 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
             block = directive;
             continue;
         }
-        if directive == "replace" && !rest.is_empty() {
-            if replace_to_commit(rest).as_deref() != Some(INTERIM) {
-                return Some(format!(
-                    "carries a replace line ({rest}): a pin names a release, as the specifications repository tagged it"
-                ));
-            }
+        if directive == "replace"
+            && !rest.is_empty()
+            && replace_to_commit(rest).as_deref() != Some(INTERIM)
+        {
+            return Some(format!(
+                "carries a replace line ({rest}): a pin names a release, as the specifications repository tagged it"
+            ));
         }
         if directive == "require" {
             let mut words = rest.split_whitespace();
