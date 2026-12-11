@@ -13,7 +13,7 @@ use std::future::poll_fn;
 use std::sync::{Arc, OnceLock};
 use std::task::Poll;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::{Channel, Kind, Ledger, Metadata, Payload};
 use crate::claim::Environment;
@@ -24,21 +24,42 @@ use crate::log::{Level, Log};
 const QUEUE: usize = 64;
 
 /// The relay's fail-closed state: set once, by the first failure of the
-/// ledger's stream, with its cause.
+/// ledger's stream, with its cause; what is in flight awaits it
+/// ([`FailClosed::failed`]) to be aborted.
 #[derive(Debug, Default)]
-pub struct FailClosed(OnceLock<String>);
+pub struct FailClosed {
+    cause: OnceLock<String>,
+    set: Notify,
+}
 
 impl FailClosed {
-    /// Sets the state, keeping the first cause.
+    /// Sets the state, keeping the first cause, and wakes every waiter.
     pub fn fail(&self, cause: String) {
         // A later failure keeps the first one's cause.
-        let _ = self.0.set(cause);
+        let _ = self.cause.set(cause);
+        self.set.notify_waiters();
     }
 
     /// The cause, once the ledger's stream has failed.
     #[must_use]
     pub fn cause(&self) -> Option<&str> {
-        self.0.get().map(String::as_str)
+        self.cause.get().map(String::as_str)
+    }
+
+    /// Resolves once the ledger's stream has failed: at once when it
+    /// already has.
+    pub async fn failed(&self) {
+        loop {
+            let notified = self.set.notified();
+            let mut notified = std::pin::pin!(notified);
+            // Registered before the state is read, so a failure in between
+            // is not missed.
+            notified.as_mut().enable();
+            if self.cause().is_some() {
+                return;
+            }
+            notified.await;
+        }
     }
 }
 

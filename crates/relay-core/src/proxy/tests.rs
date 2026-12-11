@@ -1,9 +1,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use super::{
@@ -147,6 +148,24 @@ async fn harness_with(artifact_limit: u64) -> Harness {
 }
 
 async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
+    harness_full(artifact_limit, capture, None).await
+}
+
+/// A harness whose collector hands the ledger's stream to the test, which
+/// resets it by dropping it.
+async fn harness_resettable() -> (Harness, oneshot::Receiver<DuplexStream>) {
+    let (tx, rx) = oneshot::channel();
+    (
+        harness_full(MAX_ARTIFACT, Capture::Nothing, Some(tx)).await,
+        rx,
+    )
+}
+
+async fn harness_full(
+    artifact_limit: u64,
+    capture: Capture,
+    hand_ledger: Option<oneshot::Sender<DuplexStream>>,
+) -> Harness {
     let (tx, mut streams) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
     let log = Arc::new(Lines::default());
@@ -159,7 +178,13 @@ async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
                 let _ = to_test.send(s);
             }
         });
-        collect(ledger).await
+        match hand_ledger {
+            Some(to_test) => {
+                let _ = to_test.send(ledger);
+                Vec::new()
+            }
+            None => collect(ledger).await,
+        }
     });
     let failed = Arc::new(FailClosed::default());
     let upload = client.upload("/v1/ledger", false).await.unwrap();
@@ -221,6 +246,26 @@ impl Harness {
         self.writer.finish().await.unwrap();
         self.collector.await.unwrap()
     }
+}
+
+/// Resets the ledger's stream at the collector's end, and waits for the
+/// relay to fail closed.
+async fn reset(h: &Harness, ledger: oneshot::Receiver<DuplexStream>) {
+    drop(ledger.await.unwrap());
+    let failed = tokio::time::timeout(Duration::from_secs(5), h.gates.failed.failed());
+    failed.await.expect("the relay did not see the reset");
+    assert_eq!(h.gates.refusal(), Some("ledger unavailable"));
+}
+
+/// What `work` gives, which must come within a minute: `what` names it.
+async fn within<T>(what: &str, work: impl Future<Output = T>) -> T {
+    let given = tokio::time::timeout(Duration::from_secs(60), work).await;
+    given.unwrap_or_else(|_| panic!("{what} did not come"))
+}
+
+/// Reads to the end of a build connection the relay must end.
+async fn ended(build: &mut DuplexStream) -> Vec<u8> {
+    within("the build connection's end", read_all(build)).await
 }
 
 /// Reads exactly `n` bytes.
@@ -361,6 +406,59 @@ fn a_kept_alive_connection_records_each_exchange_and_reuses_its_upstream() {
         };
         let mut steps: Vec<Step<'_>> = exchange(b"hello").into();
         steps.extend(exchange(b"world"));
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn an_upstream_connection_the_origin_closed_while_kept_is_not_reused() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let req = b"GET /a HTTP/1.1\r\nHost: example.test\r\n\r\n";
+        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
+
+        build.write_all(req).await.unwrap();
+        let (_, mut first) = h.upstreams.recv().await.unwrap();
+        let mut buf = Vec::new();
+        assert_eq!(upstream_head(&mut first, &mut buf).await, req);
+        first.write_all(resp).await.unwrap();
+        first.write_all(b"ok").await.unwrap();
+        assert_eq!(
+            read_n(&mut build, resp.len() + 2).await.len(),
+            resp.len() + 2
+        );
+
+        // The origin closes the connection while the relay keeps it (its
+        // keep-alive timeout): a write would still be taken.
+        first.shutdown().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        build.write_all(req).await.unwrap();
+        let (_, mut second) = within("a new upstream", h.upstreams.recv()).await.unwrap();
+        let mut buf = Vec::new();
+        assert_eq!(upstream_head(&mut second, &mut buf).await, req);
+        second.write_all(resp).await.unwrap();
+        second.write_all(b"ok").await.unwrap();
+        let got = read_n(&mut build, resp.len() + 2).await;
+        assert_eq!(&got[..resp.len()], resp);
+        drop(build);
+        served.await.unwrap();
+        // Nothing was sent on the closed one, which the relay let go.
+        assert_eq!(read_all(&mut first).await, b"");
+
+        let exchange = [
+            Step::Open("GET", "http://example.test/a", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(resp, headers(resp, true)),
+            Step::Close(b"ok", 200),
+        ];
+        let mut steps: Vec<Step<'_>> = exchange.into();
+        steps.extend([
+            Step::Open("GET", "http://example.test/a", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(resp, headers(resp, true)),
+            Step::Close(b"ok", 200),
+        ]);
         assert_eq!(h.ledger().await, expected(&steps));
     });
 }
@@ -546,6 +644,139 @@ fn after_completion_or_a_ledger_failure_requests_get_503_unrecorded() {
         gates.complete();
         assert_eq!(gates.refusal(), Some("build complete"));
         assert_eq!(Gates::new(Arc::default()).refusal(), None);
+    });
+}
+
+#[test]
+fn a_ledger_reset_aborts_a_proxied_response_in_flight() {
+    runtime().block_on(async {
+        let (mut h, ledger) = harness_resettable().await;
+        let (mut build, served) = h.connect(None);
+        build
+            .write_all(b"GET /big HTTP/1.1\r\nHost: example.test\r\n\r\n")
+            .await
+            .unwrap();
+        let (_, mut up) = h.upstreams.recv().await.unwrap();
+        upstream_head(&mut up, &mut Vec::new()).await;
+        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n";
+        up.write_all(resp).await.unwrap();
+        up.write_all(&[b'a'; 1000]).await.unwrap();
+        assert_eq!(
+            read_n(&mut build, resp.len() + 1000).await.len(),
+            resp.len() + 1000
+        );
+
+        reset(&h, ledger).await;
+        // Nothing more reaches the build, though the upstream would send it.
+        let _ = up.write_all(&[b'a'; 1000]).await;
+        assert_eq!(ended(&mut build).await, b"");
+        served.await.unwrap();
+        assert_eq!(read_all(&mut up).await, b"");
+    });
+}
+
+#[test]
+fn a_ledger_reset_aborts_an_input_and_an_artifact_in_flight() {
+    runtime().block_on(async {
+        let (mut h, ledger) = harness_resettable().await;
+        // An input, streamed with its length known.
+        let (mut input, input_served) = h.connect(None);
+        input
+            .write_all(b"GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n")
+            .await
+            .unwrap();
+        let mut from = h.inputs.recv().await.unwrap();
+        receive(&mut from).await;
+        from.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nabc")
+            .await
+            .unwrap();
+        let head = super::head_bytes(200, "application/octet-stream", 1_000_000, false);
+        assert_eq!(
+            read_n(&mut input, head.len() + 3).await.len(),
+            head.len() + 3
+        );
+        // An artifact, its body still coming.
+        let (mut artifact, artifact_served) = h.connect(None);
+        artifact
+            .write_all(b"POST /a HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 1000\r\n\r\nabc")
+            .await
+            .unwrap();
+        let mut to = h.inputs.recv().await.unwrap();
+        upstream_head(&mut to, &mut Vec::new()).await;
+
+        reset(&h, ledger).await;
+        let _ = from.write_all(b"def").await;
+        let _ = artifact.write_all(b"def").await;
+        assert_eq!(ended(&mut input).await, b"");
+        assert_eq!(ended(&mut artifact).await, b"");
+        input_served.await.unwrap();
+        artifact_served.await.unwrap();
+    });
+}
+
+#[test]
+fn after_a_ledger_reset_recordable_requests_get_503_and_the_rest_still_answers() {
+    runtime().block_on(async {
+        let (mut h, ledger) = harness_resettable().await;
+        reset(&h, ledger).await;
+        let unavailable = super::reply(503, "ledger unavailable", true);
+        for (req, want) in [
+            (
+                "GET / HTTP/1.1\r\nHost: example.test\r\n\r\n",
+                unavailable.clone(),
+            ),
+            (
+                "GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n",
+                unavailable.clone(),
+            ),
+            ("GET /f HTTP/1.1\r\nHost: cwd\r\n\r\n", unavailable.clone()),
+            (
+                "POST /f HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 1\r\n\r\nx",
+                unavailable.clone(),
+            ),
+            (
+                "GET /heartbeat HTTP/1.1\r\nHost: artifacts\r\nConnection: close\r\n\r\n",
+                super::reply(200, "ok", true),
+            ),
+            (
+                "POST /exit?code=0 HTTP/1.1\r\nHost: artifacts\r\nConnection: close\r\n\r\n",
+                super::reply(200, "ok", true),
+            ),
+        ] {
+            let (mut build, served) = h.connect(None);
+            build.write_all(req.as_bytes()).await.unwrap();
+            assert_eq!(read_all(&mut build).await, want, "{req}");
+            served.await.unwrap();
+        }
+        // Nothing was dialled or fetched.
+        assert!(h.upstreams.try_recv().is_err());
+        assert!(h.inputs.try_recv().is_err());
+        assert_eq!(*h.done.0.lock().unwrap(), [(0, None)]);
+    });
+}
+
+#[test]
+fn a_request_for_cwd_that_is_not_a_get_gets_404_and_is_never_proxied() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let not_found = super::reply(404, "not found", false);
+        for req in [
+            "POST /x HTTP/1.1\r\nHost: cwd\r\nContent-Length: 2\r\n\r\nhi",
+            "PUT http://cwd/x HTTP/1.1\r\nHost: example.test\r\nContent-Length: 0\r\n\r\n",
+            "HEAD /x HTTP/1.1\r\nHost: CWD.\r\n\r\n",
+            "DELETE / HTTP/1.1\r\nHost: cwd:80\r\n\r\n",
+        ] {
+            build.write_all(req.as_bytes()).await.unwrap();
+            let got = within("the 404", read_n(&mut build, not_found.len())).await;
+            assert_eq!(got, not_found, "{req}");
+        }
+        drop(build);
+        served.await.unwrap();
+        assert!(h.upstreams.try_recv().is_err(), "a cwd request was proxied");
+        assert!(h.inputs.try_recv().is_err());
+        assert_eq!(h.activity.0.load(Ordering::SeqCst), 0);
+        assert_eq!(h.ledger().await, expected(&[]));
     });
 }
 

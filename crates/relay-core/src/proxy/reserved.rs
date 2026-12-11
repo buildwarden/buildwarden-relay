@@ -1,14 +1,17 @@
-//! The reserved hosts (GUEST-17 to GUEST-34): `artifacts`, whatever the
-//! method, and a `GET` for `cwd`, served on the proxy's ports.
+//! The reserved hosts (GUEST-17 to GUEST-34): `artifacts` and `cwd`,
+//! whatever the method, served on the proxy's ports and never proxied.
 //!
-//! Each fixed path answers only its method (D9). What the relay serves from
-//! its collector (`/build-script`, `/bootstrap`, a file of `cwd`) is
-//! recorded as a `GET`'s response body with status 200 (GUEST-49), and an
-//! artifact as an artifact record after its request's head; a refused
-//! artifact closes its exchange with its status (N25). The CA and its CRL
-//! are not recorded (GUEST-50). The recordable paths are behind the gates:
-//! `503`, unrecorded, after completion or a ledger failure (Decision 12),
-//! while `/heartbeat`, `/exit`, `/ca.pem` and `/ca.crl` keep working.
+//! Each fixed path answers only its method (D9), and `cwd` only a `GET`:
+//! any other method gets `404 not found`, unrecorded (D10). What the relay
+//! serves from its collector (`/build-script`, `/bootstrap`, a file of
+//! `cwd`) is recorded as a `GET`'s response body with status 200
+//! (GUEST-49), and an artifact as an artifact record after its request's
+//! head; a refused artifact closes its exchange with its status (N25). The
+//! CA and its CRL are not recorded (GUEST-50). The recordable paths are
+//! behind the gates: `503`, unrecorded, after completion or a ledger
+//! failure (Decision 12), and aborted with their connection when it fails
+//! while they are served, while `/heartbeat`, `/exit`, `/ca.pem` and
+//! `/ca.crl` keep working.
 
 use std::sync::Arc;
 
@@ -122,6 +125,9 @@ impl Proxy {
             return Ok(false);
         }
         if host == Reserved::Cwd {
+            if method != "GET" {
+                return Self::send(conn, &reply(404, "not found", !keep), keep).await;
+            }
             let Some(fetch) = guest::context_fetch_path(&path) else {
                 return Self::send(conn, &reply(403, "forbidden", !keep), keep).await;
             };
@@ -189,14 +195,28 @@ impl Proxy {
         input: &Input<'_>,
         keep: bool,
     ) -> Result<Keep, String> {
+        if let Some(why) = self.gates.refusal() {
+            return Self::send(conn, &reply(503, why, true), false).await;
+        }
+        let served = self.serve_input(conn, request, target, input, keep);
+        self.gates.recording(served).await.unwrap_or(Ok(false))
+    }
+
+    /// Serves an input the gates let through: aborted, with its connection,
+    /// if the ledger's stream fails meanwhile.
+    async fn serve_input(
+        &self,
+        conn: &mut Conn,
+        request: &http::Request,
+        target: &Target,
+        input: &Input<'_>,
+        keep: bool,
+    ) -> Result<Keep, String> {
         let Input {
             fetch,
             missing,
             content_type,
         } = *input;
-        if let Some(why) = self.gates.refusal() {
-            return Self::send(conn, &reply(503, why, true), false).await;
-        }
         let Ok(mut response) = self.guest.client.fetch(fetch).await else {
             // The collector's failure is a 404 (N24).
             return Self::send(conn, &reply(404, missing, !keep), keep).await;
@@ -295,6 +315,21 @@ impl Proxy {
         if let Some(why) = self.gates.refusal() {
             return Self::send(conn, &reply(503, why, true), false).await;
         }
+        let stored = self.store_artifact(conn, request, target, framing, &name, keep);
+        self.gates.recording(stored).await.unwrap_or(Ok(false))
+    }
+
+    /// Stores an artifact the gates let through: aborted, with its
+    /// connection, if the ledger's stream fails meanwhile.
+    async fn store_artifact(
+        &self,
+        conn: &mut Conn,
+        request: &http::Request,
+        target: &Target,
+        framing: http::Framing,
+        name: &str,
+        keep: bool,
+    ) -> Result<Keep, String> {
         let protocol = format!("HTTP/1.{}", request.minor);
         let meta = Metadata::http_open("POST", &target.url, &protocol);
         let channel = self.writer.open(Some(meta)).await?;
@@ -321,12 +356,12 @@ impl Proxy {
             {
                 return Ok(false);
             }
-            self.store(conn, &name, framing, limit).await
+            self.store(conn, name, framing, limit).await
         };
         match stored {
             Ok(hashed) => {
                 let size = hashed.len();
-                let meta = Metadata::artifact(&name);
+                let meta = Metadata::artifact(name);
                 self.writer
                     .record(
                         Kind::Artifact,

@@ -20,17 +20,22 @@
 //! The [`Gates`] come first: after completion every recordable request gets
 //! `503 build complete` (D18), and after the ledger's stream has failed
 //! `503 ledger unavailable` (Decision 12), unrecorded, and the connection
-//! closes. A record that cannot be written aborts the exchange.
+//! closes. An exchange in flight when the stream fails is aborted where it
+//! stands, and its build connection ends ([`Gates::recording`]). A record
+//! that cannot be written aborts the exchange.
 
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::claim::Capture;
 use crate::collector::Upload;
-use crate::guest::{self, Reserved};
+use crate::guest;
 use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream};
 use crate::ledger::writer::{FailClosed, Writer};
@@ -83,6 +88,22 @@ impl Gates {
         } else {
             None
         }
+    }
+
+    /// Runs `work`, an exchange the ledger records, unless the ledger's
+    /// stream fails first: `work` is then dropped where it stands, which
+    /// aborts the exchange and leaves nothing more of it to reach the build
+    /// (Decision 12), and the answer is `None`.
+    pub async fn recording<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let mut work = pin!(work);
+        let mut failed = pin!(self.failed.failed());
+        poll_fn(|cx| {
+            if let Poll::Ready(done) = work.as_mut().poll(cx) {
+                return Poll::Ready(Some(done));
+            }
+            failed.as_mut().poll(cx).map(|()| None)
+        })
+        .await
     }
 }
 
@@ -438,6 +459,20 @@ fn upstream_head(request: &http::Request, path: &str, authority: Option<&str>) -
     out
 }
 
+/// Whether a kept upstream connection is still idle: nothing is waiting to
+/// be read on it. An origin that closed it while it was kept (its
+/// keep-alive timeout) has left its end there, which a write would not
+/// show, and bytes no request asked for make it unusable too.
+async fn idle(stream: &mut BoxStream) -> bool {
+    let mut byte = [0; 1];
+    let mut buf = tokio::io::ReadBuf::new(&mut byte);
+    poll_fn(|cx| {
+        let read = std::pin::Pin::new(&mut **stream).poll_read(cx, &mut buf);
+        Poll::Ready(read.is_pending())
+    })
+    .await
+}
+
 /// What went wrong while a body moved.
 enum Moved {
     /// The side the body came from failed or ended early.
@@ -723,27 +758,18 @@ impl Proxy {
                 .await;
             return false;
         };
-        // A request for `artifacts`, and a GET for `cwd`, is the guest
-        // API's; any other request is proxied (GUEST-17, D10).
-        match guest::reserved(&target.routed) {
-            Some(Reserved::Artifacts) => {
-                return self
-                    .reserved(conn, request, &target, Reserved::Artifacts)
-                    .await;
-            }
-            Some(Reserved::Cwd) if request.method == "GET" => {
-                return self.reserved(conn, request, &target, Reserved::Cwd).await;
-            }
-            _ => {}
+        // A request for `artifacts` or `cwd` is the guest API's, whatever
+        // its method, and never proxied (GUEST-17, D10).
+        if let Some(host) = guest::reserved(&target.routed) {
+            return self.reserved(conn, request, &target, host).await;
         }
         if let Some(why) = self.gates.refusal() {
             let _ = conn.stream.write_all(&reply(503, why, true)).await;
             return false;
         }
         self.activity.touch();
-        self.proxy(conn, request, &target, kept)
-            .await
-            .unwrap_or(false)
+        let proxied = self.proxy(conn, request, &target, kept);
+        matches!(self.gates.recording(proxied).await, Some(Ok(true)))
     }
 
     /// Opens the exchange's record: the open and the request's head.
@@ -785,8 +811,8 @@ impl Proxy {
     }
 
     /// An upstream connection for `target` with the request's head written
-    /// to it: the one kept, if it is for the same place and takes the head,
-    /// else a new one.
+    /// to it: the one kept, if it is for the same place, still open and
+    /// takes the head, else a new one.
     async fn upstream_for(
         &self,
         target: &Target,
@@ -799,7 +825,7 @@ impl Proxy {
             && h.tls == target.tls
         {
             let mut stream = h.stream;
-            if stream.write_all(head).await.is_ok() {
+            if idle(&mut stream).await && stream.write_all(head).await.is_ok() {
                 return Ok(stream);
             }
         }
