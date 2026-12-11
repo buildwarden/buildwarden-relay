@@ -107,7 +107,9 @@ async fn run(launch: args::Launch) -> ExitCode {
         }
     };
     let endpoint = Endpoint::new(mode, launch.token, Arc::new(log::Stderr));
-    match endpoint.serve(listener.as_ref(), starter).await {
+    // The endpoint takes the listener and closes it when it returns, so
+    // that no connection is accepted after the 200 (CLAIM-47).
+    match endpoint.serve(listener, starter).await {
         Ok(Ended::Claimed) => {
             // The build is served until the relay is stopped.
             std::future::pending::<()>().await;
@@ -124,7 +126,66 @@ async fn run(launch: args::Launch) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::stop_status;
+    use std::sync::Arc;
+
+    use relay_core::claim::endpoint::{Ended, Endpoint, Starter};
+    use relay_core::claim::{Claim, Mode, Refusal};
+    use relay_core::collector::tunnel::Tunnel;
+    use relay_core::io::BoxFuture;
+    use relay_core::log::{Level, Log};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::{net, stop_status};
+
+    struct Started;
+
+    impl Starter for Started {
+        fn start(
+            &self,
+            _: Claim,
+            _: Option<Arc<Tunnel>>,
+        ) -> BoxFuture<'_, Result<Vec<u8>, Refusal>> {
+            Box::pin(async { Ok(b"{}".to_vec()) })
+        }
+    }
+
+    struct Quiet;
+
+    impl Log for Quiet {
+        fn event(&self, _: Level, _: &str) {}
+    }
+
+    #[test]
+    fn the_claim_endpoint_refuses_connections_after_its_200() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = net::listen(([127, 0, 0, 1], 0).into()).await.unwrap();
+            let at = listener.0.local_addr().unwrap();
+            let endpoint = Endpoint::new(Mode::Container, "tok".into(), Arc::new(Quiet));
+            let served = tokio::spawn(async move { endpoint.serve(listener, Arc::new(Started)).await });
+
+            let claim = r#"{"collector_url":"http://collector.test","upstream_ca_certs":null,"upstream_dns":["10.0.0.53"]}"#;
+            let request = format!(
+                "POST /v1/claim HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer tok\r\nContent-Length: {}\r\n\r\n{claim}",
+                claim.len()
+            );
+            let mut claimant = tokio::net::TcpStream::connect(at).await.unwrap();
+            claimant.write_all(request.as_bytes()).await.unwrap();
+            let mut reply = Vec::new();
+            claimant.read_to_end(&mut reply).await.unwrap();
+            assert!(reply.starts_with(b"HTTP/1.1 200 "), "{reply:?}");
+            assert_eq!(served.await.unwrap().unwrap(), Ended::Claimed);
+
+            let late = tokio::net::TcpStream::connect(at).await;
+            assert_eq!(
+                late.map(|_| ()).unwrap_err().kind(),
+                std::io::ErrorKind::ConnectionRefused
+            );
+        });
+    }
 
     #[test]
     fn a_stop_exits_0_only_after_a_delivered_completion() {

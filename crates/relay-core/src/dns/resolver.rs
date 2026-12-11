@@ -166,12 +166,19 @@ impl Resolver {
         Ok(found)
     }
 
-    /// Serves DNS over UDP on `socket` for ever (GUEST-12): the reserved
-    /// names answered with `relay`, everything else forwarded.
-    pub async fn serve_udp(self: Arc<Self>, socket: Arc<dyn Datagrams>, relay: Ipv4Addr) {
+    /// Serves DNS over UDP on `socket` (GUEST-12): the reserved names
+    /// answered with `relay`, everything else forwarded. It ends only when
+    /// the socket fails to receive, with that error: the platform retries
+    /// what is transient inside `recv`.
+    pub async fn serve_udp(
+        self: Arc<Self>,
+        socket: Arc<dyn Datagrams>,
+        relay: Ipv4Addr,
+    ) -> std::io::Error {
         loop {
-            let Ok((message, from)) = socket.recv().await else {
-                continue;
+            let (message, from) = match socket.recv().await {
+                Ok(received) => received,
+                Err(e) => return e,
             };
             match handle(&message, relay) {
                 Action::Drop => {}

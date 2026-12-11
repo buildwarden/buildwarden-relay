@@ -236,7 +236,7 @@ impl Datagrams for Port {
             let q = self.queries.lock().await.recv().await;
             match q {
                 Some(q) => Ok((q, SocketAddr::from(([10, 0, 0, 2], 5353)))),
-                None => std::future::pending().await,
+                None => Err(std::io::Error::other("port 53 closed")),
             }
         })
     }
@@ -249,7 +249,7 @@ impl Datagrams for Port {
 }
 
 #[test]
-fn the_udp_server_answers_the_reserved_names_and_forwards_the_rest() {
+fn the_udp_server_answers_the_reserved_names_forwards_the_rest_and_ends_with_its_socket() {
     runtime().block_on(async {
         let (resolver, _) = resolvers(&[(S1, Server::Answers(addrs(), false))]);
         let (to_relay, queries) = mpsc::unbounded_channel();
@@ -259,7 +259,7 @@ fn the_udp_server_answers_the_reserved_names_and_forwards_the_rest() {
             replies,
         });
         let relay = Ipv4Addr::new(10, 0, 0, 1);
-        tokio::spawn(Arc::clone(&resolver).serve_udp(port, relay));
+        let serving = tokio::spawn(Arc::clone(&resolver).serve_udp(port, relay));
 
         let reserved = query(1, "artifacts", TYPE_A).unwrap();
         to_relay.send(reserved).unwrap();
@@ -272,5 +272,7 @@ fn the_udp_server_answers_the_reserved_names_and_forwards_the_rest() {
             from_relay.recv().await.unwrap(),
             answer(&other, &addrs(), false)
         );
+        drop(to_relay);
+        assert_eq!(serving.await.unwrap().to_string(), "port 53 closed");
     });
 }

@@ -14,7 +14,7 @@ use relay_core::log::Log;
 use relay_core::start::{Platform, Segment, Services};
 use tokio::net::UdpSocket;
 
-use super::net::{Tcp, Udp, UdpDialer};
+use super::net::{Tcp, UdpDialer};
 use super::netlink::{Address, Netlink, Route};
 use super::platform;
 
@@ -162,7 +162,9 @@ impl Platform for Vm {
             // The lease is served before the claim is answered (CLAIM-37).
             if let Some(link) = self.lease.get().copied() {
                 let socket = lease_socket(&self.build_if).await?;
-                tokio::spawn(relay_core::dhcp::serve(Arc::new(Udp(socket)), link));
+                let name = format!("the lease's socket on {}, port {DHCP}", self.build_if);
+                let socket = platform::serving_udp(socket, name.clone());
+                platform::keep_serving(name, relay_core::dhcp::serve(socket, link));
             }
             platform::serve(services).await
         })

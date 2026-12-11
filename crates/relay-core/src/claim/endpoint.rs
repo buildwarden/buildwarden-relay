@@ -222,14 +222,15 @@ impl Endpoint {
     }
 
     /// Serves the endpoint on `listener` until a claim is answered `200` or
-    /// `500`.
+    /// `500`. The listener is taken, and closed when this returns: nothing
+    /// is accepted on the claim endpoint after its 200 (CLAIM-47).
     ///
     /// # Errors
     ///
     /// The listener failed.
     pub async fn serve(
         self: &Arc<Self>,
-        listener: &dyn Listener,
+        listener: impl Listener,
         starter: Arc<dyn Starter>,
     ) -> io::Result<Ended> {
         let mut ended = self.ended.subscribe();

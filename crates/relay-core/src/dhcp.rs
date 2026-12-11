@@ -94,12 +94,15 @@ pub fn reply(request: &[u8], link: &BuildLink) -> Option<Vec<u8>> {
 /// Where every reply goes: the broadcast address, port 68 (GUEST-8).
 pub const CLIENTS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, 68));
 
-/// Serves the lease on `socket`, bound to port 67 of the build link, for
-/// ever: each reply broadcast to port 68.
-pub async fn serve(socket: Arc<dyn Datagrams>, link: BuildLink) {
+/// Serves the lease on `socket`, bound to port 67 of the build link: each
+/// reply broadcast to port 68. It ends only when the socket fails to
+/// receive, with that error: the platform retries what is transient inside
+/// `recv`.
+pub async fn serve(socket: Arc<dyn Datagrams>, link: BuildLink) -> std::io::Error {
     loop {
-        let Ok((request, _)) = socket.recv().await else {
-            continue;
+        let request = match socket.recv().await {
+            Ok((request, _)) => request,
+            Err(e) => return e,
         };
         if let Some(answer) = reply(&request, &link) {
             let _ = socket.send(&answer, CLIENTS).await;
@@ -196,7 +199,7 @@ mod tests {
             Box::pin(async move {
                 match next {
                     Some(r) => Ok((r, std::net::SocketAddr::from(([0, 0, 0, 0], 68)))),
-                    None => std::future::pending().await,
+                    None => Err(std::io::Error::other("port 67 closed")),
                 }
             })
         }
@@ -212,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn the_server_broadcasts_each_reply_and_ignores_the_rest() {
+    fn the_server_broadcasts_each_reply_ignores_the_rest_and_ends_with_its_socket() {
         let port = std::sync::Arc::new(Port {
             // Popped from the end: a DISCOVER, then a RELEASE.
             requests: std::sync::Mutex::new(vec![
@@ -225,11 +228,8 @@ mod tests {
             .build()
             .unwrap();
         let served = std::sync::Arc::clone(&port);
-        runtime.block_on(async move {
-            let serving = tokio::spawn(serve(served, link()));
-            tokio::task::yield_now().await;
-            serving.abort();
-        });
+        let ended = runtime.block_on(serve(served, link()));
+        assert_eq!(ended.to_string(), "port 67 closed");
         let sent = port.sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].1, CLIENTS);

@@ -79,6 +79,7 @@ What is logged:
 - Each handshake refused on 443: no SNI, or past the CA's not-after (once).
 - Each resolver that times out or fails. Each collector failure, once per request; an input the collector answers 404 is absent, not failed. A failed ledger stream, as an error.
 - At completion: the exit code, and whether the ledger and the completion were delivered.
+- A build-facing listener's accept or receive that fails for the moment (out of descriptors or memory, or an error a peer brought), as a warning, tried again after 100 ms; one that fails otherwise, as an error, and the relay exits 1.
 
 Never logged: either token, `Authorization` or `Cookie` values, or any body.
 

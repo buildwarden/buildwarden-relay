@@ -80,7 +80,7 @@ fn relay(starter: Script) -> Relay {
     let s: Arc<dyn Starter> = starter.clone();
     let served = tokio::spawn(async move {
         let listener = Memory(tokio::sync::Mutex::new(accepted));
-        endpoint.serve(&listener, s).await
+        endpoint.serve(listener, s).await
     });
     Relay {
         connect,
