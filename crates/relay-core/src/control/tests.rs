@@ -11,7 +11,7 @@ use crate::http::{self, Chunked};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::FailClosed;
 use crate::log::Lines;
-use crate::proxy::{Complete, Conn, TEXT, reply, reply_bytes};
+use crate::proxy::{Complete, Conn, TEXT, head_bytes, reply, reply_bytes};
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -118,9 +118,15 @@ fn health_ca_and_complete_answer_and_the_rest_is_404_or_405() {
     runtime().block_on(async {
         let (control, done, _) = control(MAX_OUTPUT);
         let (mut build, served) = connect(&control);
-        let cases: [(&str, Vec<u8>); 7] = [
+        let cases: [(&str, Vec<u8>); 8] = [
             ("GET /health", reply_bytes(200, TEXT, b"ok", false)),
-            ("HEAD /health", reply_bytes(200, TEXT, b"ok", false)),
+            // A HEAD gets the head alone, its length kept: the next
+            // request's reply follows it at once.
+            ("HEAD /health", head_bytes(200, TEXT, 2, false)),
+            (
+                "HEAD /ca.pem",
+                head_bytes(200, "application/x-pem-file", 4, false),
+            ),
             (
                 "GET /ca.pem",
                 reply_bytes(200, "application/x-pem-file", b"PEM\n", false),

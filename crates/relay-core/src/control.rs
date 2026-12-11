@@ -1,7 +1,8 @@
 //! The control plane (GUEST-35 to GUEST-40): HTTP/1.1 on port 8300, not
 //! routed by `Host` and never recorded.
 //!
-//! `/health` and `/ca.pem` answer any method, as Go's do. `/v1/output`
+//! `/health` and `/ca.pem` answer any method, as Go's do, and a `HEAD` with
+//! the head alone (RFC 9112, section 6.3). `/v1/output`
 //! streams the build's console to the collector under one budget of
 //! 256 MiB for the build, reserved as the bytes arrive: the request that
 //! crosses it is cut at it and answered `413` (D11). `/v1/complete`
@@ -18,7 +19,9 @@ use crate::collector::Client;
 use crate::guest;
 use crate::http::{self, Framing};
 use crate::ledger::writer::FailClosed;
-use crate::proxy::{BodyReader, Complete, Conn, HEAD_TIME, HeadError, TEXT, reply, reply_bytes};
+use crate::proxy::{
+    BodyReader, Complete, Conn, HEAD_TIME, HeadError, TEXT, answering, reply, reply_bytes,
+};
 
 /// The control plane's port.
 pub const PORT: u16 = 8300;
@@ -138,7 +141,7 @@ impl Control {
             b"/ca.pem" => reply_bytes(200, "application/x-pem-file", &self.ca_pem, close),
             _ => reply(404, "not found", close),
         };
-        Self::send(conn, &bytes, keep).await
+        Self::send(conn, &answering(&request.method, bytes), keep).await
     }
 
     /// Forwards a piece of the console (GUEST-38, D11).

@@ -2,7 +2,8 @@
 //! whatever the method, served on the proxy's ports and never proxied.
 //!
 //! Each fixed path answers only its method (D9), and `cwd` only a `GET`:
-//! any other method gets `404 not found`, unrecorded (D10). What the relay
+//! any other method gets `404 not found`, unrecorded (D10); to a `HEAD`,
+//! the head alone (RFC 9112, section 6.3). What the relay
 //! serves from its collector (`/build-script`, `/bootstrap`, a file of
 //! `cwd`) is recorded as a `GET`'s response body with status 200
 //! (GUEST-49), and an artifact as an artifact record after its request's
@@ -18,7 +19,8 @@ use std::sync::Arc;
 use tokio::io::AsyncWriteExt as _;
 
 use super::{
-    BodyReader, Conn, Exchange, Keep, Proxy, TEXT, Target, head_bytes, reply, reply_bytes,
+    BodyReader, Conn, Exchange, Keep, Proxy, TEXT, Target, answering, head_bytes, reply,
+    reply_bytes,
 };
 use crate::collector::Client;
 use crate::guest::{self, Reserved};
@@ -108,11 +110,13 @@ impl Proxy {
         target: &Target,
         host: Reserved,
     ) -> Result<Keep, String> {
+        // The relay's own replies here can answer a `HEAD`: with no body.
+        let own = |status, line, close| answering(&request.method, reply(status, line, close));
         let Ok(framing) = http::request_framing(request) else {
-            return Self::send(conn, &reply(400, "malformed request", true), false).await;
+            return Self::send(conn, &own(400, "malformed request", true), false).await;
         };
         let Some(path) = guest::request_path(&target.path) else {
-            return Self::send(conn, &reply(404, "not found", true), false).await;
+            return Self::send(conn, &own(404, "not found", true), false).await;
         };
         let keep = http::keep_alive(request, &[]);
         let method = request.method.as_str();
@@ -126,10 +130,10 @@ impl Proxy {
         }
         if host == Reserved::Cwd {
             if method != "GET" {
-                return Self::send(conn, &reply(404, "not found", !keep), keep).await;
+                return Self::send(conn, &own(404, "not found", !keep), keep).await;
             }
             let Some(fetch) = guest::context_fetch_path(&path) else {
-                return Self::send(conn, &reply(403, "forbidden", !keep), keep).await;
+                return Self::send(conn, &own(403, "forbidden", !keep), keep).await;
             };
             let shown = String::from_utf8_lossy(path.strip_prefix(b"/").unwrap_or(&path));
             let missing = format!("not found: {shown}");
@@ -141,12 +145,12 @@ impl Proxy {
             return self.input(conn, request, target, &input, keep).await;
         }
         let Some((fixed, _)) = fixed.filter(|(_, m)| *m == method) else {
-            return Self::send(conn, &reply(404, "not found", !keep), keep).await;
+            return Self::send(conn, &own(404, "not found", !keep), keep).await;
         };
         match *fixed {
             "/heartbeat" => {
                 self.activity.touch();
-                Self::send(conn, &reply(200, "ok", !keep), keep).await
+                Self::send(conn, &own(200, "ok", !keep), keep).await
             }
             "/exit" => {
                 let query = target.path.split_once('?').map(|(_, q)| q);
@@ -155,7 +159,7 @@ impl Proxy {
                     Err(value) => (1, Some(guest::unreadable_exit_code(&value))),
                 };
                 self.guest.complete.complete(code, error).await;
-                Self::send(conn, &reply(200, "ok", !keep), keep).await
+                Self::send(conn, &own(200, "ok", !keep), keep).await
             }
             "/ca.pem" => {
                 let bytes = reply_bytes(200, "application/x-pem-file", &self.guest.ca_pem, !keep);

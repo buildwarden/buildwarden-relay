@@ -761,15 +761,28 @@ fn a_request_for_cwd_that_is_not_a_get_gets_404_and_is_never_proxied() {
         let mut h = harness().await;
         let (mut build, served) = h.connect(None);
         let not_found = super::reply(404, "not found", false);
-        for req in [
-            "POST /x HTTP/1.1\r\nHost: cwd\r\nContent-Length: 2\r\n\r\nhi",
-            "PUT http://cwd/x HTTP/1.1\r\nHost: example.test\r\nContent-Length: 0\r\n\r\n",
-            "HEAD /x HTTP/1.1\r\nHost: CWD.\r\n\r\n",
-            "DELETE / HTTP/1.1\r\nHost: cwd:80\r\n\r\n",
+        // A HEAD's 404 is its head alone, the length kept (RFC 9112,
+        // section 6.3): the next reply on the connection follows it at once.
+        let head_only = super::head_bytes(404, super::TEXT, 10, false);
+        for (req, want) in [
+            (
+                "POST /x HTTP/1.1\r\nHost: cwd\r\nContent-Length: 2\r\n\r\nhi",
+                &not_found,
+            ),
+            (
+                "PUT http://cwd/x HTTP/1.1\r\nHost: example.test\r\nContent-Length: 0\r\n\r\n",
+                &not_found,
+            ),
+            ("HEAD /x HTTP/1.1\r\nHost: CWD.\r\n\r\n", &head_only),
+            (
+                "HEAD http://cwd/x HTTP/1.1\r\nHost: cwd\r\n\r\n",
+                &head_only,
+            ),
+            ("DELETE / HTTP/1.1\r\nHost: cwd:80\r\n\r\n", &not_found),
         ] {
             build.write_all(req.as_bytes()).await.unwrap();
-            let got = within("the 404", read_n(&mut build, not_found.len())).await;
-            assert_eq!(got, not_found, "{req}");
+            let got = within("the 404", read_n(&mut build, want.len())).await;
+            assert_eq!(&got, want, "{req}");
         }
         drop(build);
         served.await.unwrap();
@@ -979,16 +992,53 @@ async fn serve_input(h: &mut Harness, reply: &[u8]) -> String {
 }
 
 #[test]
+fn a_head_to_an_unreachable_upstream_gets_the_502_head_alone_recorded() {
+    runtime().block_on(async {
+        let h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let req = b"HEAD /x HTTP/1.1\r\nHost: unreachable.test\r\n\r\n";
+        build.write_all(req).await.unwrap();
+        // The head alone, the length kept, and the connection open: the
+        // next reply follows it at once.
+        let head = super::head_bytes(502, super::TEXT, 21, false);
+        assert_eq!(
+            within("the 502", read_n(&mut build, head.len())).await,
+            head
+        );
+        build
+            .write_all(b"GET /heartbeat HTTP/1.1\r\nHost: artifacts\r\n\r\n")
+            .await
+            .unwrap();
+        let ok = super::reply(200, "ok", false);
+        assert_eq!(within("the 200", read_n(&mut build, ok.len())).await, ok);
+        drop(build);
+        served.await.unwrap();
+        let steps = [
+            Step::Open("HEAD", "http://unreachable.test/x", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(&head, headers(&head, true)),
+            Step::Close(b"", 502),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
 fn the_fixed_paths_answer_their_method_on_a_kept_connection_unrecorded() {
     runtime().block_on(async {
         let mut h = harness().await;
         let (mut build, served) = h.connect(None);
         let ok = super::reply(200, "ok", false);
         let not_found = super::reply(404, "not found", false);
-        let cases: [(&str, Vec<u8>); 9] = [
+        // A HEAD gets the head alone (RFC 9112, section 6.3).
+        let head_only = super::head_bytes(404, super::TEXT, 10, false);
+        let cases: [(&str, Vec<u8>); 12] = [
             ("GET /heartbeat", ok.clone()),
             ("GET /%68eartbeat?x=1", ok.clone()),
             ("POST /heartbeat", not_found.clone()),
+            ("HEAD /heartbeat", head_only.clone()),
+            ("HEAD /build-script", head_only.clone()),
+            ("HEAD /nothing", head_only.clone()),
             ("GET /exit?code=7", not_found.clone()),
             ("POST /exit?code=7", ok.clone()),
             ("POST /exit?code=7x", ok.clone()),

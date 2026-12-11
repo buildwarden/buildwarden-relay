@@ -108,7 +108,9 @@ An `https` `collector_url`: `500 relay start failed: collector_url: https needs 
 
 ## Guest replies the relay adds
 
-Each is text/plain with one line, per GUEST-56:
+Each is text/plain with one line, per GUEST-56. To a `HEAD`, as every reply
+of the relay's own (a reserved host's, the control plane's), it is the head
+alone, its `Content-Length` the line's (RFC 9112, section 6.3):
 
 | Where | Status | Body | When |
 |---|---|---|---|

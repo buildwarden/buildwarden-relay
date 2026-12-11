@@ -147,6 +147,20 @@ pub fn reply_bytes(status: u16, content_type: &str, body: &[u8], close: bool) ->
     out
 }
 
+/// A reply of the relay's own as sent to a `method` request: to a `HEAD`,
+/// its head alone with its `Content-Length` kept, since a response to
+/// `HEAD` has no content (RFC 9112, section 6.3) and a body would be read
+/// as the start of the next response on a kept connection.
+#[must_use]
+pub fn answering(method: &str, mut reply: Vec<u8>) -> Vec<u8> {
+    if method == "HEAD"
+        && let Some(end) = reply.windows(4).position(|w| w == b"\r\n\r\n")
+    {
+        reply.truncate(end + 4);
+    }
+    reply
+}
+
 /// The head of a reply of the relay's own, for a body of `len` bytes.
 #[must_use]
 pub fn head_bytes(status: u16, content_type: &str, len: u64, close: bool) -> Vec<u8> {
@@ -754,7 +768,10 @@ impl Proxy {
         let Ok(target) = target(request, sni) else {
             let _ = conn
                 .stream
-                .write_all(&reply(400, "the request names no host", true))
+                .write_all(&answering(
+                    &request.method,
+                    reply(400, "the request names no host", true),
+                ))
                 .await;
             return false;
         };
@@ -764,7 +781,8 @@ impl Proxy {
             return self.reserved(conn, request, &target, host).await;
         }
         if let Some(why) = self.gates.refusal() {
-            let _ = conn.stream.write_all(&reply(503, why, true)).await;
+            let refused = answering(&request.method, reply(503, why, true));
+            let _ = conn.stream.write_all(&refused).await;
             return false;
         }
         self.activity.touch();
@@ -787,16 +805,19 @@ impl Proxy {
         Ok(exchange)
     }
 
-    /// Answers with the relay's own reply, recorded as the response.
+    /// Answers a `method` request with the relay's own reply, recorded as
+    /// the response: to a `HEAD`, with no body.
     async fn own_reply(
         conn: &mut Conn,
         exchange: &Exchange<'_>,
+        method: &str,
         status: u16,
         body: &str,
         close: bool,
     ) -> Result<Keep, String> {
-        let bytes = reply(status, body, close);
-        let split = bytes.len() - body.len() - 1;
+        let full = reply(status, body, close);
+        let split = full.len() - body.len() - 1;
+        let bytes = answering(method, full);
         let block = HeaderBlock::from_bytes(bytes[..split].to_vec());
         exchange
             .head(&block, &response_fields(&block), true)
@@ -904,7 +925,7 @@ impl Proxy {
                 } else {
                     "malformed request"
                 };
-                return Self::own_reply(conn, &exchange, 400, why, true).await;
+                return Self::own_reply(conn, &exchange, &request.method, 400, why, true).await;
             }
         };
         let unreachable = "upstream unreachable";
@@ -915,7 +936,8 @@ impl Proxy {
                 self.unreachable(&target.url, &cause);
                 // A body the build has not sent leaves the connection unusable.
                 let close = framing != Framing::Empty;
-                return Self::own_reply(conn, &exchange, 502, unreachable, close).await;
+                return Self::own_reply(conn, &exchange, &request.method, 502, unreachable, close)
+                    .await;
             }
         };
         let continues = http::list(&request.fields, "expect")
@@ -948,7 +970,8 @@ impl Proxy {
                     &target.url,
                     "the upstream connection failed during the request body",
                 );
-                return Self::own_reply(conn, &exchange, 502, unreachable, true).await;
+                return Self::own_reply(conn, &exchange, &request.method, 502, unreachable, true)
+                    .await;
             }
         };
         if framing != Framing::Empty {
@@ -1024,7 +1047,8 @@ impl Proxy {
         };
         let (Some(response), Ok(framing)) = (response, framing.as_ref().map(|f| *f)) else {
             self.unreachable(url, framing.err().as_deref().unwrap_or_default());
-            let keep = Self::own_reply(conn, exchange, 502, unreachable, false).await?;
+            let keep =
+                Self::own_reply(conn, exchange, &request.method, 502, unreachable, false).await?;
             return Ok((keep, None));
         };
         let keep = http::keep_alive(request, &response.fields) && framing != Framing::UntilClose;
