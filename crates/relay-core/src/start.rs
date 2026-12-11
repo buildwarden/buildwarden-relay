@@ -15,18 +15,22 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use crate::claim::endpoint::Starter;
-use crate::claim::{Claim, Collector, Refusal};
+use sha2::{Digest as _, Sha256};
+
+use crate::claim::{Capture, Claim, Collector, Refusal};
 use crate::clock::Clock;
 use crate::collector::tunnel::Tunnel;
 use crate::collector::{Client, Http1, Transport};
 use crate::control::{Control, MAX_OUTPUT};
 use crate::dns::resolver::Resolver;
+use crate::hex;
 use crate::io::{BoxFuture, DatagramDialer, Dialer};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{self, Ledger};
+use crate::log::{Level, Log};
 use crate::proxy::{Activity, Complete, Gates, Guest, MAX_ARTIFACT, Proxy, Upstream};
 use crate::session::{Completion, Heartbeat, json_string};
-use crate::tls::{self, Authority, Interceptor};
+use crate::tls::{self, Authority, Interceptor, der};
 use crate::upstream::{Connector, Egress, Resolving};
 
 /// What a started relay serves, for the platform's listeners to run.
@@ -64,6 +68,8 @@ pub trait Platform: Send + Sync {
     fn datagrams(&self) -> Arc<dyn DatagramDialer>;
     /// The wall clock.
     fn clock(&self) -> Arc<dyn Clock>;
+    /// The relay's log.
+    fn log(&self) -> Arc<dyn Log>;
 }
 
 /// The build segment as the platform configured it.
@@ -76,6 +82,60 @@ pub struct Segment {
     /// (CLAIM-37), or the network of the address a vm-mode relay keeps
     /// (CLAIM-38). None in container mode.
     pub link: Option<(Ipv4Addr, u8)>,
+}
+
+/// What the log says of a claim taken: the collector and the capture
+/// mode, the resolvers, the upstream roots, the relay's address and build
+/// link, and the CA.
+fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
+    let collector = match &claim.collector {
+        Collector::Tunnel => "the tunnel".to_owned(),
+        Collector::Url(url) => format!("{}:{}", url.host, url.port),
+    };
+    let capture = match claim.capture {
+        Capture::Nothing => "none",
+        Capture::Headers => "headers",
+        Capture::Bodies => "bodies",
+        Capture::All => "all",
+    };
+    log.event(
+        Level::Info,
+        &format!("claimed: collector {collector}, capture {capture}"),
+    );
+    let resolvers: Vec<String> = claim.upstream_dns.iter().map(ToString::to_string).collect();
+    log.event(
+        Level::Info,
+        &format!("resolvers from the claim: {}", resolvers.join(", ")),
+    );
+    match &claim.upstream_roots {
+        None => log.event(Level::Info, "upstream TLS off (upstream_ca_certs null)"),
+        Some(roots) => {
+            let prints: Vec<String> = roots
+                .iter()
+                .map(|der| format!("SHA-256 {}", hex::lower(&Sha256::digest(der))))
+                .collect();
+            log.event(
+                Level::Info,
+                &format!("upstream roots: {}: {}", roots.len(), prints.join(", ")),
+            );
+        }
+    }
+    let link = segment
+        .link
+        .map_or_else(|| "none".to_owned(), |(net, len)| format!("{net}/{len}"));
+    log.event(
+        Level::Info,
+        &format!("relay address {}, build link {link}", segment.relay),
+    );
+    log.event(
+        Level::Info,
+        &format!(
+            "CA: ECDSA P-256, valid {} to {}, SHA-256 {}",
+            der::rfc3339(ca.not_before()),
+            der::rfc3339(ca.not_after()),
+            ca.fingerprint()
+        ),
+    );
 }
 
 /// The identity reply's body (CLAIM-33).
@@ -189,6 +249,12 @@ impl Start {
             .map(tls::upstream)
             .transpose()?;
         let gates = Gates::new(Arc::clone(&failed));
+        claimed(
+            &*self.platform.log(),
+            &claim,
+            segment,
+            interceptor.authority(),
+        );
         let upstream: Arc<dyn Upstream> = Arc::new(Connector::new(
             Arc::clone(&resolver),
             Arc::clone(&dialer),

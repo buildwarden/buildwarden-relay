@@ -1,28 +1,28 @@
 //! The relay's log: one event per line on the standard error,
 //! `<RFC 3339 UTC with milliseconds> <INFO|WARN|ERROR> <message>`, with no
-//! level control. The standard output carries nothing. WARN comes with the
-//! events that use it.
+//! level control. The standard output carries nothing.
 
 use std::io::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use relay_core::log::Level;
+use relay_core::log::Log;
 use relay_core::tls::der;
 
-/// An event's level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    /// What the relay did.
-    Info,
-    /// What stops the relay, or fails what was asked of it.
-    Error,
+fn name(level: Level) -> &'static str {
+    match level {
+        Level::Info => "INFO",
+        Level::Warn => "WARN",
+        Level::Error => "ERROR",
+    }
 }
 
-impl Level {
-    fn name(self) -> &'static str {
-        match self {
-            Level::Info => "INFO",
-            Level::Error => "ERROR",
-        }
+/// The log on the standard error, as relay-core writes to it.
+pub struct Stderr;
+
+impl Log for Stderr {
+    fn event(&self, level: Level, message: &str) {
+        event(level, message);
     }
 }
 
@@ -31,7 +31,7 @@ fn line(millis: u128, level: Level, message: &str) -> String {
     let seconds = u64::try_from(millis / 1000).unwrap_or(u64::MAX);
     let stamp = der::rfc3339(seconds);
     let stamp = stamp.strip_suffix('Z').unwrap_or(&stamp);
-    format!("{stamp}.{:03}Z {} {message}", millis % 1000, level.name())
+    format!("{stamp}.{:03}Z {} {message}", millis % 1000, name(level))
 }
 
 /// Writes `message` at `level`, now.
@@ -56,6 +56,6 @@ mod tests {
             line(1_800_000_000_999, Level::Error, "x"),
             "2027-01-15T08:00:00.999Z ERROR x"
         );
-        assert_eq!(line(0, Level::Info, "x"), "1970-01-01T00:00:00.000Z INFO x");
+        assert_eq!(line(0, Level::Warn, "x"), "1970-01-01T00:00:00.000Z WARN x");
     }
 }

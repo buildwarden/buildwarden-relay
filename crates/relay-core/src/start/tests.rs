@@ -11,6 +11,7 @@ use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal
 use crate::clock::{Clock, SystemClock};
 use crate::http;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
+use crate::log::{Level, Log};
 use crate::proxy::Conn;
 
 fn runtime() -> Runtime {
@@ -47,6 +48,17 @@ struct Fake {
     dialer: Arc<dyn Dialer>,
     refuse: bool,
     services: Mutex<Option<Services>>,
+    log: Arc<Lines>,
+}
+
+/// A log that keeps its lines.
+#[derive(Default)]
+struct Lines(Mutex<Vec<String>>);
+
+impl Log for Lines {
+    fn event(&self, level: Level, message: &str) {
+        self.0.lock().unwrap().push(format!("{level:?} {message}"));
+    }
 }
 
 impl Platform for Fake {
@@ -62,6 +74,10 @@ impl Platform for Fake {
                 })
             }
         })
+    }
+
+    fn log(&self) -> Arc<dyn Log> {
+        Arc::clone(&self.log) as Arc<dyn Log>
     }
 
     fn listen(&self, services: Services) -> BoxFuture<'_, Result<(), String>> {
@@ -145,6 +161,7 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
             dialer: Arc::new(Memory(tx)),
             refuse: false,
             services: Mutex::new(None),
+            log: Arc::default(),
         });
         let start = Start::new(Arc::clone(&platform) as Arc<dyn Platform>);
         let reply = start.start(claim(), None).await.unwrap();
@@ -159,6 +176,24 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         );
         let key = reply.rsplit_once("\"ledger_public_key\":\"").unwrap().1;
         assert_eq!(key.len(), 64 + 2, "{key}");
+
+        // The log says how the claim was read, and holds no token.
+        let lines = platform.log.0.lock().unwrap().clone();
+        assert_eq!(
+            lines[..4],
+            [
+                "Info claimed: collector 192.0.2.80:80, capture none",
+                "Info resolvers from the claim: 192.0.2.53",
+                "Info upstream TLS off (upstream_ca_certs null)",
+                "Info relay address 10.0.0.1, build link none",
+            ]
+        );
+        assert!(
+            lines[4].starts_with("Info CA: ECDSA P-256, valid "),
+            "{}",
+            lines[4]
+        );
+        assert_eq!(lines.len(), 5);
 
         // The services answer: the control plane's health.
         let services = platform.services.lock().unwrap().take().unwrap();
@@ -184,6 +219,7 @@ fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
             dialer: Arc::new(Memory(tx)),
             refuse: true,
             services: Mutex::new(None),
+            log: Arc::default(),
         });
         let start = Start::new(platform);
         let err = start.start(claim(), None).await.err().unwrap();
@@ -197,6 +233,7 @@ fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
             dialer: Arc::new(Memory(tx)),
             refuse: false,
             services: Mutex::new(None),
+            log: Arc::default(),
         });
         let mut tunnelled = claim();
         tunnelled.collector = Collector::Tunnel;

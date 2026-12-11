@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use relay_core::claim::{BuildLink, Claim, Refusal, inside, network};
 use relay_core::clock::{Clock, SystemClock};
 use relay_core::io::{BoxFuture, DatagramDialer, Dialer};
+use relay_core::log::Log;
 use relay_core::start::{Platform, Segment, Services};
 use tokio::net::UdpSocket;
 
@@ -177,6 +178,10 @@ impl Platform for Vm {
 
     fn clock(&self) -> Arc<dyn Clock> {
         Arc::new(SystemClock)
+    }
+
+    fn log(&self) -> Arc<dyn Log> {
+        Arc::new(super::log::Stderr)
     }
 }
 

@@ -14,6 +14,7 @@
 //!   names, context paths, exit codes and capture names;
 //! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing;
 //! - [`ledger`]: the ledger's bytes, hashed and signed (build-ledger v1);
+//! - [`log`]: the relay's log, which the platform writes;
 //! - [`dns`] and [`dhcp`]: the build link's DNS messages and address lease,
 //!   and their servers over the datagram traits;
 //! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
@@ -48,6 +49,7 @@ pub mod http;
 pub mod io;
 pub mod json;
 pub mod ledger;
+pub mod log;
 pub mod proxy;
 pub mod session;
 pub mod start;
