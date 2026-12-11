@@ -7,6 +7,8 @@
 //! `conformance build`, unprivileged, builds relay-native as a static
 //! release binary for the host's musl triple, checks that it is static (no
 //! `PT_INTERP`, no `DT_NEEDED`), stages it at `target/conformance/relay`,
+//! checks that it refuses each malformed launch with exit status 2 before
+//! it listens (FORM-29),
 //! builds the image `buildwarden-relay:conformance` when a target launches
 //! one, and builds each suite's command from its own pin module, with
 //! `GOWORK=off`. `conformance run`, as root where the targets need it, runs

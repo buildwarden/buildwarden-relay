@@ -56,7 +56,8 @@ sudo env "PATH=$PATH" target/debug/xtask conformance run
 ```
 
 `build`, as yourself, builds the relay as a static binary for the host's musl
-triple, stages it at `target/conformance/relay`, builds the image
+triple, stages it at `target/conformance/relay`, checks that it refuses each
+malformed launch (FORM-29) with exit status 2 before it listens, builds the image
 `buildwarden-relay:conformance` (`image/Dockerfile`), and builds each pinned
 suite. `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each

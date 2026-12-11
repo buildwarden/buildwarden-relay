@@ -1,8 +1,14 @@
 //! The relay as the conformance targets run it: relay-native built as a
 //! static release binary for the host's musl triple, staged at
 //! `target/conformance/relay`, and the OCI image that holds only it.
+//!
+//! Before the suites run, the staged binary goes through each launch
+//! refusal of FORM-29 ([`smoke`]): the relay crates cannot spawn a process,
+//! and the relay-release-forms launch cases need host mode.
 
+use std::net::TcpListener;
 use std::path::Path;
+use std::process::Command;
 
 use crate::Result;
 use crate::cmd::Cmd;
@@ -45,7 +51,148 @@ pub fn stage(root: &Path) -> Result {
     std::fs::copy(&built, &staged)
         .map_err(|e| format!("cannot stage {}: {e}", staged.display()))?;
     println!("conformance: staged {} (static)", staged.display());
-    Ok(())
+    smoke(&staged)
+}
+
+/// A launch the relay must refuse: its arguments, its claim token (`None`
+/// leaves `WARDEN_CLAIM_TOKEN` unset), and a line its refusal must hold.
+/// `{claim}` in an argument is a claim address this check holds bound.
+struct Refusal {
+    args: &'static [&'static str],
+    token: Option<&'static str>,
+    says: &'static str,
+}
+
+/// The usage block's first line, which every refusal ends with.
+const USAGE: &str = "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
+
+const REFUSALS: &[Refusal] = &[
+    Refusal {
+        args: &["--claim-addr={claim}", "--build-if=eth0"],
+        token: Some("tok"),
+        says: "relay: --mode is missing: give --mode=container or --mode=vm",
+    },
+    Refusal {
+        args: &["--mode=", "--claim-addr={claim}", "--build-if=eth0"],
+        token: Some("tok"),
+        says: "relay: --mode= is not a mode this binary runs: give container or vm",
+    },
+    Refusal {
+        args: &["--mode=host", "--claim-addr={claim}", "--fd=3"],
+        token: Some("tok"),
+        says: "relay: --mode=host: this binary does not run host mode",
+    },
+    Refusal {
+        args: &["--mode=vm", "--build-if=eth0"],
+        token: Some("tok"),
+        says: "relay: --claim-addr is missing: give --claim-addr=<address>:<port>",
+    },
+    Refusal {
+        args: &["--mode=vm", "--claim-addr=relay:8301", "--build-if=eth0"],
+        token: Some("tok"),
+        says: "relay: --claim-addr=relay:8301 is not <address>:<port> with a port from 1 to 65535",
+    },
+    Refusal {
+        args: &["--mode=container", "--claim-addr={claim}"],
+        token: Some("tok"),
+        says: "relay: --build-if is missing: container mode takes the build link's interface name",
+    },
+    Refusal {
+        args: &["--mode=vm", "--claim-addr={claim}", "--build-if="],
+        token: Some("tok"),
+        says: "relay: --build-if= is not an interface name",
+    },
+    Refusal {
+        args: &[
+            "--mode=vm",
+            "--claim-addr={claim}",
+            "--build-if=eth0",
+            "--fd=3",
+        ],
+        token: Some("tok"),
+        says: "relay: --fd is taken in host mode only",
+    },
+    Refusal {
+        args: &["--mode=vm", "--claim-addr={claim}", "--build-if=eth0"],
+        token: None,
+        says: "relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it",
+    },
+    Refusal {
+        args: &[
+            "--mode=container",
+            "--claim-addr={claim}",
+            "--build-if=eth0",
+        ],
+        token: Some(""),
+        says: "relay: WARDEN_CLAIM_TOKEN is empty",
+    },
+    Refusal {
+        args: &[
+            "--mode=container",
+            "--claim-addr={claim}",
+            "--build-if=eth0",
+        ],
+        token: Some("a token"),
+        says: "relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not",
+    },
+];
+
+/// Runs `relay` through each of [`REFUSALS`]: each must exit 2 with its
+/// line and the usage on the standard error and nothing on the standard
+/// output. The claim address the arguments name is held bound here
+/// throughout, so a relay that went on to serve would fail to bind it and
+/// exit 1: an exit of 2 shows it refused before listening.
+pub fn smoke(relay: &Path) -> Result {
+    let held = TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("cannot bind a loopback port for the launch check: {e}"))?;
+    let claim = held
+        .local_addr()
+        .map_err(|e| format!("cannot read the launch check's port: {e}"))?
+        .to_string();
+    let mut problems = Vec::new();
+    for refusal in REFUSALS {
+        let args: Vec<String> = refusal
+            .args
+            .iter()
+            .map(|a| a.replace("{claim}", &claim))
+            .collect();
+        let mut command = Command::new(relay);
+        command.args(&args).env_clear();
+        if let Some(token) = refusal.token {
+            command.env("WARDEN_CLAIM_TOKEN", token);
+        }
+        let shown = format!("relay {}", args.join(" "));
+        let output = command
+            .output()
+            .map_err(|e| format!("cannot run {}: {e}", relay.display()))?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let lines: Vec<&str> = stderr.lines().collect();
+        if output.status.code() != Some(2) {
+            problems.push(format!("`{shown}` exited {}, not 2", output.status));
+        } else if !lines.contains(&refusal.says) {
+            problems.push(format!(
+                "`{shown}` did not say {:?}: {stderr}",
+                refusal.says
+            ));
+        } else if !lines.contains(&USAGE) {
+            problems.push(format!("`{shown}` wrote no usage: {stderr}"));
+        } else if !output.stdout.is_empty() {
+            problems.push(format!("`{shown}` wrote to the standard output"));
+        }
+    }
+    drop(held);
+    if problems.is_empty() {
+        println!(
+            "conformance: the relay refused each of {} launches with exit 2",
+            REFUSALS.len()
+        );
+        Ok(())
+    } else {
+        Err(format!(
+            "the launch check (FORM-29):\n  {}",
+            problems.join("\n  ")
+        ))
+    }
 }
 
 /// Builds the image `tag` from the staged binary: `FROM scratch`, `/relay`
