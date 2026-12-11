@@ -1,7 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211194300-3f7ecc02f94a h1:2IIVlMdpodJf+hzZymj2KYr6K2ypaPjP8gcCy8CRVRA=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211194300-3f7ecc02f94a/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211201029-da21cc0c2da1 h1:xqKSs8wJuHxzEgRzUxKrEdKIImj0V0RwzaGtkJuUvGA=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211201029-da21cc0c2da1/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
 github.com/dlclark/regexp2 v1.11.0 h1:G/nrcoOa7ZXlpoa/91N3X7mM3r8eIlMBBJZvsz/mxKI=
 github.com/dlclark/regexp2 v1.11.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
