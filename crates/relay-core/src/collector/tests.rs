@@ -12,6 +12,7 @@ use crate::http::{self, Chunked, Framing};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{self, Ledger, Metadata};
+use crate::log::{Lines, Log};
 
 /// A dialer whose every stream's other end goes to the test.
 struct Memory(mpsc::UnboundedSender<DuplexStream>);
@@ -35,7 +36,15 @@ fn runtime() -> Runtime {
         .unwrap()
 }
 
-fn client(token: Option<&str>) -> (Client, mpsc::UnboundedReceiver<DuplexStream>) {
+type Streams = mpsc::UnboundedReceiver<DuplexStream>;
+
+fn client(token: Option<&str>) -> (Client, Streams) {
+    let (client, streams, _) = client_logged(token);
+    (client, streams)
+}
+
+/// A client, and the log it writes its failures to.
+fn client_logged(token: Option<&str>) -> (Client, Streams, Arc<Lines>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let transport = Http1::new(
         Arc::new(Memory(tx)),
@@ -43,7 +52,10 @@ fn client(token: Option<&str>) -> (Client, mpsc::UnboundedReceiver<DuplexStream>
         8080,
         "/base".into(),
     );
-    (Client::new(Arc::new(transport), token.map(Into::into)), rx)
+    let log = Arc::new(Lines::default());
+    let logged = Arc::clone(&log) as Arc<dyn Log>;
+    let client = Client::new(Arc::new(transport), token.map(Into::into), logged);
+    (client, rx, log)
 }
 
 /// A request as the collector read it: its head, its body with the
@@ -197,7 +209,7 @@ fn only_200_stores_an_output_and_no_redirect_is_followed() {
 #[test]
 fn a_signal_takes_200_or_204_and_waits_at_most_15_seconds() {
     runtime().block_on(async {
-        let (client, mut streams) = client(None);
+        let (client, mut streams, log) = client_logged(None);
         let collector = tokio::spawn(async move {
             let mut s = streams.recv().await.unwrap();
             let ready = receive(&mut s).await;
@@ -216,6 +228,11 @@ fn a_signal_takes_200_or_204_and_waits_at_most_15_seconds() {
             .unwrap_err();
         assert_eq!(start.elapsed(), Duration::from_secs(15));
         assert!(err.contains("no reply within 15 s"), "{err}");
+        // The failure is logged; the delivered signal is not.
+        assert_eq!(
+            log.lines(),
+            ["Warn collector: /v1/complete: no reply within 15 s"]
+        );
 
         let (ready, complete) = collector.await.unwrap();
         assert!(
@@ -237,7 +254,7 @@ fn a_signal_takes_200_or_204_and_waits_at_most_15_seconds() {
 #[test]
 fn an_input_streams_its_body_and_another_status_is_its_absence() {
     runtime().block_on(async {
-        let (client, mut streams) = client(None);
+        let (client, mut streams, log) = client_logged(None);
         tokio::spawn(async move {
             let mut s = streams.recv().await.unwrap();
             receive(&mut s).await;
@@ -259,6 +276,8 @@ fn an_input_streams_its_body_and_another_status_is_its_absence() {
         assert_eq!(body, b"abcde");
         let err = client.fetch("/v1/build-script").await.unwrap_err();
         assert!(err.ends_with("answered 404"), "{err}");
+        // An input's absence is no failure of the collector's.
+        assert_eq!(log.lines(), Vec::<String>::new());
     });
 }
 
@@ -279,7 +298,13 @@ fn the_writer_sends_each_record_in_order_and_waits_for_the_reply() {
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = ledger();
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(
+            l,
+            header,
+            upload,
+            Arc::clone(&failed),
+            Arc::new(Lines::default()),
+        );
         let meta = Metadata::http_open("GET", "http://example.test/", "HTTP/1.1");
         let channel = writer.open(Some(meta.clone())).await.unwrap();
         writer
@@ -311,7 +336,7 @@ fn the_writer_sends_each_record_in_order_and_waits_for_the_reply() {
 #[test]
 fn an_early_reply_fails_the_ledger_closed_with_no_record_asked_for() {
     runtime().block_on(async {
-        let (client, mut streams) = client(None);
+        let (client, mut streams, collector_log) = client_logged(None);
         let collector = tokio::spawn(async move {
             let mut s = streams.recv().await.unwrap();
             receive_head(&mut s).await;
@@ -325,7 +350,9 @@ fn an_early_reply_fails_the_ledger_closed_with_no_record_asked_for() {
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = ledger();
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let log = Arc::new(Lines::default());
+        let logged = Arc::clone(&log) as Arc<dyn Log>;
+        let writer = Writer::start(l, header, upload, Arc::clone(&failed), logged);
         let _s = collector.await.unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -338,6 +365,14 @@ fn an_early_reply_fails_the_ledger_closed_with_no_record_asked_for() {
         assert!(err.starts_with("ledger stream failed: "), "{err}");
         let err = writer.finish().await.unwrap_err();
         assert!(err.starts_with("ledger stream failed: "), "{err}");
+        // The collector's failure, once, and the fail-closed state.
+        assert_eq!(collector_log.lines(), [format!("Warn collector: {cause}")]);
+        assert_eq!(
+            log.lines(),
+            [format!(
+                "Error ledger stream failed: {cause}: everything recordable is refused"
+            )]
+        );
     });
 }
 
@@ -359,7 +394,13 @@ fn a_reset_or_another_status_at_the_end_fails_the_ledger() {
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = ledger();
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(
+            l,
+            header,
+            upload,
+            Arc::clone(&failed),
+            Arc::new(Lines::default()),
+        );
         let err = writer.finish().await.unwrap_err();
         assert!(err.ends_with("answered 507"), "{err}");
         assert!(failed.cause().is_some());
@@ -367,7 +408,13 @@ fn a_reset_or_another_status_at_the_end_fails_the_ledger() {
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = ledger();
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(
+            l,
+            header,
+            upload,
+            Arc::clone(&failed),
+            Arc::new(Lines::default()),
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(failed.cause().is_some());
         assert!(writer.open(None).await.is_err());
@@ -385,6 +432,7 @@ mod tunnel {
     use super::super::tunnel::Tunnel;
     use super::runtime;
     use crate::io::BoxStream;
+    use crate::log::Lines;
 
     /// A tunnel whose other end is an HTTP/2 server the test drives.
     async fn tunnel() -> (
@@ -399,7 +447,8 @@ mod tunnel {
             .unwrap();
         let server = server.await.unwrap().unwrap();
         let transport: Arc<dyn super::super::Transport> = tunnel.clone();
-        (Client::new(transport, Some("tok".into())), tunnel, server)
+        let client = Client::new(transport, Some("tok".into()), Arc::new(Lines::default()));
+        (client, tunnel, server)
     }
 
     #[test]

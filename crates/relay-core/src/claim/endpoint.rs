@@ -27,6 +27,7 @@ use super::{Claim, MAX_BODY, Mode, Refusal};
 use crate::collector::tunnel::Tunnel;
 use crate::http::{self, Chunked, Framing};
 use crate::io::{BoxFuture, BoxStream, Listener};
+use crate::log::{Level, Log};
 
 /// How long a request to the endpoint has, head and body (N9).
 pub const CLAIM_TIME: Duration = Duration::from_secs(30);
@@ -66,6 +67,7 @@ pub struct Endpoint {
     token: String,
     state: Mutex<State>,
     ended: watch::Sender<Option<Ended>>,
+    log: Arc<dyn Log>,
 }
 
 /// A reply: its status line's code and reason, its type and body.
@@ -193,15 +195,30 @@ enum Event {
 
 impl Endpoint {
     /// The endpoint of a relay in `mode` whose claim token is `token`
-    /// (FORM-29: a relay-native always has one).
+    /// (FORM-29: a relay-native always has one), logging each refusal to
+    /// `log`.
     #[must_use]
-    pub fn new(mode: Mode, token: String) -> Arc<Self> {
+    pub fn new(mode: Mode, token: String, log: Arc<dyn Log>) -> Arc<Self> {
         Arc::new(Self {
             mode,
             token,
             state: Mutex::new(State::default()),
             ended: watch::channel(None).0,
+            log,
         })
+    }
+
+    /// The refusal `status` with `body`, logged with its reason: an error
+    /// when it spends the relay (`500`), else a warning.
+    fn refuse(&self, status: u16, body: &str) -> Vec<u8> {
+        let level = if status >= 500 {
+            Level::Error
+        } else {
+            Level::Warn
+        };
+        self.log
+            .event(level, &format!("claim request refused: {status} {body}"));
+        reply(status, body)
     }
 
     /// Serves the endpoint on `listener` until a claim is answered `200` or
@@ -244,7 +261,7 @@ impl Endpoint {
     /// Answers one connection's request.
     async fn handle(&self, mut stream: BoxStream, starter: &dyn Starter) -> io::Result<()> {
         let deadline = Instant::now() + CLAIM_TIME;
-        let late = || reply(400, "invalid claim: not received in time");
+        let late = || self.refuse(400, "invalid claim: not received in time");
         let (request, rest) = match tokio::time::timeout_at(deadline, read_head(&mut stream)).await
         {
             Err(_) => return stream.write_all(&late()).await,
@@ -253,18 +270,18 @@ impl Endpoint {
                 Head::Closed => return Ok(()),
                 Head::Malformed(why) => {
                     return stream
-                        .write_all(&reply(400, &format!("malformed request: {why}")))
+                        .write_all(&self.refuse(400, &format!("malformed request: {why}")))
                         .await;
                 }
             },
         };
         let path = request.target.split('?').next().unwrap_or_default();
         let answer = if !matches!(path, "/v1/tunnel" | "/v1/claim") {
-            reply(404, "not found")
+            self.refuse(404, "not found")
         } else if request.method != "POST" {
-            reply(405, "POST only")
+            self.refuse(405, "POST only")
         } else if !self.authorized(&request) {
-            reply(401, "unauthorized")
+            self.refuse(401, "unauthorized")
         } else if path == "/v1/tunnel" {
             return self.tunnel(stream, &request, rest).await;
         } else {
@@ -295,7 +312,9 @@ impl Endpoint {
     ) -> io::Result<()> {
         let mut state = self.state.lock().await;
         if state.tunnel_taken || state.processing || state.done {
-            return stream.write_all(&reply(409, "tunnel already open")).await;
+            return stream
+                .write_all(&self.refuse(409, "tunnel already open"))
+                .await;
         }
         let upgrade = http::connection_has(&request.fields, "upgrade")
             && http::values(&request.fields, "upgrade")
@@ -304,7 +323,7 @@ impl Endpoint {
             && http::request_framing(request) == Ok(Framing::Empty);
         if !upgrade {
             return stream
-                .write_all(&reply(400, "invalid claim: not a tunnel upgrade"))
+                .write_all(&self.refuse(400, "invalid claim: not a tunnel upgrade"))
                 .await;
         }
         state.tunnel_taken = true;
@@ -332,12 +351,12 @@ impl Endpoint {
         let tunnel = {
             let mut state = self.state.lock().await;
             if state.processing || state.done {
-                return Ok(Some(reply(409, "already claimed")));
+                return Ok(Some(self.refuse(409, "already claimed")));
             }
             state.processing = true;
             state.tunnel.clone()
         };
-        let refused = |r: &Refusal| reply(r.status(), &r.to_string());
+        let refused = |r: &Refusal| self.refuse(r.status(), &r.to_string());
         let body = match http::request_framing(request) {
             Err(e) => Ok(Ok(Err(e.to_string()))),
             Ok(framing) => {

@@ -72,11 +72,12 @@ What is logged:
 - At the claim:
   - the collector (the tunnel, or the URL's host) and the capture mode;
   - the resolvers ("from the claim");
-  - the upstream roots, as a count plus each root's SHA-256 fingerprint and subject, or `upstream TLS off (upstream_ca_certs null)`;
+  - the upstream roots, as a count plus each root's SHA-256 fingerprint, or `upstream TLS off (upstream_ca_certs null)`;
   - the relay's address and build link;
   - the CA's algorithm, dates and fingerprint.
 - Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause.
-- Resolver timeouts. Collector failures.
+- Each handshake refused on 443: no SNI, or past the CA's not-after (once).
+- Each resolver that times out or fails. Each collector failure, once per request; an input the collector answers 404 is absent, not failed. A failed ledger stream, as an error.
 - At completion: the exit code, and whether the ledger and the completion were delivered.
 
 Never logged: either token, `Authorization` or `Cookie` values, or any body.

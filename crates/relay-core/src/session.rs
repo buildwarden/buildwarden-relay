@@ -6,7 +6,8 @@
 //! it, and only then sends `complete` (COLLIN-35), whose `error` names a
 //! ledger failure (Decision 12), the build running past the CA (N19) and an
 //! exit code that could not be read (N21), joined by `; `. A signal that is
-//! not delivered changes nothing (COLLIN-33, COLLIN-34).
+//! not delivered changes nothing (COLLIN-33, COLLIN-34). The log says the
+//! exit code, and whether the ledger and the completion were delivered.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +20,7 @@ use crate::clock::Clock;
 use crate::collector::Client;
 use crate::io::BoxFuture;
 use crate::ledger::writer::Writer;
+use crate::log::Level;
 use crate::proxy::{Activity, Complete, Gates};
 use crate::tls::{Interceptor, der};
 
@@ -172,6 +174,23 @@ impl Completion {
         // The completion's reply is not waited on beyond the signal's bound,
         // and its failure changes nothing (COLLIN-34).
         let sent = self.client.signal("/v1/complete", Some(body)).await;
+        let ledger = match &finished {
+            Ok(()) => "the ledger finished and acknowledged".to_owned(),
+            Err(why) => format!("the ledger not finished: {why}"),
+        };
+        let delivered = match &sent {
+            Ok(()) => "the completion delivered".to_owned(),
+            Err(why) => format!("the completion not delivered: {why}"),
+        };
+        let level = if finished.is_ok() && sent.is_ok() {
+            Level::Info
+        } else {
+            Level::Error
+        };
+        self.client.log().event(
+            level,
+            &format!("completed with exit code {code}: {ledger}, {delivered}"),
+        );
         let ended = match (finished, sent) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(why), _) => Err(format!("the ledger was not finished: {why}")),

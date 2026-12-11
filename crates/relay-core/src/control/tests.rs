@@ -10,6 +10,7 @@ use crate::collector::{Client, Http1};
 use crate::http::{self, Chunked};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::FailClosed;
+use crate::log::Lines;
 use crate::proxy::{Complete, Conn, TEXT, reply, reply_bytes};
 
 fn runtime() -> Runtime {
@@ -57,7 +58,7 @@ fn control(limit: u64) -> Harness {
 fn control_failing(limit: u64, failed: Arc<FailClosed>) -> Harness {
     let (tx, rx) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
-    let client = Client::new(Arc::new(transport), None);
+    let client = Client::new(Arc::new(transport), None, Arc::new(Lines::default()));
     let done = Arc::new(Done::default());
     let complete = Arc::clone(&done) as Arc<dyn Complete>;
     let control = Control::new(client, b"PEM\n".to_vec(), complete, failed, limit);

@@ -7,9 +7,14 @@
 //! With a build link every address inside it is refused, the relay's own
 //! included; in container mode nothing is (the driver's to bound). A claim
 //! with no upstream roots refuses every upstream TLS connection.
+//!
+//! Each connection opened is logged: the host, the address and port, and
+//! over TLS the version, group and suite of a handshake whose certificate
+//! was verified. A connection that fails is the proxy's to log, with the
+//! `502` it answers.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +24,7 @@ use tokio_rustls::TlsConnector;
 
 use crate::dns::resolver::Resolver;
 use crate::io::{BoxFuture, BoxStream, Dialer};
+use crate::log::{Level, Log};
 use crate::proxy::Upstream;
 
 /// How long a connection to one address has (O3).
@@ -52,24 +58,27 @@ pub struct Connector {
     dialer: Arc<dyn Dialer>,
     egress: Egress,
     tls: Option<Arc<ClientConfig>>,
+    log: Arc<dyn Log>,
 }
 
 impl Connector {
     /// A connector resolving through `resolver`, dialing through `dialer`,
     /// refusing by `egress`, with the claim's TLS configuration, `None` when
-    /// it gave no roots.
+    /// it gave no roots, and logging each connection to `log`.
     #[must_use]
     pub fn new(
         resolver: Arc<Resolver>,
         dialer: Arc<dyn Dialer>,
         egress: Egress,
         tls: Option<Arc<ClientConfig>>,
+        log: Arc<dyn Log>,
     ) -> Self {
         Self {
             resolver,
             dialer,
             egress,
             tls,
+            log,
         }
     }
 
@@ -90,15 +99,20 @@ impl Connector {
                 .await
             {
                 Ok(Ok(s)) => {
-                    stream = Some(s);
+                    stream = Some((s, addr));
                     break;
                 }
                 Ok(Err(e)) => why = format!("{addr}:{port}: {e}"),
                 Err(_) => why = format!("{addr}:{port}: no connection within 10 s"),
             }
         }
-        let stream = stream.ok_or(why)?;
+        let (stream, addr) = stream.ok_or(why)?;
+        let at = SocketAddr::new(addr, port);
         let Some(config) = config else {
+            self.log.event(
+                Level::Info,
+                &format!("upstream {host}:{port} at {at}: HTTP"),
+            );
             return Ok(stream);
         };
         let bare = host
@@ -109,7 +123,25 @@ impl Connector {
             .map_err(|e| format!("{host} is not a TLS server name: {e}"))?;
         let handshake = TlsConnector::from(config).connect(name, stream);
         match tokio::time::timeout(HANDSHAKE_TIME, handshake).await {
-            Ok(Ok(tls)) => Ok(Box::new(tls)),
+            Ok(Ok(tls)) => {
+                let (_, session) = tls.get_ref();
+                let version = session
+                    .protocol_version()
+                    .map_or_else(|| "?".to_owned(), |v| format!("{v:?}"));
+                let group = session
+                    .negotiated_key_exchange_group()
+                    .map_or_else(|| "?".to_owned(), |g| format!("{:?}", g.name()));
+                let suite = session
+                    .negotiated_cipher_suite()
+                    .map_or_else(|| "?".to_owned(), |s| format!("{:?}", s.suite()));
+                self.log.event(
+                    Level::Info,
+                    &format!(
+                        "upstream {host}:{port} at {at}: {version}, group {group}, suite {suite}, certificate verified"
+                    ),
+                );
+                Ok(Box::new(tls))
+            }
             Ok(Err(e)) => Err(format!("{host}: TLS: {e}")),
             Err(_) => Err(format!("{host}: no TLS handshake within 10 s")),
         }

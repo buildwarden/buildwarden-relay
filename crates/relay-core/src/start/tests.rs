@@ -11,7 +11,7 @@ use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal
 use crate::clock::{Clock, SystemClock};
 use crate::http;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
-use crate::log::{Level, Log};
+use crate::log::{Lines, Log};
 use crate::proxy::Conn;
 
 fn runtime() -> Runtime {
@@ -49,16 +49,6 @@ struct Fake {
     refuse: bool,
     services: Mutex<Option<Services>>,
     log: Arc<Lines>,
-}
-
-/// A log that keeps its lines.
-#[derive(Default)]
-struct Lines(Mutex<Vec<String>>);
-
-impl Log for Lines {
-    fn event(&self, level: Level, message: &str) {
-        self.0.lock().unwrap().push(format!("{level:?} {message}"));
-    }
 }
 
 impl Platform for Fake {
@@ -178,7 +168,7 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         assert_eq!(key.len(), 64 + 2, "{key}");
 
         // The log says how the claim was read, and holds no token.
-        let lines = platform.log.0.lock().unwrap().clone();
+        let lines = platform.log.lines();
         assert_eq!(
             lines[..4],
             [

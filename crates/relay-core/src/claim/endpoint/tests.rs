@@ -9,6 +9,7 @@ use super::{CLAIM_TIME, Ended, Endpoint, Starter};
 use crate::claim::{Claim, Mode, Refusal};
 use crate::collector::tunnel::Tunnel;
 use crate::io::{BoxFuture, BoxStream, Listener};
+use crate::log::{Lines, Log};
 
 /// A listener whose streams the test opens.
 struct Memory(tokio::sync::Mutex<mpsc::UnboundedReceiver<DuplexStream>>);
@@ -66,11 +67,17 @@ struct Relay {
     connect: mpsc::UnboundedSender<DuplexStream>,
     served: tokio::task::JoinHandle<std::io::Result<Ended>>,
     starter: Arc<Script>,
+    log: Arc<Lines>,
 }
 
 fn relay(starter: Script) -> Relay {
     let (connect, accepted) = mpsc::unbounded_channel();
-    let endpoint = Endpoint::new(Mode::Container, "tok".into());
+    let log = Arc::new(Lines::default());
+    let endpoint = Endpoint::new(
+        Mode::Container,
+        "tok".into(),
+        Arc::clone(&log) as Arc<dyn Log>,
+    );
     let starter = Arc::new(starter);
     let s: Arc<dyn Starter> = starter.clone();
     let served = tokio::spawn(async move {
@@ -81,6 +88,7 @@ fn relay(starter: Script) -> Relay {
         connect,
         served,
         starter,
+        log,
     }
 }
 
@@ -178,6 +186,19 @@ fn a_400_leaves_the_relay_claimable_and_a_500_spends_it() {
         );
         let got = relay.ask(&post("/v1/claim", AUTH, CLAIM)).await;
         assert_eq!(status(&got), ("500", "relay start failed: collector: no\n"));
+        // Each refusal is logged with its reason.
+        let lines = relay.log.lines();
+        assert!(
+            lines[0].starts_with("Warn claim request refused: 400 invalid claim: "),
+            "{lines:?}"
+        );
+        assert_eq!(
+            lines[1..],
+            [
+                "Warn claim request refused: 400 claim refused: --build-if=eth0 holds no IPv4 address",
+                "Error claim request refused: 500 relay start failed: collector: no",
+            ]
+        );
         assert_eq!(
             relay.served.await.unwrap().unwrap(),
             Ended::Spent("collector: no".into())

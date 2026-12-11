@@ -106,17 +106,15 @@ async fn run(launch: args::Launch) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let endpoint = Endpoint::new(mode, launch.token);
+    let endpoint = Endpoint::new(mode, launch.token, Arc::new(log::Stderr));
     match endpoint.serve(listener.as_ref(), starter).await {
         Ok(Ended::Claimed) => {
             // The build is served until the relay is stopped.
             std::future::pending::<()>().await;
             ExitCode::SUCCESS
         }
-        Ok(Ended::Spent(why)) => {
-            log::event(Level::Error, &why);
-            ExitCode::FAILURE
-        }
+        // The endpoint has logged the 500 and why.
+        Ok(Ended::Spent(_)) => ExitCode::FAILURE,
         Err(e) => {
             log::event(Level::Error, &format!("the claim endpoint: {e}"));
             ExitCode::FAILURE

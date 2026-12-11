@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::{Channel, Kind, Ledger, Metadata, Payload};
 use crate::claim::Environment;
 use crate::collector::Upload;
+use crate::log::{Level, Log};
 
 /// How many requests wait for the writer.
 const QUEUE: usize = 64;
@@ -63,11 +64,19 @@ pub struct Writer {
 
 impl Writer {
     /// Starts the writer: it sends `header`, then each record asked for,
-    /// through `upload`, and sets `failed` when the upload fails.
+    /// through `upload`, and sets `failed` when the upload fails, which it
+    /// logs to `log`.
     #[must_use]
-    pub fn start(ledger: Ledger, header: Vec<u8>, upload: Upload, failed: Arc<FailClosed>) -> Self {
+    pub fn start(
+        ledger: Ledger,
+        header: Vec<u8>,
+        upload: Upload,
+        failed: Arc<FailClosed>,
+        log: Arc<dyn Log>,
+    ) -> Self {
         let (ops, queue) = mpsc::channel(QUEUE);
-        tokio::spawn(run(ledger, header, upload, queue, Arc::clone(&failed)));
+        let failing = Arc::clone(&failed);
+        tokio::spawn(run(ledger, header, upload, queue, failing, log));
         Self { ops, failed }
     }
 
@@ -150,6 +159,7 @@ async fn run(
     mut upload: Upload,
     mut queue: mpsc::Receiver<Op>,
     failed: Arc<FailClosed>,
+    log: Arc<dyn Log>,
 ) {
     let mut result = upload.send(header).await;
     while result.is_ok() {
@@ -200,6 +210,10 @@ async fn run(
         };
     }
     if let Err(why) = result {
+        log.event(
+            Level::Error,
+            &format!("ledger stream failed: {why}: everything recordable is refused"),
+        );
         failed.fail(why);
     }
     // Every later request is refused: dropping the queue answers each.

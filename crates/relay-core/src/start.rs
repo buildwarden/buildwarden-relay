@@ -173,6 +173,7 @@ impl Start {
         claim: &Claim,
         tunnel: Option<Arc<Tunnel>>,
         dialer: &Arc<dyn Dialer>,
+        log: Arc<dyn Log>,
     ) -> Result<Client, String> {
         let transport: Arc<dyn Transport> = match (&claim.collector, tunnel) {
             (Collector::Tunnel, Some(tunnel)) => tunnel,
@@ -184,7 +185,7 @@ impl Start {
                 url.base_path.clone(),
             )),
         };
-        Ok(Client::new(transport, claim.collector_token.clone()))
+        Ok(Client::new(transport, claim.collector_token.clone(), log))
     }
 
     /// The ledger: its key, its stream, and the environment before its
@@ -202,7 +203,8 @@ impl Start {
         let public_key = crate::hex::lower(&ledger.public_key());
         let upload = client.upload("/v1/ledger", false).await?;
         let failed = Arc::new(FailClosed::default());
-        let writer = Writer::start(ledger, header, upload, Arc::clone(&failed));
+        let log = Arc::clone(client.log());
+        let writer = Writer::start(ledger, header, upload, Arc::clone(&failed), log);
         if let Some(environment) = claim.environment.clone() {
             client
                 .store("PUT", "/v1/environment", "", environment.payload.clone())
@@ -220,6 +222,7 @@ impl Start {
     ) -> Result<Vec<u8>, String> {
         let relay = segment.relay;
         let dialer = self.platform.dialer();
+        let log = self.platform.log();
         // The resolvers come first: a collector_url's name is theirs to
         // resolve (CLAIM-31).
         let mut first_id = [0; 2];
@@ -229,10 +232,11 @@ impl Start {
             self.platform.datagrams(),
             Arc::clone(&dialer),
             u16::from_be_bytes(first_id),
+            Arc::clone(&log),
         );
         let to_collector: Arc<dyn Dialer> =
             Arc::new(Resolving::new(Arc::clone(&resolver), Arc::clone(&dialer)));
-        let client = Self::client(&claim, tunnel, &to_collector)?;
+        let client = Self::client(&claim, tunnel, &to_collector, Arc::clone(&log))?;
         let (writer, failed, public_key) = Self::ledger(&claim, &client).await?;
 
         // The CA, and the services over it.
@@ -241,7 +245,13 @@ impl Start {
         let pem = authority.pem().to_owned();
         let ca_pem = pem.as_bytes().to_vec();
         let ca_crl = authority.crl().to_vec();
-        let interceptor = Interceptor::new(authority, Arc::clone(&clock), Box::new(|_| {}));
+        // A refused handshake is logged (O8, N19).
+        let refusals = Arc::clone(&log);
+        let interceptor = Interceptor::new(
+            authority,
+            Arc::clone(&clock),
+            Box::new(move |refused| refusals.event(Level::Warn, &refused.to_string())),
+        );
         let intercept = interceptor.server_config()?;
         let roots = claim
             .upstream_roots
@@ -249,17 +259,13 @@ impl Start {
             .map(tls::upstream)
             .transpose()?;
         let gates = Gates::new(Arc::clone(&failed));
-        claimed(
-            &*self.platform.log(),
-            &claim,
-            segment,
-            interceptor.authority(),
-        );
+        claimed(&*log, &claim, segment, interceptor.authority());
         let upstream: Arc<dyn Upstream> = Arc::new(Connector::new(
             Arc::clone(&resolver),
             Arc::clone(&dialer),
             Egress { link: segment.link },
             roots,
+            Arc::clone(&log),
         ));
         let completion = Completion::new(
             client.clone(),

@@ -10,6 +10,7 @@ use super::{Connector, Egress, Resolving};
 use crate::clock::{Clock, SystemClock};
 use crate::dns::resolver::Resolver;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
+use crate::log::{Lines, Log};
 use crate::proxy::Upstream;
 use crate::tls::{self, Authority, Interceptor};
 
@@ -72,7 +73,10 @@ impl Dialer for Memory {
 
 type Dialed = mpsc::UnboundedReceiver<(String, u16, DuplexStream)>;
 
-fn connector(egress: Egress, tls: Option<Arc<rustls::ClientConfig>>) -> (Connector, Dialed) {
+fn connector(
+    egress: Egress,
+    tls: Option<Arc<rustls::ClientConfig>>,
+) -> (Connector, Dialed, Arc<Lines>) {
     let (tx, streams) = mpsc::unbounded_channel();
     let memory: Arc<dyn Dialer> = Arc::new(Memory(tx));
     let resolver = Resolver::new(
@@ -80,8 +84,15 @@ fn connector(egress: Egress, tls: Option<Arc<rustls::ClientConfig>>) -> (Connect
         Arc::new(Udp),
         Arc::clone(&memory),
         1,
+        Arc::new(Lines::default()),
     );
-    (Connector::new(resolver, memory, egress, tls), streams)
+    let log = Arc::new(Lines::default());
+    let logged = Arc::clone(&log) as Arc<dyn Log>;
+    (
+        Connector::new(resolver, memory, egress, tls, logged),
+        streams,
+        log,
+    )
 }
 
 fn link() -> Egress {
@@ -93,7 +104,7 @@ fn link() -> Egress {
 #[test]
 fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_one() {
     runtime().block_on(async {
-        let (c, mut dialed) = connector(link(), None);
+        let (c, mut dialed, _) = connector(link(), None);
         for host in ["10.0.0.1", "10.0.0.200", "both.test"] {
             let err = c.connect(host, 80, false).await.err().unwrap();
             assert!(err.contains("is refused"), "{host}: {err}");
@@ -105,8 +116,12 @@ fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_on
         assert_eq!((host.as_str(), port), ("2001:db8::1", 8080));
 
         // In container mode nothing is refused.
-        let (c, mut dialed) = connector(Egress::default(), None);
+        let (c, mut dialed, log) = connector(Egress::default(), None);
         c.connect("both.test", 80, false).await.unwrap();
+        assert_eq!(
+            log.lines(),
+            ["Info upstream both.test:80 at 203.0.113.1:80: HTTP"]
+        );
         let (host, _, _) = dialed.recv().await.unwrap();
         assert_eq!(host, "203.0.113.1");
         assert!(!Egress::default().refuses(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
@@ -116,7 +131,7 @@ fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_on
 #[test]
 fn tls_needs_the_claims_roots_and_is_checked_against_them() {
     runtime().block_on(async {
-        let (c, mut dialed) = connector(Egress::default(), None);
+        let (c, mut dialed, _) = connector(Egress::default(), None);
         let err = c.connect("203.0.113.9", 443, true).await.err().unwrap();
         assert_eq!(err, "the claim gave no upstream roots");
         assert!(dialed.try_recv().is_err());
@@ -127,7 +142,8 @@ fn tls_needs_the_claims_roots_and_is_checked_against_them() {
         let roots = vec![authority.der().to_vec()];
         let origin = Interceptor::new(authority, clock, Box::new(|_| {}));
         let config = origin.server_config().unwrap();
-        let (c, mut dialed) = connector(Egress::default(), Some(tls::upstream(&roots).unwrap()));
+        let (c, mut dialed, log) =
+            connector(Egress::default(), Some(tls::upstream(&roots).unwrap()));
         let origin_side = tokio::spawn(async move {
             let (_, port, far) = dialed.recv().await.unwrap();
             assert_eq!(port, 443);
@@ -149,6 +165,15 @@ fn tls_needs_the_claims_roots_and_is_checked_against_them() {
         up.read_exact(&mut got).await.unwrap();
         assert_eq!(&got, b"pong");
         assert_eq!(&origin_side.await.unwrap(), b"ping");
+        // The connection is logged with its handshake.
+        let lines = log.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with("Info upstream origin.test:443 at 203.0.113.1:443: TLSv1_3, group X25519MLKEM768, suite TLS13_"),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[0].ends_with(", certificate verified"), "{}", lines[0]);
     });
 }
 
@@ -162,6 +187,7 @@ fn a_collector_name_is_reached_at_what_the_claims_resolvers_give() {
             Arc::new(Udp),
             Arc::clone(&memory),
             1,
+            Arc::new(Lines::default()),
         );
         let resolving = Resolving::new(resolver, memory);
         resolving.dial("collector.test", 8080).await.unwrap();

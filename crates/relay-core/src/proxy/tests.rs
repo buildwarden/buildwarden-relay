@@ -15,6 +15,7 @@ use crate::http::{self, Chunked, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{self, Hasher, Kind, Ledger, Metadata, Payload};
+use crate::log::{Lines, Log};
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -129,6 +130,8 @@ struct Harness {
     /// The collector's end of each request but the ledger's.
     inputs: mpsc::UnboundedReceiver<DuplexStream>,
     collector: JoinHandle<Vec<u8>>,
+    /// The relay's log.
+    log: Arc<Lines>,
 }
 
 fn key() -> Box<dyn ledger::Signer> {
@@ -146,7 +149,8 @@ async fn harness_with(artifact_limit: u64) -> Harness {
 async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
     let (tx, mut streams) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
-    let client = Client::new(Arc::new(transport), None);
+    let log = Arc::new(Lines::default());
+    let client = Client::new(Arc::new(transport), None, Arc::clone(&log) as Arc<dyn Log>);
     let (to_test, inputs) = mpsc::unbounded_channel();
     let collector = tokio::spawn(async move {
         let ledger = streams.recv().await.unwrap();
@@ -160,7 +164,13 @@ async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
     let failed = Arc::new(FailClosed::default());
     let upload = client.upload("/v1/ledger", false).await.unwrap();
     let (l, header) = Ledger::start(key(), None);
-    let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+    let writer = Writer::start(
+        l,
+        header,
+        upload,
+        Arc::clone(&failed),
+        Arc::new(Lines::default()),
+    );
     let gates = Gates::new(failed);
     let (tx, upstreams) = mpsc::unbounded_channel();
     let activity = Arc::new(Count::default());
@@ -189,6 +199,7 @@ async fn harness_capturing(artifact_limit: u64, capture: Capture) -> Harness {
         upstreams,
         inputs,
         collector,
+        log,
     }
 }
 
@@ -492,6 +503,14 @@ fn connect_upgrade_and_an_unreachable_upstream_get_recorded_replies() {
             let split = reply.len() - body.len();
             blocks.push((req, method, url, status, body, reply[..split].to_vec()));
         }
+        // The 502 is logged with its cause.
+        let lines = h.log.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with("Warn 502 for http://unreachable.test/: "),
+            "{}",
+            lines[0]
+        );
         for (req, method, url, status, body, block) in &blocks {
             steps.push(Step::Open(method, url, "HTTP/1.1"));
             steps.push(Step::Out(req, headers(req, false)));
@@ -670,6 +689,10 @@ fn a_status_outside_100_to_599_is_a_recorded_502() {
         drop(build);
         served.await.unwrap();
 
+        assert_eq!(
+            h.log.lines(),
+            ["Warn 502 for http://example.test/: the upstream's status 600 is out of range"]
+        );
         let body = b"upstream unreachable\n";
         let block = &reply[..reply.len() - body.len()];
         let steps = [

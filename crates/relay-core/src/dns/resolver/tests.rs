@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use super::Resolver;
 use crate::dns::{TYPE_A, query};
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
+use crate::log::{Lines, Log};
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -32,6 +33,7 @@ enum Server {
 struct Net {
     servers: HashMap<Ipv4Addr, Server>,
     asked: Mutex<Vec<(Ipv4Addr, &'static str)>>,
+    log: Arc<Lines>,
 }
 
 /// The answer to `query` holding those of `addrs` of its type.
@@ -136,6 +138,7 @@ fn resolvers(servers: &[(Ipv4Addr, Server)]) -> (Arc<Resolver>, Arc<Net>) {
     let net = Arc::new(Net {
         servers: servers.iter().cloned().collect(),
         asked: Mutex::new(Vec::new()),
+        log: Arc::default(),
     });
     let order = servers.iter().map(|(ip, _)| *ip).collect();
     let resolver = Resolver::new(
@@ -143,6 +146,7 @@ fn resolvers(servers: &[(Ipv4Addr, Server)]) -> (Arc<Resolver>, Arc<Net>) {
         Arc::new(Udp(Arc::clone(&net))),
         Arc::new(Tcp(Arc::clone(&net))),
         100,
+        Arc::clone(&net.log) as Arc<dyn Log>,
     );
     (resolver, net)
 }
@@ -173,6 +177,11 @@ fn a_lookup_asks_the_next_resolver_after_5_seconds_and_puts_ipv4_first() {
         assert_eq!(
             *net.asked.lock().unwrap(),
             [(S1, "udp"), (S2, "udp"), (S1, "udp"), (S2, "udp")]
+        );
+        // Each timeout is logged.
+        assert_eq!(
+            net.log.lines(),
+            ["Warn resolver 192.0.2.1 did not answer within 5 s"; 2]
         );
         assert_eq!(
             resolver.lookup("[2001:db8::2]").await.unwrap(),

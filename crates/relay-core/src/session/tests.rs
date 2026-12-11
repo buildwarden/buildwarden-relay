@@ -13,6 +13,7 @@ use crate::http::{self, Chunked, Framing};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{self, Ledger};
+use crate::log::{Lines, Log};
 use crate::proxy::{Activity, Complete, Gates};
 use crate::tls::{Authority, Interceptor, der};
 
@@ -38,9 +39,17 @@ impl Dialer for Memory {
 }
 
 fn client() -> (Client, mpsc::UnboundedReceiver<DuplexStream>) {
+    let (client, rx, _) = client_logged();
+    (client, rx)
+}
+
+/// A client, and the log it and the completion write to.
+fn client_logged() -> (Client, mpsc::UnboundedReceiver<DuplexStream>, Arc<Lines>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
-    (Client::new(Arc::new(transport), None), rx)
+    let log = Arc::new(Lines::default());
+    let logged = Arc::clone(&log) as Arc<dyn Log>;
+    (Client::new(Arc::new(transport), None, logged), rx, log)
 }
 
 /// A request at the collector's end: its head and its body, decoded.
@@ -141,12 +150,12 @@ impl Clock for Fixed {
 #[test]
 fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
     runtime().block_on(async {
-        let (client, mut collector) = client();
+        let (client, mut collector, log) = client_logged();
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) =
             Ledger::start(ledger::signer("ed25519-sha512", &[7; 32]).unwrap(), None);
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(l, header, upload, Arc::clone(&failed), Arc::new(Lines::default()));
         let gates = Gates::new(failed);
         let now = 1_800_000_000;
         let clock = Arc::new(Fixed(AtomicU64::new(now)));
@@ -194,6 +203,10 @@ fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
         // A ledger finished and acknowledged and a completion delivered: a
         // stop then exits 0, whatever the build's own errors.
         assert_eq!(completion.ended(), Some(Ok(())));
+        assert_eq!(
+            log.lines(),
+            ["Info completed with exit code 1: the ledger finished and acknowledged, the completion delivered"]
+        );
 
         // Once only.
         completion.complete(0, None).await;
@@ -209,7 +222,13 @@ fn a_failed_ledger_is_named_in_the_completion_and_in_how_it_ended() {
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = Ledger::start(ledger::signer("ed25519-sha512", &[7; 32]).unwrap(), None);
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(
+            l,
+            header,
+            upload,
+            Arc::clone(&failed),
+            Arc::new(Lines::default()),
+        );
         let gates = Gates::new(failed);
         let now = 1_800_000_000;
         let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
@@ -250,11 +269,11 @@ fn a_failed_ledger_is_named_in_the_completion_and_in_how_it_ended() {
 #[test]
 fn a_completion_the_collector_refuses_ends_in_error() {
     runtime().block_on(async {
-        let (client, mut collector) = client();
+        let (client, mut collector, log) = client_logged();
         let failed = Arc::new(FailClosed::default());
         let upload = client.upload("/v1/ledger", false).await.unwrap();
         let (l, header) = Ledger::start(ledger::signer("ed25519-sha512", &[7; 32]).unwrap(), None);
-        let writer = Writer::start(l, header, upload, Arc::clone(&failed));
+        let writer = Writer::start(l, header, upload, Arc::clone(&failed), Arc::new(Lines::default()));
         let gates = Gates::new(failed);
         let now = 1_800_000_000;
         let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
@@ -279,5 +298,12 @@ fn a_completion_the_collector_refuses_ends_in_error() {
             "{ended}"
         );
         assert!(ended.contains("500"), "{ended}");
+        // The collector's refusal, then the completion's end.
+        let lines = log.lines();
+        assert_eq!(
+            lines[1],
+            "Error completed with exit code 0: the ledger finished and acknowledged, the completion not delivered: /v1/complete: the collector answered 500"
+        );
+        assert_eq!(lines.len(), 2, "{lines:?}");
     });
 }

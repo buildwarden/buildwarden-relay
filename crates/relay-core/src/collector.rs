@@ -17,6 +17,10 @@
 //! (COLLIN-33), and a redirect is never followed (N13). A signal's reply is
 //! awaited [`SIGNAL_TIMEOUT`], an input's head [`INPUT_TIMEOUT`]; an input's
 //! body streams with no limit (N14).
+//!
+//! Every failure is logged as `collector: <why>`, once per request: a
+//! signal, an output or an upload not stored, and an input that fails other
+//! than by a `404`, which is the input's absence, not a failure.
 
 use std::future::Future as _;
 use std::sync::{Arc, Mutex};
@@ -31,6 +35,7 @@ use tokio::task::AbortHandle;
 
 use crate::http::{self, Chunked, Field, Framing};
 use crate::io::{BoxFuture, BoxStream, Dialer};
+use crate::log::{Level, Log};
 
 /// How long a signal's reply is awaited (COLLIN-33).
 pub const SIGNAL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -461,14 +466,34 @@ async fn read_body(
 pub struct Client {
     transport: Arc<dyn Transport>,
     token: Option<String>,
+    log: Arc<dyn Log>,
 }
 
 impl Client {
     /// A client over `transport`, sending `token` as a bearer token on
-    /// every request when there is one (COLLOUT-9).
+    /// every request when there is one (COLLOUT-9), and logging each
+    /// failure to `log`.
     #[must_use]
-    pub fn new(transport: Arc<dyn Transport>, token: Option<String>) -> Self {
-        Self { transport, token }
+    pub fn new(transport: Arc<dyn Transport>, token: Option<String>, log: Arc<dyn Log>) -> Self {
+        Self {
+            transport,
+            token,
+            log,
+        }
+    }
+
+    /// The relay's log, which the client writes its failures to.
+    #[must_use]
+    pub fn log(&self) -> &Arc<dyn Log> {
+        &self.log
+    }
+
+    /// Logs `result`'s failure.
+    fn logged<T>(&self, result: Result<T, String>) -> Result<T, String> {
+        if let Err(why) = &result {
+            self.log.event(Level::Warn, &format!("collector: {why}"));
+        }
+        result
     }
 
     fn head(&self, method: &'static str, path: &str, body: Body) -> Head {
@@ -512,12 +537,14 @@ impl Client {
     pub async fn signal(&self, path: &str, json: Option<Vec<u8>>) -> Result<(), String> {
         let head = self.head("POST", path, Body::Empty);
         let body = json.map(|b| ("application/json", b));
-        match tokio::time::timeout(SIGNAL_TIMEOUT, self.whole(head, body)).await {
-            Err(_) => Err(format!("{path}: no reply within 15 s")),
-            Ok(Err(why)) => Err(format!("{path}: {why}")),
-            Ok(Ok(r)) if matches!(r.status, 200 | 204) => Ok(()),
-            Ok(Ok(r)) => Err(format!("{path}: the collector answered {}", r.status)),
-        }
+        self.logged(
+            match tokio::time::timeout(SIGNAL_TIMEOUT, self.whole(head, body)).await {
+                Err(_) => Err(format!("{path}: no reply within 15 s")),
+                Ok(Err(why)) => Err(format!("{path}: {why}")),
+                Ok(Ok(r)) if matches!(r.status, 200 | 204) => Ok(()),
+                Ok(Ok(r)) => Err(format!("{path}: the collector answered {}", r.status)),
+            },
+        )
     }
 
     /// Sends the output `method path` with `bytes` as its body, which has
@@ -535,15 +562,11 @@ impl Client {
         bytes: Vec<u8>,
     ) -> Result<(), String> {
         let head = self.head(method, path, Body::Empty);
-        let r = self
-            .whole(head, Some((content_type, bytes)))
-            .await
-            .map_err(|why| format!("{path}: {why}"))?;
-        if r.status == 200 {
-            Ok(())
-        } else {
-            Err(format!("{path}: the collector answered {}", r.status))
-        }
+        self.logged(match self.whole(head, Some((content_type, bytes))).await {
+            Err(why) => Err(format!("{path}: {why}")),
+            Ok(r) if r.status == 200 => Ok(()),
+            Ok(r) => Err(format!("{path}: the collector answered {}", r.status)),
+        })
     }
 
     /// Fetches the input `GET path`, its reply head within
@@ -555,10 +578,12 @@ impl Client {
     pub async fn fetch(&self, path: &str) -> Result<Response, String> {
         let head = self.head("GET", path, Body::Empty);
         match tokio::time::timeout(INPUT_TIMEOUT, self.whole(head, None)).await {
-            Err(_) => Err(format!("{path}: no reply within 5 minutes")),
-            Ok(Err(why)) => Err(format!("{path}: {why}")),
+            Err(_) => self.logged(Err(format!("{path}: no reply within 5 minutes"))),
+            Ok(Err(why)) => self.logged(Err(format!("{path}: {why}"))),
             Ok(Ok(r)) if r.status == 200 => Ok(r),
-            Ok(Ok(r)) => Err(format!("{path}: the collector answered {}", r.status)),
+            // The input's absence.
+            Ok(Ok(r)) if r.status == 404 => Err(format!("{path}: the collector answered 404")),
+            Ok(Ok(r)) => self.logged(Err(format!("{path}: the collector answered {}", r.status))),
         }
     }
 
@@ -596,27 +621,39 @@ impl Client {
             head.fields
                 .push(("Trailer".to_owned(), "Warden-Hash".to_owned()));
         }
-        let exchange = self
-            .transport
-            .open(head)
-            .await
-            .map_err(|why| format!("{path}: {why}"))?;
+        let exchange = self.logged(
+            self.transport
+                .open(head)
+                .await
+                .map_err(|why| format!("{path}: {why}")),
+        )?;
         Ok(Upload {
             exchange,
             hasher: hashed.then(Blake2b256::new),
             path: path.to_owned(),
+            log: Some(Arc::clone(&self.log)),
         })
     }
 }
 
-/// A streamed upload in progress.
+/// A streamed upload in progress. Its first failure is logged.
 pub struct Upload {
     exchange: Exchange,
     hasher: Option<Blake2b256>,
     path: String,
+    /// The log, until a failure has been written to it.
+    log: Option<Arc<dyn Log>>,
 }
 
 impl Upload {
+    /// Logs `why`, the upload's failure, unless one has been logged.
+    fn failed(&mut self, why: String) -> String {
+        if let Some(log) = self.log.take() {
+            log.event(Level::Warn, &format!("collector: {why}"));
+        }
+        why
+    }
+
     /// Sends a piece of the body.
     ///
     /// # Errors
@@ -626,18 +663,22 @@ impl Upload {
         if let Some(hasher) = &mut self.hasher {
             hasher.update(&data);
         }
-        self.exchange
-            .send(data)
-            .await
-            .map_err(|why| format!("{}: {why}", self.path))
+        match self.exchange.send(data).await {
+            Ok(()) => Ok(()),
+            Err(why) => Err(self.failed(format!("{}: {why}", self.path))),
+        }
     }
 
     /// Ready, with why, once the upload has failed or been answered before
     /// its body ended.
     pub fn poll_failure(&mut self, cx: &mut Context<'_>) -> Poll<String> {
-        self.exchange
-            .poll_reply(cx)
-            .map(|why| format!("{}: {why}", self.path))
+        match self.exchange.poll_reply(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(why) => {
+                let why = format!("{}: {why}", self.path);
+                Poll::Ready(self.failed(why))
+            }
+        }
     }
 
     /// Ends the body, with its `Warden-Hash` trailer when hashed, and waits
@@ -646,21 +687,21 @@ impl Upload {
     /// # Errors
     ///
     /// Why the output was not stored.
-    pub async fn finish(self) -> Result<(), String> {
-        let trailers = self.hasher.map_or_else(Vec::new, |h| {
+    pub async fn finish(mut self) -> Result<(), String> {
+        let trailers = self.hasher.take().map_or_else(Vec::new, |h| {
             vec![("Warden-Hash".to_owned(), crate::hex::lower(&h.finalize()))]
         });
-        let path = self.path;
-        let r = self
-            .exchange
-            .finish(trailers)
-            .await
-            .map_err(|why| format!("{path}: {why}"))?;
-        if r.status == 200 {
-            Ok(())
-        } else {
-            Err(format!("{path}: the collector answered {}", r.status))
+        let path = std::mem::take(&mut self.path);
+        let log = self.log.take();
+        let ended = match self.exchange.finish(trailers).await {
+            Err(why) => Err(format!("{path}: {why}")),
+            Ok(r) if r.status == 200 => Ok(()),
+            Ok(r) => Err(format!("{path}: the collector answered {}", r.status)),
+        };
+        if let (Err(why), Some(log)) = (&ended, log) {
+            log.event(Level::Warn, &format!("collector: {why}"));
         }
+        ended
     }
 }
 

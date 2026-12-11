@@ -35,6 +35,7 @@ use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{Channel, Hasher, Kind, Metadata, Payload};
+use crate::log::Level;
 
 /// How long the build has to send a request's head (O3).
 pub const HEAD_TIME: Duration = Duration::from_secs(30);
@@ -791,7 +792,7 @@ impl Proxy {
         target: &Target,
         head: &[u8],
         kept: &mut Option<Held>,
-    ) -> Option<BoxStream> {
+    ) -> Result<BoxStream, String> {
         if let Some(h) = kept.take()
             && h.host == target.host
             && h.port == target.port
@@ -799,16 +800,26 @@ impl Proxy {
         {
             let mut stream = h.stream;
             if stream.write_all(head).await.is_ok() {
-                return Some(stream);
+                return Ok(stream);
             }
         }
         let mut stream = self
             .upstream
             .connect(&target.host, target.port, target.tls)
+            .await?;
+        stream
+            .write_all(head)
             .await
-            .ok()?;
-        stream.write_all(head).await.ok()?;
-        Some(stream)
+            .map_err(|e| format!("sending the request: {e}"))?;
+        Ok(stream)
+    }
+
+    /// Logs the relay's `502` for `url` and its cause.
+    fn unreachable(&self, url: &str, cause: &str) {
+        self.guest
+            .client
+            .log()
+            .event(Level::Warn, &format!("502 for {url}: {cause}"));
     }
 
     fn captures_headers(&self) -> bool {
@@ -872,10 +883,14 @@ impl Proxy {
         };
         let unreachable = "upstream unreachable";
         let head = upstream_head(request, &target.path, target.authority.as_deref());
-        let Some(mut up) = self.upstream_for(target, &head, kept).await else {
-            // A body the build has not sent leaves the connection unusable.
-            let close = framing != Framing::Empty;
-            return Self::own_reply(conn, &exchange, 502, unreachable, close).await;
+        let mut up = match self.upstream_for(target, &head, kept).await {
+            Ok(up) => up,
+            Err(cause) => {
+                self.unreachable(&target.url, &cause);
+                // A body the build has not sent leaves the connection unusable.
+                let close = framing != Framing::Empty;
+                return Self::own_reply(conn, &exchange, 502, unreachable, close).await;
+            }
         };
         let continues = http::list(&request.fields, "expect")
             .iter()
@@ -903,6 +918,10 @@ impl Proxy {
             Ok(trailers) => trailers,
             Err(Moved::From) => return Ok(false),
             Err(Moved::To) => {
+                self.unreachable(
+                    &target.url,
+                    "the upstream connection failed during the request body",
+                );
                 return Self::own_reply(conn, &exchange, 502, unreachable, true).await;
             }
         };
@@ -914,7 +933,7 @@ impl Proxy {
             .respond(
                 conn,
                 request,
-                &exchange,
+                (&exchange, &target.url),
                 up,
                 [name(""), name("response-headers")],
             )
@@ -929,17 +948,18 @@ impl Proxy {
     }
 
     /// Reads the upstream's response and sends it to the build, recording
-    /// it.
+    /// it in `exchange`, the request for `url`.
     async fn respond(
         &self,
         conn: &mut Conn,
         request: &http::Request,
-        exchange: &Exchange<'_>,
+        (exchange, url): (&Exchange<'_>, &str),
         mut up: BoxStream,
         [body_name, headers_name]: [String; 2],
     ) -> Result<Responded, String> {
         let unreachable = "upstream unreachable";
         let mut buf = Vec::new();
+        let mut cause = "the upstream sent no response".to_owned();
         let response = loop {
             match http::read_response(&buf) {
                 // Interim responses are neither forwarded nor recorded (O7).
@@ -952,19 +972,32 @@ impl Proxy {
                     break Some(response);
                 }
                 Ok(None) => {}
-                Err(_) => break None,
+                Err(e) => {
+                    cause = format!("the upstream's response head: {e}");
+                    break None;
+                }
             }
             let mut chunk = vec![0; READ];
             match up.read(&mut chunk).await {
                 Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
-                _ => break None,
+                Ok(_) => break None,
+                Err(e) => {
+                    cause = format!("reading the upstream's response: {e}");
+                    break None;
+                }
             }
         };
-        let framing = response
-            .as_ref()
-            .filter(|r| (200..=599).contains(&r.status))
-            .and_then(|r| http::response_framing(&request.method, r).ok());
-        let (Some(response), Some(framing)) = (response, framing) else {
+        let framing = match &response {
+            None => Err(cause),
+            Some(r) if !(200..=599).contains(&r.status) => Err(format!(
+                "the upstream's status {} is out of range",
+                r.status
+            )),
+            Some(r) => http::response_framing(&request.method, r)
+                .map_err(|e| format!("the upstream's response framing: {e}")),
+        };
+        let (Some(response), Ok(framing)) = (response, framing.as_ref().map(|f| *f)) else {
+            self.unreachable(url, framing.err().as_deref().unwrap_or_default());
             let keep = Self::own_reply(conn, exchange, 502, unreachable, false).await?;
             return Ok((keep, None));
         };

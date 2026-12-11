@@ -4,7 +4,8 @@
 //!
 //! Each resolver has 5 s; a query goes over the transport it came on, and
 //! a truncated answer over UDP is asked again over TCP (O1), the relay's
-//! own lookups included. No resolver off the list is ever asked.
+//! own lookups included. No resolver off the list is ever asked. Each
+//! resolver that fails or times out is logged.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{Action, TYPE_A, TYPE_AAAA, addresses, handle, query, servfail, truncated, with_id};
 use crate::io::{BoxStream, DatagramDialer, Datagrams, Dialer};
+use crate::log::{Level, Log};
 
 /// How long one resolver has to answer (GUEST-15).
 pub const TIMEOUT: Duration = Duration::from_secs(5);
@@ -25,6 +27,7 @@ pub struct Resolver {
     udp: Arc<dyn DatagramDialer>,
     tcp: Arc<dyn Dialer>,
     ids: AtomicU16,
+    log: Arc<dyn Log>,
 }
 
 /// Reads one length-prefixed DNS message from a TCP stream.
@@ -47,19 +50,22 @@ async fn write_tcp(stream: &mut BoxStream, message: &[u8]) -> std::io::Result<()
 
 impl Resolver {
     /// The resolvers `servers`, reached over `udp` and `tcp`; `first_id`
-    /// starts the IDs of the relay's own queries.
+    /// starts the IDs of the relay's own queries; each resolver's failure
+    /// goes to `log`.
     #[must_use]
     pub fn new(
         servers: Vec<Ipv4Addr>,
         udp: Arc<dyn DatagramDialer>,
         tcp: Arc<dyn Dialer>,
         first_id: u16,
+        log: Arc<dyn Log>,
     ) -> Arc<Self> {
         Arc::new(Self {
             servers,
             udp,
             tcp,
             ids: AtomicU16::new(first_id),
+            log,
         })
     }
 
@@ -87,8 +93,16 @@ impl Resolver {
         read_tcp(&mut stream).await.map_err(|e| e.to_string())
     }
 
-    /// One resolver's answer within [`TIMEOUT`].
+    /// One resolver's answer within [`TIMEOUT`]; its failure is logged.
     async fn ask(&self, server: Ipv4Addr, query: &[u8], tcp: bool) -> Result<Vec<u8>, String> {
+        let answer = self.asked(server, query, tcp).await;
+        if let Err(why) = &answer {
+            self.log.event(Level::Warn, &format!("resolver {why}"));
+        }
+        answer
+    }
+
+    async fn asked(&self, server: Ipv4Addr, query: &[u8], tcp: bool) -> Result<Vec<u8>, String> {
         let asked = async {
             if tcp {
                 return self.ask_tcp(server, query).await;
@@ -100,9 +114,11 @@ impl Resolver {
                 Ok(answer)
             }
         };
-        tokio::time::timeout(TIMEOUT, asked)
-            .await
-            .map_err(|_| format!("{server} did not answer within 5 s"))?
+        match tokio::time::timeout(TIMEOUT, asked).await {
+            Err(_) => Err(format!("{server} did not answer within 5 s")),
+            Ok(Err(why)) => Err(format!("{server}: {why}")),
+            Ok(Ok(answer)) => Ok(answer),
+        }
     }
 
     /// The reply to the build's `query`: the first resolver's answer, with
