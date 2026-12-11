@@ -126,9 +126,12 @@ program reaches `main`, the pins move by hand, in a pull request like any
 other.
 
 Setup, once, by a repository admin: create a GitHub App with contents and
-pull requests write on this repository only, install it, add its id and
-private key as the Actions secrets `APPLIANCE_UPDATE_APP_ID` and
-`APPLIANCE_UPDATE_APP_KEY`, and create the labels `appliance-update`,
+pull requests write on this repository only, and install it; create the
+Actions environment `appliance-update` with its deployment branches set to
+the default branch alone, and add the App's id and private key to it as
+the environment secrets `APPLIANCE_UPDATE_APP_ID` and
+`APPLIANCE_UPDATE_APP_KEY`, never as repository secrets, which a workflow
+on any pushed branch could read; and create the labels `appliance-update`,
 `needs-review` and `qualify`. Until then both workflows fail, naming what
 is missing.
 

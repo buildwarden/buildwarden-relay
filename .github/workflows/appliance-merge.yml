@@ -8,9 +8,11 @@ name: appliance-merge
 # later push cannot ride along. Anything else is labelled `needs-review`,
 # with the reasons, and waits for Jeff.
 #
-# GitHub runs workflow_run workflows only from the default branch. This one
-# checks out the trunk, never the pull request: check-update reads the pull
-# request's pins.toml and changed files through the API.
+# GitHub runs workflow_run workflows only from the default branch. The App's
+# id and key are secrets of the environment appliance-update, which only the
+# default branch may deploy to. This one checks out the trunk, never the pull
+# request: check-update reads the pull request's pins.toml and changed files
+# through the API.
 
 on:
   workflow_run:
@@ -29,6 +31,7 @@ env:
 jobs:
   merge:
     if: github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'appliance-update/')
+    environment: appliance-update
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -37,8 +40,8 @@ jobs:
           APP_KEY: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
         run: |
           missing=""
-          [ -n "$APP_ID" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_ID,"
-          [ -n "$APP_KEY" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_KEY,"
+          [ -n "$APP_ID" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_ID of the environment appliance-update,"
+          [ -n "$APP_KEY" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_KEY of the environment appliance-update,"
           if [ -n "$missing" ]; then
             echo "::error::the appliance merge needs${missing%,}: CONTRIBUTING.md, \"The appliance update\""
             exit 1

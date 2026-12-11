@@ -10,7 +10,9 @@ name: appliance-update
 # update-branch call, never by a force-push.
 #
 # GitHub runs scheduled workflows only from the default branch. The App's
-# token is taken after the trunk's code has run, and nothing of a pull
+# id and key are secrets of the environment appliance-update, which only the
+# default branch may deploy to, so no other ref's workflow reads them. The
+# App's token is taken after the trunk's code has run, and nothing of a pull
 # request's is checked out or run with it.
 
 on:
@@ -29,6 +31,7 @@ env:
 
 jobs:
   update:
+    environment: appliance-update
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -39,8 +42,8 @@ jobs:
           APP_KEY: ${{ secrets.APPLIANCE_UPDATE_APP_KEY }}
         run: |
           missing=""
-          [ -n "$APP_ID" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_ID,"
-          [ -n "$APP_KEY" ] || missing="$missing the Actions secret APPLIANCE_UPDATE_APP_KEY,"
+          [ -n "$APP_ID" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_ID of the environment appliance-update,"
+          [ -n "$APP_KEY" ] || missing="$missing the secret APPLIANCE_UPDATE_APP_KEY of the environment appliance-update,"
           if [ -n "$missing" ]; then
             echo "::error::the appliance update needs${missing%,}: CONTRIBUTING.md, \"The appliance update\""
             exit 1

@@ -102,6 +102,7 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 400 claim refused: upstream_dns is absent and the relay has no resolver configuration
 400 claim refused: build_link: container mode does not take one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
+400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
 ```
 
 An `https` `collector_url`: `500 relay start failed: collector_url: https needs roots this relay does not have`.
@@ -141,7 +142,7 @@ script, PID 1, and relay-native is its one child.
 
 | NIC | What |
 |---|---|
-| `eth0` | The build link. Brought up with no address: the relay addresses it from the claim's `build_link` (CLAIM-37), and refuses a claim without one (`400 claim refused: --build-if=eth0 holds no IPv4 address`, CLAIM-38). |
+| `eth0` | The build link. Brought up with no address: the relay addresses it from the claim's `build_link` (CLAIM-37), and refuses a claim without one (`400 claim refused: --build-if=eth0 holds no IPv4 address and the claim has no build_link`, CLAIM-38). |
 | `eth1` | The upstream link, addressed as `warden.net` says. The claim address is `<its address>:8301`. |
 
 **Boot keys**, words of the kernel command line (the Go relay's names). A
