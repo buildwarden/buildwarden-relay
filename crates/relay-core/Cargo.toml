@@ -28,3 +28,35 @@ panic = "forbid"
 todo = "forbid"
 unimplemented = "forbid"
 dbg_macro = "forbid"
+
+[dependencies]
+# The tunnel's HTTP/2 client (design, Decision 10), with the types it takes.
+bytes = { version = "1.12.2", default-features = false, features = ["std"] }
+h2 = { version = "0.4.21", default-features = false }
+http = { version = "1.6.0", default-features = false, features = ["std"] }
+# The four hashes of a ledger hash block, and the ledger's ed25519-sha512
+# signature (build-ledger v1); pure Rust, one digest version for all.
+blake2 = { version = "0.11.0", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# The authority's and its leaves' ECDSA P-256 keys and signatures, and
+# serial numbers' randomness (design, Decisions 5 and 6); pure Rust.
+graviola = { version = "0.4.6", default-features = false }
+httparse = { version = "1.10.1", default-features = false }
+md-5 = { version = "0.11.0", default-features = false }
+# TLS on both sides, at least 0.23.46 (RUSTSEC-2026-0349), with no
+# built-in provider: rustls-graviola's, pure Rust (design, Decision 5).
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = { version = "0.4.6", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
+# The runtime relay-core's tasks run on (design, Decision 9): no `net` (the
+# entry point owns the sockets), no `macros` (its attributes break
+# forbid(expect_used)), and no `fs` or `process` (deny.toml).
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util"] }
+# TLS over the runtime's streams, on both sides: rustls as above, with no
+# provider of its own (design, Decision 5).
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["tls12"] }
+
+[dev-dependencies]
+# Tests build their runtime by hand, with time paused.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util", "test-util"] }

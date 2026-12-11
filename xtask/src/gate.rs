@@ -16,7 +16,7 @@ pub const HERMIT_TARGET_DIR: &str = "target/hermit";
 
 type Step = (&'static str, fn(&Path) -> Result);
 
-const STEPS: [Step; 8] = [
+const STEPS: [Step; 9] = [
     ("check-pins", |root| pins::check(root, false)),
     ("fmt", |root| {
         Cmd::cargo(root).args(["fmt", "--all", "--check"]).run()
@@ -36,6 +36,7 @@ const STEPS: [Step; 8] = [
             .run()
     }),
     ("hermit", hermit),
+    ("musl", musl),
 ];
 
 pub fn run(root: &Path) -> Result {
@@ -46,6 +47,34 @@ pub fn run(root: &Path) -> Result {
     println!("== gate: every step passed");
     Ok(())
 }
+
+/// relay-native's debug build for each Linux musl target, linked by
+/// rust-lld on any host, so that what the conformance targets and the
+/// image run builds for both architectures.
+fn musl(root: &Path) -> Result {
+    for triple in MUSL {
+        let linker = format!(
+            "CARGO_TARGET_{}_LINKER",
+            triple.to_ascii_uppercase().replace('-', "_")
+        );
+        Cmd::cargo(root)
+            .env(&linker, "rust-lld")
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "relay-native",
+                "--target",
+                triple,
+            ])
+            .run()
+            .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
+    }
+    Ok(())
+}
+
+/// The musl targets, as rust-toolchain.toml names them.
+const MUSL: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
 
 /// `cargo deny check`: advisories, bans, licences and sources, with the
 /// repository's deny.toml.
@@ -64,9 +93,30 @@ fn hermit(root: &Path) -> Result {
     let pins = Pins::load(root)?;
     require_hermit(root, &pins)?;
     for args in hermit_runs() {
-        Cmd::cargo_on(&pins.hermit, root).args(args).run()?;
+        let mut cmd = Cmd::cargo_on(&pins.hermit, root);
+        if let Some((key, value)) = hermit_env(&args) {
+            cmd = cmd.env(key, value);
+        }
+        cmd.args(args).run()?;
     }
     Ok(())
+}
+
+/// The target features the aarch64 Hermit build is compiled with: graviola's
+/// AES and SHA-2 instructions, which the unikernel cannot detect at run time
+/// (design, Decision 5). They are set in the step's own environment, since
+/// `.cargo/config.toml` holds only the alias.
+pub const AARCH64_HERMIT_RUSTFLAGS: (&str, &str) = (
+    "CARGO_TARGET_AARCH64_UNKNOWN_HERMIT_RUSTFLAGS",
+    "-C target-feature=+aes,+sha2",
+);
+
+/// The environment a hermit run adds: [`AARCH64_HERMIT_RUSTFLAGS`] for a run
+/// on the aarch64 target.
+fn hermit_env(args: &[&str]) -> Option<(&'static str, &'static str)> {
+    args.windows(2)
+        .any(|w| w == ["--target", "aarch64-unknown-hermit"])
+        .then_some(AARCH64_HERMIT_RUSTFLAGS)
 }
 
 /// The cargo commands of the hermit step, in order, each as its arguments.
@@ -266,6 +316,19 @@ mod tests {
             );
         }
         assert!(runs.iter().all(|r| r.contains(&"--locked")), "{runs:?}");
+    }
+
+    #[test]
+    fn the_aarch64_hermit_runs_and_only_they_carry_the_target_features() {
+        for run in hermit_runs() {
+            let aarch64 = run.contains(&"aarch64-unknown-hermit");
+            let env = hermit_env(&run);
+            assert_eq!(env.is_some(), aarch64, "{run:?}");
+            if let Some((key, value)) = env {
+                assert_eq!(key, "CARGO_TARGET_AARCH64_UNKNOWN_HERMIT_RUSTFLAGS");
+                assert_eq!(value, "-C target-feature=+aes,+sha2");
+            }
+        }
     }
 
     #[test]

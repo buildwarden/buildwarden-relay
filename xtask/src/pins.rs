@@ -147,12 +147,13 @@ impl Pins {
 pub fn check(root: &Path, online: bool) -> Result {
     let pins = Pins::load(root)?;
     let mut problems = problems(root, &pins)?;
+    problems.extend(crate::parity::pin_problems(root)?);
     if online {
         problems.extend(online_problems(root, &pins)?);
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires, and parity/'s modules name their pins"
         );
         return Ok(());
     }

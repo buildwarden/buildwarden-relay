@@ -73,6 +73,19 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 Fixtures: `process-command` (clippy); `sources/process_alias.rs`,
 `sources/process_glob.rs`; `deny/tokio-feature` (`feature-banned`).
 
+## No socket in relay-core
+
+relay-core opens no socket: it works over the stream, listener, dialer and
+datagram traits of its `io` module, which an entry point gives it over the
+kernel's sockets on the host and over the relay's own stack on frames
+(design, Decision 9). The other crates may.
+
+| Check | Where |
+|---|---|
+| A path or `use` of `tokio::net` or `std::net::{TcpStream, TcpListener, UdpSocket}` in relay-core, or a glob that brings one in, in every cfg branch and macro input | `cargo xtask lint-sources` |
+
+No fixture: the scan's own tests hold it.
+
 ## Errors are returned, not panicked (GLOBAL-03)
 
 | Check | Where |
@@ -147,7 +160,7 @@ relay-core must build with it as well as with the host's stable.
 |---|---|
 | `rust-version = "1.94"`, the Hermit channel's last stable release, and `incompatible_msrv` denied: a std API stabilized later fails | `Cargo.toml` |
 | No feature gate (`#![feature]`, also inside `cfg_attr`) in relay-core, the crate under `crates/` whose `Cargo.toml` names that package, whatever its directory is called | `cargo xtask lint-sources` |
-| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
+| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit, the aarch64 target with `-C target-feature=+aes,+sha2` (graviola's instructions, which the unikernel cannot detect at run time) in the step's own environment; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
 
 `rust-version` moves only when `pins.toml`'s Hermit channel moves.
 

@@ -7,8 +7,9 @@ fast_gate:
   - [cargo, xtask, gate]
 toolchain_check: [cargo, --version]
 triggers:
-  # The seam specifications' suites the relay is held to, and its targets.
-  seam: [conformance/]
+  # The seam specifications' suites the relay is held to, and its targets;
+  # and the differential run against the Go relay, with its pins.
+  seam: [conformance/, parity/]
   # The relay's code and everything that enforces its invariants: a branch
   # that changes one raises the security trigger, so relaxing one reaches
   # Jeff. .cargo/ holds the alias that says what `cargo xtask` runs; a

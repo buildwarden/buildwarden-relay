@@ -12,7 +12,19 @@ publish.workspace = true
 name = "relay"
 path = "src/main.rs"
 
-# No dependency yet, relay-core included: the entry point holds no behaviour.
+[target.'cfg(target_os = "linux")'.dependencies]
+relay-core = { path = "../relay-core" }
+# The entry point owns the sockets (design, Decision 9): a multi-threaded
+# runtime with `net` and `time`.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util"] }
+# An interface's addresses (container mode, CLAIM-54), RLIMIT_CORE, and
+# SIGTERM and SIGINT waited for on a thread of their own (tokio's `signal`
+# would bring a second windows-sys).
+nix = { version = "0.32.0", default-features = false, features = ["net", "resource", "signal", "socket"] }
+# vm mode's build interface: its addresses and routes over route netlink.
+netlink-packet-route = { version = "0.34.0", default-features = false }
+netlink-packet-core = { version = "0.9.0", default-features = false }
+netlink-sys = { version = "0.9.0", default-features = false }
 
 [lints]
 workspace = true

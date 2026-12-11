@@ -6,7 +6,9 @@ mod cmd;
 mod conformance;
 mod fixtures;
 mod gate;
+mod parity;
 mod pins;
+mod relay;
 mod sources;
 
 use std::path::{Path, PathBuf};
@@ -18,22 +20,30 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage: cargo xtask <command>
 
-  gate                  every check below but conformance, then the tests and
-                        the Hermit channel's builds and clippy, stopping at
-                        the first failure
+  gate                  every check below but conformance, then the tests,
+                        the Hermit channel's builds and clippy and the musl
+                        debug builds, stopping at the first failure
   check-pins [--online] hold rust-toolchain.toml and the workflows to
                         pins.toml, and check the workspace's lints, the
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
-                        dependencies, and the toolchain, clippy and cargo
-                        configuration;
+                        dependencies, the toolchain, clippy and cargo
+                        configuration, and parity/'s pins;
                         --online also checks the forks' tags and the Hermit
                         channel against hermit-rs
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions
   lint-fixtures         require each lint fixture to fail with its own lint
-  conformance           build the pinned conformance suites and run each against
-                        every target in conformance/targets";
+  conformance [build|run]
+                        build: the static relay for the host's musl triple,
+                        its image when a target needs one, and the pinned
+                        suites; run: each suite against every target in
+                        conformance/targets, as root; with neither, both
+  parity [build|run]    build: the static relay, the Go relay from the
+                        buildwarden commit pins.toml names, the parity
+                        driver and the metadata schemas; run: the
+                        differential run of the two relays, as root; with
+                        neither, both";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,7 +55,12 @@ fn main() -> ExitCode {
         ["check-pins", "--online"] => pins::check(&root, true),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
-        ["conformance"] => conformance::run(&root),
+        ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root)),
+        ["conformance", "build"] => conformance::build(&root),
+        ["conformance", "run"] => conformance::run(&root),
+        ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
+        ["parity", "build"] => parity::build(&root),
+        ["parity", "run"] => parity::run(&root),
         _ => Err(USAGE.to_string()),
     };
     match result {

@@ -1,0 +1,17 @@
+# The relay's image, buildwarden-relay:conformance, in container mode.
+role = "relay"
+os = ["linux"]
+launcher = "oci"
+
+[oci]
+runtime = "docker"
+image = "buildwarden-relay:conformance"
+args = ["--mode=container", "--claim-addr={claim}", "--build-if={build_if}"]
+env = { WARDEN_CLAIM_TOKEN = "{token}" }
+
+[relay]
+mode = "container"
+link = "ip"
+address_by_launcher = true
+no_resolver_config = true
+token_required = true

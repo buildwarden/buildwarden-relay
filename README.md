@@ -7,14 +7,30 @@ signed, tamper-evident ledger, and streams all of its outputs to a host-side
 collector. This repository will ship it as a native binary for each supported
 operating system and as a Hermit unikernel.
 
-**Status:** the foundation only. The workspace, the checks that enforce the
-relay's invariants, CI and the conformance hook are in place; the crates hold
-no relay behaviour yet. Until they do, BuildWarden's relay is the Go relay in
+**Status:** `relay-core` holds the relay's behaviour over the kernel's network
+path: the claim, the ledger, the proxy and its TLS interception, the reserved
+hosts, the control plane, DNS and DHCP. `relay-native` serves it on Linux in
+vm and container mode; the OCI image is in progress, and the Hermit entry
+holds no behaviour yet. Until the Rust relay replaces it, BuildWarden's
+relay is the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is
 `docs/program/componentization.md` in
 [buildwarden/buildwarden-ai-workflow](https://github.com/buildwarden/buildwarden-ai-workflow)
 (Track R).
+
+## Running the relay
+
+On Linux, as root or with the low ports and, in vm mode, `CAP_NET_ADMIN`:
+
+```sh
+WARDEN_CLAIM_TOKEN=<token> relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
+WARDEN_CLAIM_TOKEN=<token> relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+```
+
+The relay then waits for its claim. [`docs/running.md`](docs/running.md)
+has the launch, its refusals, the exit statuses, the log, the ports and the
+replies the relay words itself.
 
 ## Layout
 
@@ -26,7 +42,8 @@ work is a milestone of BuildWarden's componentization program, whose design is
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
-| `pins.toml` | The toolchains, the Hermit forks and the tool versions. |
+| `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
+| `pins.toml` | The toolchains, the Hermit forks, the tool versions and the Go relay's commit. |
 | `spike` | The VZ spike (M0), outside the workspace. |
 
 ## Building and checking

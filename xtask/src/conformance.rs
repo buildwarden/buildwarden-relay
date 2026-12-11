@@ -1,11 +1,20 @@
 //! `cargo xtask conformance`: the hook that runs the seam specifications'
 //! released suites against the relay. Each `conformance/<directory>/go.mod`
-//! pins one specification of buildwarden/buildwarden-specs at a release and
-//! names its command, `bw-conformance-<directory>`, in a tool directive. This
-//! builds each command from its own pin module, with `GOWORK=off`, then runs
-//! every suite against each target file in `conformance/targets/` whose `os`
-//! names this host's. With no target file the hook is inactive: it says so
-//! and passes.
+//! pins one specification of buildwarden/buildwarden-specs at a release (or,
+//! until m2-relay-core's tags exist, at its one commit: `INTERIM`) and
+//! names its command, `bw-conformance-<directory>`, in a tool directive.
+//!
+//! `conformance build`, unprivileged, builds relay-native as a static
+//! release binary for the host's musl triple, checks that it is static (no
+//! `PT_INTERP`, no `DT_NEEDED`), stages it at `target/conformance/relay`,
+//! checks that it refuses each malformed launch with exit status 2 before
+//! it listens (FORM-29),
+//! builds the image `buildwarden-relay:conformance` when a target launches
+//! one, and builds each suite's command from its own pin module, with
+//! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
+//! every suite against each target file in `conformance/targets/` whose
+//! `os` names this host's, with no cargo, rustup or `go build` in it.
+//! `conformance` alone does both.
 
 use std::path::Path;
 
@@ -15,9 +24,12 @@ use crate::Result;
 use crate::cmd::Cmd;
 use crate::pins::read_toml;
 
-const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
+pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 
-pub fn run(root: &Path) -> Result {
+/// The image an `oci` target runs.
+pub const IMAGE: &str = "buildwarden-relay:conformance";
+
+pub fn build(root: &Path) -> Result {
     let dir = root.join("conformance");
     let suites = suites(&dir)?;
     if suites.is_empty() {
@@ -48,7 +60,25 @@ pub fn run(root: &Path) -> Result {
             })?;
         println!("conformance: built bw-conformance-{suite}");
     }
+    let targets = targets(&dir.join("targets"))?;
+    if !targets.is_empty() {
+        crate::relay::stage(root)?;
+    }
+    let mut oci = false;
+    for target in &targets {
+        oci |= read_toml(target)?.get("launcher").and_then(Value::as_str) == Some("oci");
+    }
+    if oci {
+        crate::relay::image(root, IMAGE)?;
+    }
+    Ok(())
+}
 
+pub fn run(root: &Path) -> Result {
+    let dir = root.join("conformance");
+    let suites = suites(&dir)?;
+    let exe = std::env::consts::EXE_SUFFIX;
+    let bin = root.join("target/conformance/bin");
     let targets = targets(&dir.join("targets"))?;
     if targets.is_empty() {
         println!(
@@ -56,8 +86,11 @@ pub fn run(root: &Path) -> Result {
         );
         return Ok(());
     }
-    let host = Cmd::new("go", root).args(["env", "GOOS"]).read()?;
-    let host = host.trim();
+    // The host's name as Go's GOOS spells it, as target files do.
+    let host = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
     let mut failed = Vec::new();
     let mut ran = 0;
     for target in &targets {
@@ -106,7 +139,7 @@ pub fn run(root: &Path) -> Result {
 }
 
 /// The pin modules: every directory of conformance/ but targets/.
-fn suites(dir: &Path) -> Result<Vec<String>> {
+pub fn suites(dir: &Path) -> Result<Vec<String>> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
     let mut suites: Vec<String> = entries
@@ -130,9 +163,22 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
     Ok(targets)
 }
 
+/// The one commit of the specifications a pin may name, m2-relay-core's
+/// alone, until its pre-release tags exist: buildwarden-specs#15's head
+/// (Jeff's answer, m2-relay-core). The commit that moves the pins to those
+/// tags deletes it, with the allowance in `pin_problem` and its tests, and
+/// restores the refusal of every commit and every replace line.
+const INTERIM: &str = "a1b7a9bcb14f";
+
 /// What is wrong with a pin module, if anything: it must require its own
-/// specification, every module of the specifications repository it requires
-/// must be at a version, not a commit, and it may carry no replace line.
+/// specification, at a release; and it may carry no replace line.
+///
+/// Until m2-relay-core's tags exist, a pin may instead name its one commit,
+/// [`INTERIM`]: a module of the specifications repository at a
+/// pseudo-version of it, and a replace line that maps a module of it at a
+/// version to the same module at a pseudo-version of it, which is how a
+/// harness version the branch requires but that has no tag yet is resolved.
+/// Any other commit is refused, as a release is asked for.
 fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
     let mut block = "";
     let mut own = false;
@@ -151,7 +197,10 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
             block = directive;
             continue;
         }
-        if directive == "replace" && !rest.is_empty() {
+        if directive == "replace"
+            && !rest.is_empty()
+            && replace_to_commit(rest).as_deref() != Some(INTERIM)
+        {
             return Some(format!(
                 "carries a replace line ({rest}): a pin names a release, as the specifications repository tagged it"
             ));
@@ -164,7 +213,9 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
             if module == format!("{SPECS}/{suite}") {
                 own = true;
             }
-            if module.starts_with(&format!("{SPECS}/")) && is_pseudo(version) {
+            if module.starts_with(&format!("{SPECS}/"))
+                && pseudo_commit(version).is_some_and(|commit| commit != INTERIM)
+            {
                 return Some(format!(
                     "requires {module} at {version}, a commit: pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
                 ));
@@ -172,6 +223,30 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
         }
     }
     (!own).then(|| format!("does not require its specification, {SPECS}/{suite}"))
+}
+
+/// The commit of a replace line's target when the line maps a module of the
+/// specifications repository at a version to the same module at a
+/// pseudo-version; `None` for any other replace line.
+fn replace_to_commit(rest: &str) -> Option<String> {
+    let (from, to) = rest.split_once("=>")?;
+    let mut from = from.split_whitespace();
+    let mut to = to.split_whitespace();
+    let (from_module, Some(_), None) = (from.next()?, from.next(), from.next()) else {
+        return None;
+    };
+    let (to_module, to_version, None) = (to.next()?, to.next()?, to.next()) else {
+        return None;
+    };
+    (from_module == to_module && from_module.starts_with(&format!("{SPECS}/")))
+        .then(|| pseudo_commit(to_version))
+        .flatten()
+        .map(str::to_owned)
+}
+
+/// The commit a pseudo-version names, `None` when the version is not one.
+pub fn pseudo_commit(version: &str) -> Option<&str> {
+    is_pseudo(version).then(|| version.rsplit('-').next())?
 }
 
 /// Whether a module version is a pseudo-version, which names a commit:
@@ -211,7 +286,7 @@ require (
     }
 
     #[test]
-    fn a_pseudo_version_fails() {
+    fn a_pseudo_version_fails_but_of_the_interim_commit() {
         for version in [
             "v0.1.1-0.20261201120000-abcdef012345",
             "v0.0.0-20261201120000-abcdef012345",
@@ -223,12 +298,22 @@ require (
             );
             let problem = pin_problem("relay-claim", &pin).unwrap();
             assert!(problem.contains("a commit"), "{version}: {problem}");
+            let interim = pin.replace("abcdef012345", INTERIM);
+            assert_eq!(pin_problem("relay-claim", &interim), None, "{version}");
         }
         let harness = PIN.replace(
             "conformance v0.1.0",
             "conformance v0.0.0-20261201120000-abcdef012345",
         );
         assert!(pin_problem("relay-claim", &harness).is_some());
+        let pin = format!(
+            "{}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{INTERIM}\n",
+            PIN.replace(
+                "relay-claim v0.1.0",
+                &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{INTERIM}")
+            )
+        );
+        assert_eq!(pin_problem("relay-claim", &pin), None);
     }
 
     #[test]
@@ -242,10 +327,23 @@ require (
         for replace in [
             "replace github.com/buildwarden/buildwarden-specs/conformance => ../specs/conformance\n",
             "replace (\n\tgithub.com/buildwarden/buildwarden-specs/conformance v0.1.0 => ../c\n)\n",
+            "replace github.com/buildwarden/buildwarden-specs/conformance => github.com/buildwarden/buildwarden-specs/conformance v0.1.1-0.20261201120000-abcdef012345\n",
+            "replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0 => github.com/buildwarden/buildwarden-specs/conformance v0.2.0\n",
+            "replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0 => github.com/example/conformance v0.1.1-0.20261201120000-abcdef012345\n",
+            "replace golang.org/x/net v0.57.0 => golang.org/x/net v0.0.0-20261201120000-abcdef012345\n",
         ] {
             let pin = format!("{PIN}\n{replace}");
             let problem = pin_problem("relay-claim", &pin).unwrap();
             assert!(problem.contains("replace"), "{problem}");
+        }
+    }
+
+    #[test]
+    fn this_repository_s_pins_pass() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
+        for suite in suites(&dir).unwrap() {
+            let go_mod = std::fs::read_to_string(dir.join(&suite).join("go.mod")).unwrap();
+            assert_eq!(pin_problem(&suite, &go_mod), None, "{suite}");
         }
     }
 
