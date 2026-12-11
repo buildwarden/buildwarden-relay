@@ -16,7 +16,7 @@ pub const HERMIT_TARGET_DIR: &str = "target/hermit";
 
 type Step = (&'static str, fn(&Path) -> Result);
 
-const STEPS: [Step; 8] = [
+const STEPS: [Step; 9] = [
     ("check-pins", |root| pins::check(root, false)),
     ("fmt", |root| {
         Cmd::cargo(root).args(["fmt", "--all", "--check"]).run()
@@ -36,6 +36,7 @@ const STEPS: [Step; 8] = [
             .run()
     }),
     ("hermit", hermit),
+    ("musl", musl),
 ];
 
 pub fn run(root: &Path) -> Result {
@@ -46,6 +47,34 @@ pub fn run(root: &Path) -> Result {
     println!("== gate: every step passed");
     Ok(())
 }
+
+/// relay-native's debug build for each Linux musl target, linked by
+/// rust-lld on any host, so that what the conformance targets and the
+/// image run builds for both architectures.
+fn musl(root: &Path) -> Result {
+    for triple in MUSL {
+        let linker = format!(
+            "CARGO_TARGET_{}_LINKER",
+            triple.to_ascii_uppercase().replace('-', "_")
+        );
+        Cmd::cargo(root)
+            .env(&linker, "rust-lld")
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "relay-native",
+                "--target",
+                triple,
+            ])
+            .run()
+            .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
+    }
+    Ok(())
+}
+
+/// The musl targets, as rust-toolchain.toml names them.
+const MUSL: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
 
 /// `cargo deny check`: advisories, bans, licences and sources, with the
 /// repository's deny.toml.
