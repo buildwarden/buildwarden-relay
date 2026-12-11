@@ -7,11 +7,11 @@ that run against a relay, the same five buildwarden runs against its Go relay:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `da21cc0`, for `v0.2.0-dev.2` |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `da21cc0`, for `v0.2.0-dev.1` |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `da21cc0`, for `v0.2.0-dev.2` |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `da21cc0`, for `v0.2.0-dev.1` |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `da21cc0`, for `v0.2.0-dev.1` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `7e189d1`, for `v0.2.0-dev.2` |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `7e189d1`, for `v0.2.0-dev.1` |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `7e189d1`, for `v0.2.0-dev.2` |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `7e189d1`, for `v0.2.0-dev.1` |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `7e189d1`, for `v0.2.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -28,9 +28,9 @@ has no tag yet either, is mapped by one `replace` line to the same harness at
 the pseudo-version of the same commit:
 
 ```
-require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261211201029-da21cc0c2da1
+require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261211204614-7e189d1eefab
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211201029-da21cc0c2da1
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261211204614-7e189d1eefab
 ```
 
 `cargo xtask conformance` accepts a specifications module at a pseudo-version

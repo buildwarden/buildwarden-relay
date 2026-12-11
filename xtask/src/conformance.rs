@@ -256,7 +256,7 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 /// buildwarden-specs#16 (m2-relay-appliance). The commit that moves the pins
 /// to tags deletes it, with the allowance in `pin_problem` and its tests,
 /// and restores the refusal of every commit and every replace line.
-const INTERIM: &str = "da21cc0c2da1";
+const INTERIM: &str = "7e189d1eefab";
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
