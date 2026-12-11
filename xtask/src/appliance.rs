@@ -298,6 +298,12 @@ pub fn replace_appliance(text: &str, pins: &[Arch]) -> Result<String> {
 
 /// Builds the host architecture's appliance.
 pub fn build(root: &Path) -> Result {
+    if std::env::consts::OS != "linux" {
+        return Err(format!(
+            "the appliance is built on Linux, and this host is {}",
+            std::env::consts::OS
+        ));
+    }
     let arch = host_arch()?;
     let doc = crate::pins::read_toml(&root.join("pins.toml"))?;
     let all = pins(&doc)?;
@@ -451,15 +457,42 @@ fn remove_signatures(rootfs: &Path) -> Result {
 }
 
 fn copy(from: &Path, to: &Path, mode: u32) -> Result {
-    use std::os::unix::fs::PermissionsExt as _;
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     std::fs::copy(from, to)
         .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
-    std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode))
-        .map_err(|e| format!("cannot set the mode of {}: {e}", to.display()))
+    set_mode(to, mode)
+}
+
+/// Sets a file's Unix mode. The appliance is built on Linux; elsewhere
+/// there is no mode to set, and `build` refuses first.
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> Result {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        .map_err(|e| format!("cannot set the mode of {}: {e}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn set_mode(path: &Path, _mode: u32) -> Result {
+    Err(format!(
+        "cannot set the mode of {}: the appliance is built on Linux",
+        path.display()
+    ))
+}
+
+/// A file's Unix mode, type bits included, as a cpio entry holds it.
+#[cfg(unix)]
+fn file_mode(meta: &std::fs::Metadata) -> u32 {
+    use std::os::unix::fs::MetadataExt as _;
+    meta.mode()
+}
+
+#[cfg(not(unix))]
+fn file_mode(meta: &std::fs::Metadata) -> u32 {
+    if meta.is_dir() { 0o040_755 } else { 0o100_644 }
 }
 
 /// Copies the modules appliance/modules names, and each module they need,
@@ -586,7 +619,6 @@ pub fn load_order(wanted: &[String], dep: &str, builtin: &str) -> Result<Vec<Str
 /// Writes the tree at `dir` as a newc cpio archive, its entries in sorted
 /// order, owned by root, with no time: the same tree gives the same bytes.
 fn write_cpio(dir: &Path, out: &Path) -> Result {
-    use std::os::unix::fs::MetadataExt as _;
     let mut entries = Vec::new();
     walk(dir, dir, &mut entries)?;
     entries.sort();
@@ -606,7 +638,7 @@ fn write_cpio(dir: &Path, out: &Path) -> Result {
         } else {
             Vec::new()
         };
-        cpio_entry(&mut buf, ino + 1, meta.mode(), 1, rel, &data);
+        cpio_entry(&mut buf, ino + 1, file_mode(&meta), 1, rel, &data);
     }
     cpio_entry(&mut buf, 0, 0, 1, "TRAILER!!!", &[]);
     std::fs::write(out, buf).map_err(|e| format!("cannot write {}: {e}", out.display()))
