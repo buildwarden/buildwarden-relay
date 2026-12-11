@@ -42,7 +42,8 @@ replies the relay words itself.
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
-| `pins.toml` | The toolchains, the Hermit forks and the tool versions. |
+| `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
+| `pins.toml` | The toolchains, the Hermit forks, the tool versions and the Go relay's commit. |
 | `spike` | The VZ spike (M0), outside the workspace. |
 
 ## Building and checking

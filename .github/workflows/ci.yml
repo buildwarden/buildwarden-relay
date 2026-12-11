@@ -128,6 +128,28 @@ jobs:
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
 
+  # The differential run against the Go relay (parity/): every record's
+  # metadata validates against buildwarden's schemas, and the two relays'
+  # ledgers agree on material content.
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parity/driver/go.mod
+          cache: false
+      # rust-toolchain.toml names the musl targets.
+      - run: rustup toolchain install
+      # Unprivileged: the static relay, the Go relay, the driver and the
+      # schemas.
+      - run: cargo xtask parity build
+      # As root, with no cargo, rustup or go build in it.
+      - run: sudo env "PATH=$PATH" target/debug/xtask parity run
+
   # The forks' tags still name the commits pins.toml gives, and hermit-rs
   # still pins the Hermit channel: weekly, and on demand.
   pins-online:
@@ -142,7 +164,7 @@ jobs:
       - run: cargo xtask check-pins --online
 
   ci-ok:
-    needs: [gate, test, conformance, pins-online]
+    needs: [gate, test, conformance, parity, pins-online]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

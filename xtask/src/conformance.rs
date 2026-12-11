@@ -24,7 +24,7 @@ use crate::Result;
 use crate::cmd::Cmd;
 use crate::pins::read_toml;
 
-const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
+pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
@@ -139,7 +139,7 @@ pub fn run(root: &Path) -> Result {
 }
 
 /// The pin modules: every directory of conformance/ but targets/.
-fn suites(dir: &Path) -> Result<Vec<String>> {
+pub fn suites(dir: &Path) -> Result<Vec<String>> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
     let mut suites: Vec<String> = entries
@@ -247,7 +247,7 @@ fn replace_to_commit(rest: &str) -> Option<String> {
 }
 
 /// The commit a pseudo-version names, `None` when the version is not one.
-fn pseudo_commit(version: &str) -> Option<&str> {
+pub fn pseudo_commit(version: &str) -> Option<&str> {
     is_pseudo(version).then(|| version.rsplit('-').next())?
 }
 

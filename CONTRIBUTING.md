@@ -22,8 +22,9 @@ check a change and send it.
   cargo install --locked cargo-deny@0.22.3
   ```
 
-- **Go**, only for the conformance hook (`cargo xtask conformance`), at the
-  version the `go` line of `conformance/*/go.mod` names.
+- **Go**, only for the conformance hook (`cargo xtask conformance`) and the
+  parity run (`cargo xtask parity`), at the version the `go` line of
+  `conformance/*/go.mod` and `parity/*/go.mod` names.
 - **Docker**, only for the conformance hook's `oci` target, which runs the
   relay's image. The musl targets the hook builds for come with the
   toolchain: `rust-toolchain.toml` names them.
@@ -45,8 +46,8 @@ relay-core's build and clippy with `-D warnings` on relay-core and
 relay-hermit, then relay-core's tests; then relay-native's debug build for
 both Linux musl targets, linked by rust-lld. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
-same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, and the
-conformance hook.
+same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, the
+conformance hook and the parity run.
 
 ## Running the conformance suites
 
@@ -62,6 +63,18 @@ malformed launch (FORM-29) with exit status 2 before it listens, builds the imag
 suite. `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/`, with no cargo, rustup or Go build in it.
+
+## Running the parity run
+
+```sh
+cargo xtask parity build
+sudo env "PATH=$PATH" target/debug/xtask parity run
+```
+
+It runs one scenario against buildwarden's Go relay and this one, validates
+every record's metadata against buildwarden's schemas, and compares the two
+ledgers. [`parity/README.md`](parity/README.md) says what it builds, what it
+compares, and how to move the Go relay's pin.
 
 ## The invariants
 

@@ -6,6 +6,7 @@ mod cmd;
 mod conformance;
 mod fixtures;
 mod gate;
+mod parity;
 mod pins;
 mod relay;
 mod sources;
@@ -26,8 +27,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         pins.toml, and check the workspace's lints, the
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
-                        dependencies, and the toolchain, clippy and cargo
-                        configuration;
+                        dependencies, the toolchain, clippy and cargo
+                        configuration, and parity/'s pins;
                         --online also checks the forks' tags and the Hermit
                         channel against hermit-rs
   lint-sources          scan crates/*/src for filesystem, process and unsafe
@@ -37,7 +38,12 @@ const USAGE: &str = "usage: cargo xtask <command>
                         build: the static relay for the host's musl triple,
                         its image when a target needs one, and the pinned
                         suites; run: each suite against every target in
-                        conformance/targets, as root; with neither, both";
+                        conformance/targets, as root; with neither, both
+  parity [build|run]    build: the static relay, the Go relay from the
+                        buildwarden commit pins.toml names, the parity
+                        driver and the metadata schemas; run: the
+                        differential run of the two relays, as root; with
+                        neither, both";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -52,6 +58,9 @@ fn main() -> ExitCode {
         ["conformance"] => conformance::build(&root).and_then(|()| conformance::run(&root)),
         ["conformance", "build"] => conformance::build(&root),
         ["conformance", "run"] => conformance::run(&root),
+        ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
+        ["parity", "build"] => parity::build(&root),
+        ["parity", "run"] => parity::run(&root),
         _ => Err(USAGE.to_string()),
     };
     match result {

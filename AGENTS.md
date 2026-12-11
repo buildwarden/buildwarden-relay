@@ -17,10 +17,11 @@ relay's behaviour is in `relay-core`, over the kernel's network path, and
 | The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies) and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
 | How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies | [`docs/running.md`](docs/running.md) |
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
-| The toolchains, the Hermit forks and the tool versions | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
+| The toolchains, the Hermit forks, the tool versions and the Go relay's commit | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel entry) |
 | The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
+| The differential run against the Go relay, and the schema check of every record's metadata | [`parity/README.md`](parity/README.md); `cargo xtask parity` |
 | The program: where it ends, the seams, the milestones (Track R, M1 to M6) | `docs/program/componentization.md` in [`buildwarden/buildwarden-ai-workflow`](https://github.com/buildwarden/buildwarden-ai-workflow) |
 | How work is designed, queued, reviewed and merged | `LOOP.md` in [`buildwarden/buildwarden-ai-workflow`](https://github.com/buildwarden/buildwarden-ai-workflow); this repository's profile is [`loop-profile.yaml`](loop-profile.yaml) |
 | The VZ spike (M0), cited by path from the program and the forks | [`spike/`](spike/), outside the workspace; a record, not changed |

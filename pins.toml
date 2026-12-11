@@ -26,6 +26,12 @@ repository = "https://github.com/buildwarden/hermit-loader"
 tag = "v0.5.7-bw.1"
 commit = "47c70ab7c247dd72d38b3c9a2d3c4a1405be69ed"
 
+# The buildwarden commit the parity run (parity/README.md) builds the Go relay
+# from and reads the metadata schemas of: parity/gorelay/go.mod requires
+# buildwarden at its pseudo-version, which check-pins holds to this commit.
+[parity]
+buildwarden = "480069a287922c760d3c7f17e5a5018a4edf2841"
+
 # Tools the gate runs, each at one version.
 [tools]
 cargo-deny = "0.22.3"
