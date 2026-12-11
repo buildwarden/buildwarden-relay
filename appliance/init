@@ -5,9 +5,10 @@
 # build environment's influence.
 #
 # The VM has no disk. It mounts nothing but the kernel's file systems, and
-# its initramfs holds this script, busybox, iptables and the kernel modules
-# it loads (/lib/modules/load-order, written by `cargo xtask appliance
-# build`), and relay-native at /sbin/relay.
+# its initramfs holds this script, busybox, both iptables backends, the
+# kernel modules it loads (/lib/modules/<set>.load-order, written by `cargo
+# xtask appliance build` for each set of appliance/modules the kernel has),
+# and relay-native at /sbin/relay.
 #
 # NICs, in the order the hypervisor gives them:
 #   eth0  the build link. Brought up with no address: the relay addresses it
@@ -50,11 +51,18 @@ stop() {
     while true; do sleep 3600; done
 }
 
-# The modules, in the order the build wrote, each after the ones it needs.
-while read -r mod; do
-    [ -n "$mod" ] || continue
-    insmod "/lib/modules/$mod" || stop "insmod $mod failed"
-done < /lib/modules/load-order
+# load SET: insmod each module of the set, in the order the build wrote,
+# each after the ones it needs; one another set loaded already is skipped.
+# On a failure, FAILED names the module.
+load() {
+    while read -r mod; do
+        [ -n "$mod" ] || continue
+        [ -e "/sys/module/${mod%.ko}" ] && continue
+        insmod "/lib/modules/$mod" || { FAILED=$mod; return 1; }
+    done < "/lib/modules/$1.load-order"
+}
+
+load base || stop "insmod $FAILED failed"
 
 is_quad() {
     case "$1" in ''|*[!0-9.]*|.*|*.|*..*) return 1 ;; esac
@@ -164,6 +172,31 @@ say "nat-if=$NAT_IF $NAT_IP ($NET_MODE)"
 echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
 echo 1 > /proc/sys/net/ipv6/conf/default/disable_ipv6
 echo 1 > /proc/sys/net/ipv4/ip_forward
+
+# The firewall's backend, by what the kernel offers, the newer first:
+# iptables on nf_tables when its modules load, legacy iptables otherwise.
+# Each set the build kept is loaded; with neither, no rule can be set.
+loaded=""
+for set in nf_tables legacy; do
+    if [ ! -e "/lib/modules/$set.load-order" ]; then
+        say "no $set backend: the kernel lacks its modules"
+    elif load "$set"; then
+        loaded="$loaded $set"
+    else
+        say "no $set backend: insmod $FAILED failed"
+    fi
+done
+case "$loaded" in
+    *nf_tables*) FIREWALL=nf_tables IPTABLES=iptables-nft ;;
+    *legacy*) FIREWALL=legacy IPTABLES=iptables-legacy ;;
+    *) stop "the kernel offers neither nf_tables nor legacy iptables: the firewall cannot be set" ;;
+esac
+say "firewall: $FIREWALL"
+
+# iptables, on the backend chosen: a rule that fails stops the boot.
+iptables() {
+    "$IPTABLES" "$@" || stop "firewall: $IPTABLES $* failed"
+}
 
 # The firewall: the Go relay's rules, unchanged (relay-vm/init). Default
 # DROP for forwarded build traffic; REDIRECT rewrites proxied packets to the

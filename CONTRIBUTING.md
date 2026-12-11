@@ -77,9 +77,11 @@ sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
 architecture's appliance (docs/running.md, "The appliance"): it fetches the
 Alpine netboot and minirootfs tarballs and the packages `pins.toml`
 `[appliance]` names into `target/appliance/cache`, checks each against its
-sha256 before use, layers the packages, the kernel modules
+sha256 before use, layers the packages, the kernel modules of each set
 `appliance/modules` names (with those they need), `appliance/init` and the
-static relay, and writes `target/appliance/<arch>/{vmlinuz,initramfs}`. Its
+static relay, and writes `target/appliance/<arch>/{vmlinuz,initramfs}`. A
+firewall backend whose modules the kernel lacks is left out with a line that
+names them; `base` lacking one, or neither backend, fails the build. Its
 conformance targets (`conformance/targets/relay-appliance-<arch>.toml`)
 need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
 `/dev/kvm` opens and emulation otherwise, and says which. `conformance run`

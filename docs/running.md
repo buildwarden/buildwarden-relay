@@ -165,6 +165,16 @@ but established; the build side's TCP 80 and 443 and DNS 53 are redirected
 to the relay; from the build side TCP 8301 and ICMP are dropped and 8300
 accepted; the upstream side is masqueraded. IPv6 is disabled.
 
+The rules run on one of two backends, chosen at boot by what the kernel
+offers, the newer first: iptables on nf_tables (`iptables-nft`) when the
+kernel's nf_tables modules load, legacy iptables (`iptables-legacy`)
+otherwise. The console says which, `init: firewall: nf_tables` or
+`init: firewall: legacy`, and names a backend left out and why
+(`init: no legacy backend: ...`). With neither, or when a rule fails, the
+boot stops and no relay starts. CI proves the nf_tables path; the legacy
+path is untested until a kernel with legacy xtables boots it (Alpine 3.25's
+has none).
+
 **Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
 lines, then the relay's own log (Log, above); last,
 `init: relay exited (<status>)`. A boot that stops says

@@ -495,10 +495,16 @@ fn file_mode(meta: &std::fs::Metadata) -> u32 {
     if meta.is_dir() { 0o040_755 } else { 0o100_644 }
 }
 
-/// Copies the modules appliance/modules names, and each module they need,
-/// from the modloop's tree to `/lib/modules/<name>.ko`, and writes
-/// `/lib/modules/load-order`: each module after the ones it needs. A name
-/// that is neither a module of the kernel nor built into it is an error.
+/// The sets of appliance/modules: `base`, which the appliance needs, and the
+/// firewall's two backends, of which the init uses the first it loads.
+pub const MODULE_SETS: [&str; 3] = ["base", "nf_tables", "legacy"];
+
+/// Copies the modules of each set appliance/modules names that the kernel
+/// has, and each module they need, from the modloop's tree to
+/// `/lib/modules/<name>.ko`, and writes `/lib/modules/<set>.load-order`:
+/// each module after the ones it needs. A firewall set the kernel lacks a
+/// module of is left out, with a line; `base` lacking one, or the kernel
+/// having neither firewall set, is an error.
 fn install_modules(root: &Path, modloop: &Path, rootfs: &Path) -> Result {
     let list = std::fs::read_to_string(root.join("appliance/modules"))
         .map_err(|e| format!("cannot read appliance/modules: {e}"))?;
@@ -511,49 +517,130 @@ fn install_modules(root: &Path, modloop: &Path, rootfs: &Path) -> Result {
     let dep = std::fs::read_to_string(kdir.join("modules.dep"))
         .map_err(|e| format!("cannot read modules.dep: {e}"))?;
     let builtin = std::fs::read_to_string(kdir.join("modules.builtin")).unwrap_or_default();
-    let order = load_order(&names(&list), &dep, &builtin)?;
+    let plan = module_plan(&module_sets(&list)?, &dep, &builtin)?;
+    for (set, missing) in &plan.left_out {
+        println!("appliance: the kernel has no {missing:?}, so the {set} firewall is left out");
+    }
     let dest = rootfs.join("lib/modules");
     std::fs::create_dir_all(&dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
-    let mut lines = String::new();
-    for path in &order {
-        let file = module_file(path);
-        let src = kdir.join(path);
-        let to = dest.join(&file);
-        if Path::new(path).extension().is_some_and(|x| x == "ko") {
-            copy(&src, &to, 0o644)?;
-        } else {
-            let tool = match path.rsplit('.').next() {
-                Some("gz") => "gzip",
-                Some("xz") => "xz",
-                Some("zst") => "zstd",
-                _ => {
-                    return Err(format!(
-                        "{path}: a module compressed in a way this build does not know"
-                    ));
-                }
-            };
-            let out = Cmd::new(tool, &kdir).args(["-dc", path]).output()?;
-            if !out.status.success() {
-                return Err(format!("{tool} -dc {path} failed"));
+    let mut installed = BTreeSet::new();
+    for (set, order) in &plan.kept {
+        let mut lines = String::new();
+        for path in order {
+            let file = module_file(path);
+            if installed.insert(file.clone()) {
+                install_module(&kdir, path, &dest.join(&file))?;
             }
-            std::fs::write(&to, out.stdout)
-                .map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+            lines.push_str(&file);
+            lines.push('\n');
         }
-        lines.push_str(&file);
-        lines.push('\n');
+        std::fs::write(dest.join(format!("{set}.load-order")), lines)
+            .map_err(|e| format!("cannot write the {set} modules' load order: {e}"))?;
     }
-    std::fs::write(dest.join("load-order"), lines)
-        .map_err(|e| format!("cannot write the modules' load order: {e}"))
+    let firewalls: Vec<&str> = plan
+        .kept
+        .iter()
+        .map(|(set, _)| set.as_str())
+        .filter(|set| *set != "base")
+        .collect();
+    println!(
+        "appliance: the firewall's backends: {}",
+        firewalls.join(", ")
+    );
+    Ok(())
 }
 
-/// The module names of appliance/modules: one to a line; blank lines and
-/// those that start with `#` are not names.
-fn names(list: &str) -> Vec<String> {
-    list.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_string)
-        .collect()
+/// Writes the module at path, under the kernel's tree, to `to`, unpacked.
+fn install_module(kdir: &Path, path: &str, to: &Path) -> Result {
+    if Path::new(path).extension().is_some_and(|x| x == "ko") {
+        return copy(&kdir.join(path), to, 0o644);
+    }
+    let tool = match path.rsplit('.').next() {
+        Some("gz") => "gzip",
+        Some("xz") => "xz",
+        Some("zst") => "zstd",
+        _ => {
+            return Err(format!(
+                "{path}: a module compressed in a way this build does not know"
+            ));
+        }
+    };
+    let out = Cmd::new(tool, kdir).args(["-dc", path]).output()?;
+    if !out.status.success() {
+        return Err(format!("{tool} -dc {path} failed"));
+    }
+    std::fs::write(to, out.stdout).map_err(|e| format!("cannot write {}: {e}", to.display()))
+}
+
+/// The sets of appliance/modules and their module names, in the order of
+/// [`MODULE_SETS`]: one module to a line, its set and its name; blank lines
+/// and those that start with `#` name none. Every set has a module.
+pub fn module_sets(list: &str) -> Result<Vec<(String, Vec<String>)>> {
+    let mut sets: Vec<(String, Vec<String>)> = MODULE_SETS
+        .iter()
+        .map(|s| ((*s).to_string(), Vec::new()))
+        .collect();
+    for (i, line) in list.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [set, name] = words[..] else {
+            return Err(format!(
+                "appliance/modules line {}: {line:?} is not a set and a module name",
+                i + 1
+            ));
+        };
+        let Some((_, names)) = sets.iter_mut().find(|(s, _)| s == set) else {
+            return Err(format!(
+                "appliance/modules line {}: {set:?} is none of the sets {MODULE_SETS:?}",
+                i + 1
+            ));
+        };
+        names.push(name.to_string());
+    }
+    if let Some((set, _)) = sets.iter().find(|(_, names)| names.is_empty()) {
+        return Err(format!(
+            "appliance/modules names no module of the set {set}"
+        ));
+    }
+    Ok(sets)
+}
+
+/// What the build installs of the module sets: each set the kernel has, with
+/// its load order, and each firewall set it lacks, with the names missing.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModulePlan {
+    pub kept: Vec<(String, Vec<String>)>,
+    pub left_out: Vec<(String, Vec<String>)>,
+}
+
+/// The plan for sets over the kernel's modules.dep and modules.builtin:
+/// `base` must be whole, and one firewall set at least.
+pub fn module_plan(sets: &[(String, Vec<String>)], dep: &str, builtin: &str) -> Result<ModulePlan> {
+    let mut plan = ModulePlan {
+        kept: Vec::new(),
+        left_out: Vec::new(),
+    };
+    for (set, names) in sets {
+        match load_order(names, dep, builtin) {
+            Ok(order) => plan.kept.push((set.clone(), order)),
+            Err(missing) if set == "base" => {
+                return Err(format!(
+                    "appliance/modules names {missing:?} in the set base, which the kernel neither has as a module nor builds in"
+                ));
+            }
+            Err(missing) => plan.left_out.push((set.clone(), missing)),
+        }
+    }
+    if plan.kept.len() < 2 {
+        return Err(format!(
+            "the kernel has neither firewall backend: it lacks {:?}",
+            plan.left_out
+        ));
+    }
+    Ok(plan)
 }
 
 /// A module's name, as modprobe spells it, from its path: `_` for `-`.
@@ -587,8 +674,12 @@ fn visit(path: &str, deps: &Deps, seen: &mut BTreeSet<String>, order: &mut Vec<S
 
 /// The modules' paths in modules.dep, each after the ones it needs, for the
 /// names wanted. A name built into the kernel (modules.builtin) needs no
-/// file; one that is neither is an error naming it.
-pub fn load_order(wanted: &[String], dep: &str, builtin: &str) -> Result<Vec<String>> {
+/// file; the names that are neither are the error.
+pub fn load_order(
+    wanted: &[String],
+    dep: &str,
+    builtin: &str,
+) -> std::result::Result<Vec<String>, Vec<String>> {
     let mut deps = std::collections::BTreeMap::new();
     for line in dep.lines() {
         if let Some((path, needs)) = line.split_once(':') {
@@ -608,12 +699,11 @@ pub fn load_order(wanted: &[String], dep: &str, builtin: &str) -> Result<Vec<Str
             None => missing.push(want.clone()),
         }
     }
-    if !missing.is_empty() {
-        return Err(format!(
-            "appliance/modules names {missing:?}, which the kernel neither has as a module nor builds in"
-        ));
+    if missing.is_empty() {
+        Ok(order)
+    } else {
+        Err(missing)
     }
-    Ok(order)
 }
 
 /// Writes the tree at `dir` as a newc cpio archive, its entries in sorted
@@ -1405,8 +1495,107 @@ kernel/drivers/net/virtio_net.ko:
             module_file("kernel/net/netfilter/nft-compat.ko.gz"),
             "nft_compat.ko"
         );
-        let err = load_order(&["ip_tables".to_string()], dep, "").unwrap_err();
-        assert!(err.contains("ip_tables"), "{err}");
+        assert_eq!(
+            load_order(&["ip_tables".to_string()], dep, ""),
+            Err(vec!["ip_tables".to_string()])
+        );
+    }
+
+    const SETS: &str = "# a comment
+base virtio_net
+
+nf_tables nft_compat
+legacy ip_tables
+legacy xt_state
+";
+
+    #[test]
+    fn the_module_sets_are_read_by_set_and_name() {
+        assert_eq!(
+            module_sets(SETS).unwrap(),
+            vec![
+                ("base".to_string(), vec!["virtio_net".to_string()]),
+                ("nf_tables".to_string(), vec!["nft_compat".to_string()]),
+                (
+                    "legacy".to_string(),
+                    vec!["ip_tables".to_string(), "xt_state".to_string()]
+                ),
+            ]
+        );
+        let err = module_sets("virtio_net\n").unwrap_err();
+        assert!(
+            err.contains("line 1") && err.contains("not a set and a module name"),
+            "{err}"
+        );
+        let err = module_sets("firewall nft_compat\n").unwrap_err();
+        assert!(err.contains("is none of the sets"), "{err}");
+        let err = module_sets("base virtio_net\nnf_tables nft_compat\n").unwrap_err();
+        assert_eq!(err, "appliance/modules names no module of the set legacy");
+    }
+
+    const DEP: &str = "kernel/net/netfilter/nf_tables.ko: kernel/net/netfilter/nfnetlink.ko
+kernel/net/netfilter/nfnetlink.ko:
+kernel/net/netfilter/nft-compat.ko: kernel/net/netfilter/nf_tables.ko kernel/net/netfilter/nfnetlink.ko
+kernel/net/netfilter/xt_state.ko:
+kernel/drivers/net/virtio_net.ko:
+";
+
+    #[test]
+    fn a_firewall_set_the_kernel_lacks_is_left_out() {
+        let plan = module_plan(&module_sets(SETS).unwrap(), DEP, "").unwrap();
+        assert_eq!(
+            plan.kept,
+            vec![
+                (
+                    "base".to_string(),
+                    vec!["kernel/drivers/net/virtio_net.ko".to_string()]
+                ),
+                (
+                    "nf_tables".to_string(),
+                    vec![
+                        "kernel/net/netfilter/nfnetlink.ko".to_string(),
+                        "kernel/net/netfilter/nf_tables.ko".to_string(),
+                        "kernel/net/netfilter/nft-compat.ko".to_string(),
+                    ]
+                ),
+            ]
+        );
+        assert_eq!(
+            plan.left_out,
+            vec![("legacy".to_string(), vec!["ip_tables".to_string()])]
+        );
+        // A set the kernel builds in whole is kept, with nothing to load.
+        let plan = module_plan(
+            &module_sets(SETS).unwrap(),
+            DEP,
+            "kernel/net/ipv4/netfilter/ip_tables.ko\n",
+        )
+        .unwrap();
+        assert_eq!(
+            plan.kept[2],
+            (
+                "legacy".to_string(),
+                vec!["kernel/net/netfilter/xt_state.ko".to_string()]
+            )
+        );
+        assert_eq!(plan.left_out, Vec::<(String, Vec<String>)>::new());
+    }
+
+    #[test]
+    fn a_kernel_without_base_or_either_firewall_fails() {
+        let no_nft = DEP.replace("nft-compat", "nft-other");
+        let err = module_plan(&module_sets(SETS).unwrap(), &no_nft, "").unwrap_err();
+        assert!(
+            err.starts_with("the kernel has neither firewall backend"),
+            "{err}"
+        );
+        assert!(
+            err.contains("nft_compat") && err.contains("ip_tables"),
+            "{err}"
+        );
+        let no_virtio = DEP.replace("virtio_net", "virtio_other");
+        let err = module_plan(&module_sets(SETS).unwrap(), &no_virtio, "").unwrap_err();
+        assert!(err.contains("[\"virtio_net\"] in the set base"), "{err}");
     }
 
     #[test]

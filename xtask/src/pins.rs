@@ -185,12 +185,12 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
         });
     }
     let doc = read_toml(&root.join("pins.toml"))?;
-    if doc.contains_key("appliance")
-        && let Err(text) = crate::appliance::pins(&doc)
-    {
+    if let Err(text) = crate::appliance::pins(&doc) {
         problems.push(Problem {
             file: "pins.toml".into(),
-            text: format!("{text}; `cargo xtask appliance update` writes the [appliance] tables"),
+            text: format!(
+                "{text}; `cargo xtask appliance update` rewrites the [appliance] tables in this form"
+            ),
         });
     }
     if root.join("rust-toolchain").exists() {
