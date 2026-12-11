@@ -12,15 +12,13 @@ use crate::io::{BoxFuture, BoxStream, Listener};
 use crate::log::{Lines, Log};
 
 /// A listener whose streams the test opens.
-struct Memory(tokio::sync::Mutex<mpsc::UnboundedReceiver<DuplexStream>>);
+struct Memory(tokio::sync::Mutex<mpsc::UnboundedReceiver<BoxStream>>);
 
 impl Listener for Memory {
     fn accept(&self) -> BoxFuture<'_, std::io::Result<BoxStream>> {
         Box::pin(async move {
             let stream = self.0.lock().await.recv().await;
-            stream
-                .map(|s| Box::new(s) as BoxStream)
-                .ok_or_else(|| std::io::Error::other("closed"))
+            stream.ok_or_else(|| std::io::Error::other("closed"))
         })
     }
 }
@@ -64,7 +62,7 @@ fn runtime() -> Runtime {
 const CLAIM: &str = r#"{"collector_url":"http://collector.test","upstream_ca_certs":null,"upstream_dns":["10.0.0.53"]}"#;
 
 struct Relay {
-    connect: mpsc::UnboundedSender<DuplexStream>,
+    connect: mpsc::UnboundedSender<BoxStream>,
     served: tokio::task::JoinHandle<std::io::Result<Ended>>,
     starter: Arc<Script>,
     log: Arc<Lines>,
@@ -95,7 +93,20 @@ fn relay(starter: Script) -> Relay {
 impl Relay {
     fn open(&self) -> DuplexStream {
         let (near, far) = tokio::io::duplex(1 << 20);
-        self.connect.send(far).unwrap();
+        self.connect.send(Box::new(far)).unwrap();
+        near
+    }
+
+    /// A connection whose relay end's writes return a second after the
+    /// test's end can read their bytes.
+    fn open_slow(&self) -> DuplexStream {
+        let (near, far) = tokio::io::duplex(1 << 20);
+        self.connect
+            .send(Box::new(SlowWrites {
+                inner: far,
+                wrote: None,
+            }))
+            .unwrap();
         near
     }
 
@@ -203,6 +214,80 @@ fn a_400_leaves_the_relay_claimable_and_a_500_spends_it() {
             relay.served.await.unwrap().unwrap(),
             Ended::Spent("collector: no".into())
         );
+    });
+}
+
+/// A stream whose writes reach the peer at once and return a second later,
+/// as a socket's do when the writer is preempted after the write.
+struct SlowWrites {
+    inner: DuplexStream,
+    wrote: Option<(usize, std::pin::Pin<Box<tokio::time::Sleep>>)>,
+}
+
+impl tokio::io::AsyncRead for SlowWrites {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for SlowWrites {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        if self.wrote.is_none() {
+            let n = std::task::ready!(std::pin::Pin::new(&mut self.inner).poll_write(cx, buf))?;
+            self.wrote = Some((n, Box::pin(tokio::time::sleep(Duration::from_secs(1)))));
+        }
+        let Some((n, sleep)) = self.wrote.as_mut() else {
+            return std::task::Poll::Pending;
+        };
+        std::task::ready!(sleep.as_mut().poll(cx));
+        let n = *n;
+        self.wrote = None;
+        std::task::Poll::Ready(Ok(n))
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+#[test]
+fn a_claim_sent_as_soon_as_a_400_is_read_is_not_409() {
+    runtime().block_on(async {
+        let relay = relay(Script::default());
+        let mut first = relay.open_slow();
+        first
+            .write_all(&post("/v1/claim", AUTH, "{}"))
+            .await
+            .unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0; 512];
+        while !String::from_utf8_lossy(&got).ends_with('\n') {
+            let n = first.read(&mut buf).await.unwrap();
+            assert_ne!(n, 0, "the connection closed before its reply");
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(status(&String::from_utf8(got).unwrap()).0, "400");
+        // The refused claim's write has not returned yet.
+        let got = relay.ask(&post("/v1/claim", AUTH, "{}")).await;
+        assert_eq!(status(&got).0, "400", "{got}");
     });
 }
 

@@ -380,18 +380,21 @@ impl Endpoint {
             Ok(identity) => reply(200, &String::from_utf8_lossy(identity)),
             Err(r) => refused(r),
         };
+        // A refused claim leaves the relay claimable (CLAIM-16, CLAIM-48)
+        // before its refusal is written: a claimant that reads it and claims
+        // again at once must not meet 409.
+        let claimable = matches!(&outcome, Err(r) if !matches!(r, Refusal::StartFailed(_)));
+        if claimable {
+            self.state.lock().await.processing = false;
+        }
         let written = stream.write_all(&answer).await;
-        let mut state = self.state.lock().await;
-        match outcome {
-            Ok(_) => {
-                state.done = true;
-                self.ended.send_replace(Some(Ended::Claimed));
-            }
-            Err(Refusal::StartFailed(why)) => {
-                state.done = true;
-                self.ended.send_replace(Some(Ended::Spent(why)));
-            }
-            Err(_) => state.processing = false,
+        if !claimable {
+            let mut state = self.state.lock().await;
+            state.done = true;
+            self.ended.send_replace(Some(match outcome {
+                Err(Refusal::StartFailed(why)) => Ended::Spent(why),
+                _ => Ended::Claimed,
+            }));
         }
         written.map(|()| None)
     }
