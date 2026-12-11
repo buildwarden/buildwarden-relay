@@ -80,7 +80,7 @@ fn fetches_context_paths() {
         (b"", "/v1/context/"),
         (b"/a", "/v1/context/a"),
         (b"/a/", "/v1/context/a/"),
-        (b"/.config/-x_", "/v1/context/.config/-x_"),
+        (b"/.config/-x_1", "/v1/context/.config/-x_1"),
         (b"/a/b/c.txt", "/v1/context/a/b/c.txt"),
     ] {
         assert_eq!(
@@ -99,6 +99,12 @@ fn fetches_context_paths() {
         b"/a b",
         b"/a?",
         b"/a//",
+        // A segment may start with `.`, `-` or `_`, but not end with one.
+        b"/a.",
+        b"/a-",
+        b"/a_",
+        b"/dir/x_/",
+        b"/.warden./x",
     ] {
         assert_eq!(
             context_fetch_path(bad),

@@ -274,8 +274,15 @@ impl BodyReader {
 pub struct Target {
     /// Over TLS.
     pub tls: bool,
-    /// The host, as the request names it (an IPv6 address in brackets).
+    /// The host it goes to (an IPv6 address in brackets): the request's,
+    /// or inside TLS the server name (GUEST-43).
     pub host: String,
+    /// The host that decides whether the request is a reserved host's
+    /// (GUEST-17): the request's, inside TLS too.
+    pub routed: String,
+    /// For a target in absolute form, the authority the upstream request's
+    /// `Host` carries in place of the build's (RFC 9112, section 3.2.2).
+    pub authority: Option<String>,
     /// The port.
     pub port: u16,
     /// The target in origin form.
@@ -318,10 +325,12 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
             host_port(t, 443).ok_or_else(|| format!("{t} is not in authority form"))?;
         return Ok(Target {
             tls: false,
+            routed: host.clone(),
             host,
             port,
             path: String::new(),
             url: t.clone(),
+            authority: None,
         });
     }
     let scheme = t.find("://").map(|at| t[..at].to_ascii_lowercase());
@@ -333,10 +342,12 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
             .ok_or_else(|| format!("{t} names no host"))?;
         return Ok(Target {
             tls,
+            routed: host.clone(),
             host,
             port,
             path: path.to_owned(),
             url: t.clone(),
+            authority: Some(authority.to_owned()),
         });
     }
     if !t.starts_with('/') {
@@ -348,21 +359,25 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
         .map(str::trim)
         .unwrap_or_default();
     if let Some(sni) = sni {
-        // Inside TLS the request routes, its Host or else the server name
-        // (GUEST-17); the record names the server name (http-open).
+        // Inside TLS the request decides whether it is a reserved host's,
+        // by its Host or else the server name (GUEST-17); anything else goes
+        // to the server name on port 443 with its Host unchanged (GUEST-43),
+        // and the record names the server name (http-open).
         let authority = if host_field.is_empty() {
             sni
         } else {
             host_field
         };
-        let (host, port) =
+        let (routed, _) =
             host_port(authority, 443).ok_or_else(|| "the request names no host".to_owned())?;
         return Ok(Target {
             tls: true,
-            host,
-            port,
+            host: sni.to_owned(),
+            routed,
+            port: 443,
             path: t.clone(),
             url: format!("https://{sni}{t}"),
+            authority: None,
         });
     }
     let (host, port) =
@@ -370,9 +385,11 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
     Ok(Target {
         tls: false,
         url: format!("http://{host_field}{t}"),
+        routed: host.clone(),
         host,
         port,
         path: t.clone(),
+        authority: None,
     })
 }
 
@@ -394,12 +411,29 @@ fn with_close(block: &HeaderBlock) -> HeaderBlock {
 }
 
 /// The request as it goes upstream: its head with the target in origin
-/// form, the rest of its bytes unchanged.
-fn upstream_head(request: &http::Request, path: &str) -> Vec<u8> {
+/// form, the rest of its bytes unchanged but, for a target in absolute
+/// form, its `Host` fields, replaced by one that names `authority`.
+fn upstream_head(request: &http::Request, path: &str, authority: Option<&str>) -> Vec<u8> {
     let bytes = request.block.as_bytes();
     let line_end = bytes.windows(2).position(|w| w == b"\r\n").unwrap_or(0);
     let mut out = format!("{} {path} HTTP/1.{}", request.method, request.minor).into_bytes();
-    out.extend_from_slice(&bytes[line_end..]);
+    let Some(authority) = authority else {
+        out.extend_from_slice(&bytes[line_end..]);
+        return out;
+    };
+    out.extend_from_slice(format!("\r\nHost: {authority}").as_bytes());
+    // Each field line after the request line, its CRLF before it.
+    let fields = &bytes[line_end..bytes.len().saturating_sub(2)];
+    for line in fields.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let name = line.split(|&b| b == b':').next().unwrap_or_default();
+        if line.is_empty() || name.eq_ignore_ascii_case(b"host") {
+            continue;
+        }
+        out.extend_from_slice(b"\r\n");
+        out.extend_from_slice(line);
+    }
+    out.extend_from_slice(b"\r\n\r\n");
     out
 }
 
@@ -690,7 +724,7 @@ impl Proxy {
         };
         // A request for `artifacts`, and a GET for `cwd`, is the guest
         // API's; any other request is proxied (GUEST-17, D10).
-        match guest::reserved(&target.host) {
+        match guest::reserved(&target.routed) {
             Some(Reserved::Artifacts) => {
                 return self
                     .reserved(conn, request, &target, Reserved::Artifacts)
@@ -837,7 +871,7 @@ impl Proxy {
             }
         };
         let unreachable = "upstream unreachable";
-        let head = upstream_head(request, &target.path);
+        let head = upstream_head(request, &target.path, target.authority.as_deref());
         let Some(mut up) = self.upstream_for(target, &head, kept).await else {
             // A body the build has not sent leaves the connection unusable.
             let close = framing != Framing::Empty;

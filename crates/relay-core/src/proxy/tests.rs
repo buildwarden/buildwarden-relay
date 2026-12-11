@@ -52,9 +52,11 @@ impl Upstream for Memory<Dialed> {
         let place = Target {
             tls,
             host: host.to_owned(),
+            routed: host.to_owned(),
             port,
             path: String::new(),
             url: String::new(),
+            authority: None,
         };
         let sent = self.0.send((place, far));
         Box::pin(async move {
@@ -559,39 +561,85 @@ fn a_head_over_the_limit_gets_431_and_the_reserved_hosts_are_not_proxied() {
 #[test]
 fn a_request_is_routed_by_its_absolute_url_its_host_or_the_server_name() {
     let request = |head: &str| http::read_request(head.as_bytes()).unwrap().unwrap().0;
-    let place = |t: &Target| (t.tls, t.host.clone(), t.port, t.path.clone(), t.url.clone());
+    let place = |t: &Target| {
+        (
+            t.tls,
+            t.host.clone(),
+            t.routed.clone(),
+            t.port,
+            t.path.clone(),
+            t.url.clone(),
+        )
+    };
     let cases = [
         (
             "GET HTTPS://example.test:8443 HTTP/1.1\r\nHost: x\r\n\r\n",
             None,
-            (true, "example.test", 8443, "/", "HTTPS://example.test:8443"),
+            (
+                true,
+                "example.test",
+                "example.test",
+                8443,
+                "/",
+                "HTTPS://example.test:8443",
+            ),
         ),
         (
             "GET http://[::1]/p HTTP/1.1\r\n\r\n",
             None,
-            (false, "[::1]", 80, "/p", "http://[::1]/p"),
+            (false, "[::1]", "[::1]", 80, "/p", "http://[::1]/p"),
         ),
         (
             "GET /p HTTP/1.0\r\nHost: example.test:81\r\n\r\n",
             None,
-            (false, "example.test", 81, "/p", "http://example.test:81/p"),
+            (
+                false,
+                "example.test",
+                "example.test",
+                81,
+                "/p",
+                "http://example.test:81/p",
+            ),
         ),
         (
             "GET /p HTTP/1.1\r\nHost: other.test\r\n\r\n",
             Some("sni.test"),
-            (true, "other.test", 443, "/p", "https://sni.test/p"),
+            // Inside TLS the Host decides a reserved host, and the request
+            // goes to the server name (GUEST-17, GUEST-43).
+            (
+                true,
+                "sni.test",
+                "other.test",
+                443,
+                "/p",
+                "https://sni.test/p",
+            ),
         ),
         (
             "GET /p HTTP/1.1\r\n\r\n",
             Some("sni.test"),
-            (true, "sni.test", 443, "/p", "https://sni.test/p"),
+            (
+                true,
+                "sni.test",
+                "sni.test",
+                443,
+                "/p",
+                "https://sni.test/p",
+            ),
         ),
     ];
-    for (head, sni, (tls, host, port, path, url)) in cases {
+    for (head, sni, (tls, host, routed, port, path, url)) in cases {
         let t = target(&request(head), sni).unwrap();
         assert_eq!(
             place(&t),
-            (tls, host.into(), port, path.into(), url.into()),
+            (
+                tls,
+                host.into(),
+                routed.into(),
+                port,
+                path.into(),
+                url.into()
+            ),
             "{head}"
         );
     }
@@ -1043,4 +1091,25 @@ fn with_capture_all_each_head_and_body_is_captured_with_its_hash() {
         .collect();
         assert_eq!(got, want);
     });
+}
+
+#[test]
+fn a_target_in_absolute_form_goes_upstream_with_its_own_host() {
+    let request = |head: &str| http::read_request(head.as_bytes()).unwrap().unwrap().0;
+    let r = request(
+        "GET http://origin.test:81/p HTTP/1.1\r\nHost: artifacts\r\nX: 1\r\nhost: b\r\n\r\n",
+    );
+    let t = target(&r, None).unwrap();
+    assert_eq!(t.authority.as_deref(), Some("origin.test:81"));
+    assert_eq!(
+        String::from_utf8(super::upstream_head(&r, &t.path, t.authority.as_deref())).unwrap(),
+        "GET /p HTTP/1.1\r\nHost: origin.test:81\r\nX: 1\r\n\r\n"
+    );
+    // In origin form the head goes as it came, but for its target.
+    let r = request("GET /p HTTP/1.1\r\nHost: origin.test\r\nX: 1\r\n\r\n");
+    let t = target(&r, None).unwrap();
+    assert_eq!(
+        super::upstream_head(&r, &t.path, t.authority.as_deref()),
+        r.block.as_bytes()
+    );
 }

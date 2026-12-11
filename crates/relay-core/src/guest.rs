@@ -81,11 +81,10 @@ fn segment_ok(segment: &[u8], context: bool) -> bool {
     segment
         .iter()
         .all(|&b| b.is_ascii_alphanumeric() || edge(b))
-        && if context {
-            segment != b"." && segment != b".."
-        } else {
-            !edge(first) && !edge(last)
-        }
+        // A context path's segment may also start with `.`, `-` or `_`
+        // (GUEST-33), so that `.` and `..` are refused by their end.
+        && !edge(last)
+        && (context || !edge(first))
 }
 
 fn name_ok(name: &[u8], context: bool) -> bool {
