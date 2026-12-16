@@ -381,10 +381,11 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 /// The one commit of the specifications a pin may name while no tag is made
 /// for it (Jeff's relaxed pinning, 2026-12-11): the head of the
 /// specifications' pull request of the item that moves the pins,
-/// buildwarden-specs#16 (m2-relay-appliance). The commit that moves the pins
+/// buildwarden-specs#18 (relay-control-plane-build-link), kept once it
+/// merges, with no tag (Jeff, 2026-12-14). The commit that moves the pins
 /// to tags deletes it, with the allowance in `pin_problem` and its tests,
 /// and restores the refusal of every commit and every replace line.
-const INTERIM: &str = "7e189d1eefab";
+const INTERIM: &str = "3619a2caaa74";
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
