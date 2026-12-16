@@ -164,7 +164,12 @@ in the host's process list and the guest's `/proc/cmdline` (BOOT-06).
 **Firewall**: the Go relay's rules, unchanged. Forwarded traffic is dropped
 but established; the build side's TCP 80 and 443 and DNS 53 are redirected
 to the relay; from the build side TCP 8301 and ICMP are dropped and 8300
-accepted; the upstream side is masqueraded. IPv6 is disabled.
+accepted; the upstream side is masqueraded, and on it only established
+traffic (replies to the relay's own connections and their ICMP errors) and
+new TCP 8301, the claim, are accepted, and every other new flow is dropped,
+so from the upstream network the appliance answers nothing but its claim
+port, and that only until the claim (GUEST-57: another build's relay may
+share the upstream network). IPv6 is disabled.
 
 The rules run on one of two backends, chosen at boot by what the kernel
 offers, the newer first: iptables on nf_tables (`iptables-nft`) when the
