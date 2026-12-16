@@ -103,8 +103,11 @@ appliance that is not built: run `cargo xtask appliance build` first.
   under emulation, runs one claim to completion. `conformance run -smoke`
   runs exactly these, with the harness's `-case`. No case checks the
   firewall's rules themselves (the build side's 80, 443 and 53 redirected to
-  the relay, 8301 dropped from it): the HTTP and HTTPS cases send to the
-  relay's own address, and no specification rule says either yet.
+  the relay, 8301 dropped from it; the upstream side's new flows dropped but
+  8301's): the HTTP and HTTPS cases send to the relay's own address, and no
+  specification rule says either yet. GUEST-57's case, which qualification
+  runs, checks that the relay serves none of 53, 80, 443 and 8300 at its
+  claim endpoint's address, not that the firewall drops them there.
 - **Qualification**, `qualification.yml`, outside `ci-ok`: every suite in
   full against the appliance of both architectures, on a pull request
   labelled `qualify`, on a release or pre-release tag, and, from the

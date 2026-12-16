@@ -218,6 +218,14 @@ if [ -n "$PRIVATE_IF" ]; then
 fi
 if [ -n "$NAT_IF" ]; then
     iptables -t nat -A POSTROUTING -o "$NAT_IF" -j MASQUERADE
+    # The upstream side reaches the claim port and nothing else: replies to
+    # the relay's own connections (RELATED keeps their ICMP errors) and the
+    # claim, whose listener closes once it is answered. Every relay VM of a
+    # host may share one upstream network, and the relay's services are the
+    # build's alone (GUEST-57).
+    iptables -A INPUT -i "$NAT_IF" -m state --state ESTABLISHED,RELATED -j ACCEPT
+    iptables -A INPUT -i "$NAT_IF" -p tcp --dport 8301 -m state --state NEW -j ACCEPT
+    iptables -A INPUT -i "$NAT_IF" -j DROP
 fi
 say "firewall set"
 
