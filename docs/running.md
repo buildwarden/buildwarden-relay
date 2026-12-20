@@ -67,7 +67,7 @@ the host line alone.
 | Status | When |
 |---|---|
 | 2 | A launch refusal (FORM-29) |
-| 1 | The claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 1 | The claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
 | 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
 | 1 | SIGTERM or SIGINT otherwise, with the reason logged |
 

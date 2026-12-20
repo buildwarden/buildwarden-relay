@@ -31,5 +31,25 @@ netlink-packet-route = { version = "0.34.0", default-features = false }
 netlink-packet-core = { version = "0.9.0", default-features = false }
 netlink-sys = { version = "0.9.0", default-features = false }
 
-[lints]
-workspace = true
+# The workspace's lints, written out with `unsafe_code` at "deny", not
+# "forbid": relay-native makes the relay's one `unsafe` call, the adoption
+# of host mode's frame socket, allowed at its one site (Jeff,
+# m3-relay-host-mode q3). `cargo xtask check-pins` holds this table to
+# Cargo.toml's [workspace.lints] with that one change, and `cargo xtask
+# lint-sources` fails on any other `unsafe` or `allow(unsafe_code)`
+# (docs/invariants.md, "No `unsafe`").
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+incompatible_msrv = "deny"
+disallowed_types = "deny"
+disallowed_methods = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

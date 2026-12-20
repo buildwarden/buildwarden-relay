@@ -1,6 +1,7 @@
 //! The relay on Linux and macOS: its runtime, its sockets, its signals.
 //! vm and container mode are Linux's alone; host mode runs on both.
 
+mod frames;
 mod log;
 mod net;
 #[cfg(target_os = "linux")]
@@ -22,6 +23,21 @@ use log::Level;
 
 /// Serves the claim, then the build, until SIGTERM or SIGINT.
 pub fn serve(launch: args::Launch) -> ExitCode {
+    // Host mode's frame socket is adopted first, before any thread starts
+    // or the relay opens a descriptor (frames::adopt).
+    let socket = match launch.link {
+        args::BuildLink::Fd(fd) => match frames::open(fd) {
+            Ok(socket) => Some(socket),
+            Err(why) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "relay: --fd={fd} is not a datagram socket: host mode takes the build link's frame socket ({why})"
+                );
+                return ExitCode::FAILURE;
+            }
+        },
+        args::BuildLink::Interface(_) => None,
+    };
     // Before any other thread, so that every one has them blocked.
     stop_on_signal();
     // No core file: the relay's keys live in its memory.
@@ -36,7 +52,7 @@ pub fn serve(launch: args::Launch) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run(launch))
+    runtime.block_on(run(launch, socket))
 }
 
 /// Ends the process on SIGTERM or SIGINT, as PID 1 in a container too:
@@ -75,7 +91,7 @@ fn stop_status(ended: Result<(), String>) -> i32 {
     }
 }
 
-async fn run(launch: args::Launch) -> ExitCode {
+async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagram>) -> ExitCode {
     let link = match &launch.link {
         args::BuildLink::Interface(name) => format!("build interface {name}"),
         args::BuildLink::Fd(fd) => format!("fd {fd}"),
@@ -89,7 +105,7 @@ async fn run(launch: args::Launch) -> ExitCode {
             launch.claim_addr,
         ),
     );
-    let (mode, platform) = match platform_of(&launch) {
+    let (mode, platform) = match platform_of(&launch, socket) {
         Ok(chosen) => chosen,
         Err(why) => {
             let _ = writeln!(std::io::stderr(), "relay: {why}");
@@ -124,24 +140,29 @@ async fn run(launch: args::Launch) -> ExitCode {
 
 /// The claim mode and the platform of `launch`'s mode, or why the relay
 /// cannot start in it.
-fn platform_of(launch: &args::Launch) -> Result<(Mode, Arc<dyn Platform>), String> {
-    match (launch.mode, &launch.link) {
-        // The frame socket's adoption and the frame path are not built yet.
-        (args::Mode::Host, args::BuildLink::Fd(_)) => {
+fn platform_of(
+    launch: &args::Launch,
+    socket: Option<std::os::unix::net::UnixDatagram>,
+) -> Result<(Mode, Arc<dyn Platform>), String> {
+    match (launch.mode, &launch.link, socket) {
+        // The frame path is not built yet.
+        (args::Mode::Host, args::BuildLink::Fd(_), Some(socket)) => {
+            let _socket =
+                frames::Socket::new(socket).map_err(|e| format!("the frame socket: {e}"))?;
             Err("--mode=host: the frame path is not built yet".to_owned())
         }
         #[cfg(target_os = "linux")]
-        (args::Mode::Container, args::BuildLink::Interface(name)) => Ok((
+        (args::Mode::Container, args::BuildLink::Interface(name), _) => Ok((
             Mode::Container,
             Arc::new(platform::Container {
                 build_if: name.clone(),
             }),
         )),
         #[cfg(target_os = "linux")]
-        (args::Mode::Vm, args::BuildLink::Interface(name)) => {
+        (args::Mode::Vm, args::BuildLink::Interface(name), _) => {
             Ok((Mode::Vm, Arc::new(vm::Vm::new(name)?)))
         }
-        (mode, _) => Err(format!(
+        (mode, _, _) => Err(format!(
             "--mode={} is not a mode this binary runs on this system",
             mode.name()
         )),

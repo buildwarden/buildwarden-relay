@@ -5,10 +5,11 @@ check runs in `cargo xtask gate`, which the loop's fast gate and CI's `gate`
 job run, but `check-pins --online`, which CI runs weekly. A check is tested
 by a lint fixture that must fail with that check's lint (`cargo xtask
 lint-fixtures`) where its section names one; where it says "no fixture", it
-is not. There is no exemption list and no sanctioned `allow`: "No
-suppression" says which ways of lowering a lint the gate fails on, and those
-it does not. An exception is a change to the relay's design, and every
-file below raises the loop's security trigger when it changes.
+is not. There is no exemption list and no sanctioned `allow` but the one
+site "No `unsafe`" names: "No suppression" says which ways of lowering a
+lint the gate fails on, and those it does not. An exception is a change to
+the relay's design, and every file below raises the loop's security trigger
+when it changes.
 
 "Relay code" is every crate under `crates/`. `xtask/` is contributor tooling
 that runs on the host and is held to the lints but not to the filesystem and
@@ -33,15 +34,39 @@ build and never seen by clippy ("No suppression").
 
 ## No `unsafe`
 
+The relay's code makes one `unsafe` call, and no other is allowed. The rule
+behind that one exception (Jeff, m3-relay-host-mode q3): `unsafe` is
+acceptable where the relay's own code guards what the compiler cannot
+check, and the guarded line is a notable simplification over the safe
+alternative, since lower complexity is easier to maintain. Each such site is
+named here, justified in a comment at the site, and allowed individually by
+the checks below; anything else is a change to the relay's design.
+
+The one site: host mode adopts the frame socket `--fd` names with
+`OwnedFd::from_raw_fd`, in `adopt` in
+`crates/relay-native/src/unix/frames.rs`. What is at stake is I/O safety
+alone: that the descriptor is open and that nothing else in the process owns
+it. The launcher's contract (FORM-35: the descriptor is the build link's
+frame socket, handed to the relay to own) and the call's position guarantee
+both: it runs once, after the arguments are read and `getsockname` has
+answered for the descriptor, before any thread starts or the relay opens a
+descriptor. The socket is then tokio's safe `UnixDatagram`, with full async
+I/O, and its family and type are checked (`AF_UNIX`, `SOCK_DGRAM`) before
+anything is served. The safe alternative, a reader thread on nix's raw-fd
+`recv` and `send`, carries the same hazard unlabelled and cannot read the
+socket's type.
+
 | Check | Where |
 |---|---|
-| `unsafe_code = "forbid"` for every member | `Cargo.toml`, `[workspace.lints.rust]`, and relay-core's `[lints.rust]`; `cargo xtask check-pins` fails when either sets it to anything but `forbid` |
-| `#![forbid(unsafe_code)]` at each relay crate's root (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
-| The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input | `cargo xtask lint-sources` |
+| `unsafe_code = "forbid"` for every member but relay-native; relay-native at `deny`, so that its one site can allow it | `Cargo.toml`, `[workspace.lints.rust]`; relay-core's and relay-native's `[lints.rust]`; `cargo xtask check-pins` fails when the workspace's or relay-core's is anything but `forbid`, or when relay-native's table is anything but the workspace's with `unsafe_code` at `deny` |
+| `#![forbid(unsafe_code)]` at each relay crate's root, `#![deny(unsafe_code)]` at relay-native's (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
+| The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input, but one block that holds `OwnedFd::from_raw_fd(<name>)` alone, in `crates/relay-native/src/unix/frames.rs`, with one `allow(unsafe_code)` over it: a second of either there, or either anywhere else, is reported | `cargo xtask lint-sources` |
 
 Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`;
-`pins/workspace-lints` (`unsafe_code` at `deny` in the workspace's table and
-in relay-core's).
+`sources/unsafe-beside-adoption` (a second `unsafe` beside the adoption, in
+its own file); `pins/workspace-lints` (`unsafe_code` at `deny` in the
+workspace's table and in relay-core's); `pins/native-lints` (relay-native's
+table with `unsafe_code` at `allow`).
 
 ## No filesystem (RELAY-07)
 
@@ -105,9 +130,9 @@ No relay code may lower a lint the workspace holds, or hide code from clippy.
 
 | Check | Where |
 |---|---|
-| In relay-core, `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those nine at `forbid` | relay-core's `Cargo.toml`, `[lints]`; `cargo xtask check-pins` finds relay-core by its package name, wherever it sits, holds its table to `Cargo.toml`'s `[workspace.lints]` with the nine and `unsafe_code` at `forbid`, and fails when no member is named `relay-core` |
+| In relay-core, `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member but relay-native: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those nine at `forbid` | relay-core's `Cargo.toml`, `[lints]`; `cargo xtask check-pins` finds relay-core by its package name, wherever it sits, holds its table to `Cargo.toml`'s `[workspace.lints]` with the nine and `unsafe_code` at `forbid`, and fails when no member is named `relay-core` |
 | In the entry crates (relay-native, relay-hermit), and in xtask, the same nine are `deny`, so that a dependency's macro may allow one in its own expansion (clap's derive emits `allow(clippy::restriction)`, tokio's attribute macros `allow(clippy::expect_used)`), which `forbid` makes E0453 (Jeff, q4). An `allow` or `expect` of one written in an entry crate's source fails the scan, in the next row | `Cargo.toml`, `[workspace.lints.clippy]`, the table those crates inherit; `cargo xtask check-pins` fails when one of the nine is missing from it or set below `deny` |
-| An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which moves the bound `incompatible_msrv` checks; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch | `cargo xtask lint-sources` |
+| An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which moves the bound `incompatible_msrv` checks; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch, but the one `allow(unsafe_code)` "No `unsafe`" names | `cargo xtask lint-sources` |
 | No `clippy.toml` but the root's and xtask's, and no `.clippy.toml`, in any member's directory or above it: clippy reads the nearest, which would replace the root's bans | `cargo xtask check-pins` |
 | `.cargo/config.toml` holds the `xtask` alias and nothing else, and `.cargo/config` does not exist: any other key (`rustflags`, `[env]`'s `CLIPPY_CONF_DIR`, a `rustc-wrapper`) can change what rustc or clippy enforces | the same |
 

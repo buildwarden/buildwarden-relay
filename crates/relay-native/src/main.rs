@@ -22,7 +22,10 @@
 //! serves the build until SIGTERM or SIGINT. A stop exits 0 after a completion sent
 //! with the ledger finished and acknowledged, and 1 otherwise, saying why.
 
-#![forbid(unsafe_code)]
+// unsafe_code is denied, not forbidden, here alone: the one `unsafe` call
+// the relay makes, the adoption of host mode's frame socket, is allowed at
+// its site (docs/invariants.md, "No `unsafe`").
+#![deny(unsafe_code)]
 
 mod args;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
