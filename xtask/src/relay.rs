@@ -1,10 +1,12 @@
 //! The relay as the conformance targets run it: relay-native built as a
-//! static release binary for the host's musl triple, staged at
+//! release binary for the host's triple (on Linux its musl triple, a static
+//! binary; on macOS its apple-darwin triple, for host mode), staged at
 //! `target/conformance/relay`, and the OCI image that holds only it.
 //!
 //! Before the suites run, the staged binary goes through each launch
-//! refusal of FORM-29 ([`smoke`]): the relay crates cannot spawn a process,
-//! and the relay-release-forms launch cases need host mode.
+//! refusal of FORM-29 the host's system gives ([`smoke`]): the relay crates
+//! cannot spawn a process, and the relay-release-forms suite is not pinned
+//! here.
 
 use std::net::TcpListener;
 use std::path::Path;
@@ -13,17 +15,19 @@ use std::process::Command;
 use crate::Result;
 use crate::cmd::Cmd;
 
-/// The host's musl triple.
+/// The host's triple the relay is staged for: its musl triple on Linux,
+/// its apple-darwin triple on macOS.
 fn triple() -> Result<String> {
-    match std::env::consts::ARCH {
-        arch @ ("x86_64" | "aarch64") => Ok(format!("{arch}-unknown-linux-musl")),
-        other => Err(format!(
-            "no musl target for the host's architecture {other}"
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", arch @ ("x86_64" | "aarch64")) => Ok(format!("{arch}-unknown-linux-musl")),
+        ("macos", "aarch64") => Ok("aarch64-apple-darwin".to_owned()),
+        (os, arch) => Err(format!(
+            "no relay target for the host's system {os} on {arch}: the relay is staged on Linux (x86_64, aarch64) and on macOS (aarch64)"
         )),
     }
 }
 
-/// Builds relay-native for the host's musl triple, checks that it is
+/// Builds relay-native for the host's triple, checks on Linux that it is
 /// static, and stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
@@ -42,7 +46,8 @@ pub fn stage(root: &Path) -> Result {
     let built = root.join("target").join(&triple).join("release/relay");
     let bytes =
         std::fs::read(&built).map_err(|e| format!("cannot read {}: {e}", built.display()))?;
-    if let Some(problem) = not_static(&bytes) {
+    let linux = std::env::consts::OS == "linux";
+    if linux && let Some(problem) = not_static(&bytes) {
         return Err(format!("{}: {problem}", built.display()));
     }
     let staged = root.join("target/conformance/relay");
@@ -50,7 +55,8 @@ pub fn stage(root: &Path) -> Result {
         .map_err(|e| format!("cannot create target/conformance: {e}"))?;
     std::fs::copy(&built, &staged)
         .map_err(|e| format!("cannot stage {}: {e}", staged.display()))?;
-    println!("conformance: staged {} (static)", staged.display());
+    let kind = if linux { " (static)" } else { "" };
+    println!("conformance: staged {}{kind}", staged.display());
     smoke(&staged)
 }
 
@@ -63,24 +69,72 @@ struct Refusal {
     says: &'static str,
 }
 
-/// The usage block's first line, which every refusal ends with.
-const USAGE: &str = "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
+/// The usage block's first line on Linux, which every refusal ends with.
+const LINUX_USAGE: &str =
+    "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
 
-const REFUSALS: &[Refusal] = &[
+/// The usage block's first line on macOS, host mode's alone.
+const MACOS_USAGE: &str = "usage: relay --mode=host --claim-addr=<address>:<port> --fd=<n>";
+
+/// The refusals of host mode's launch, on both systems.
+const HOST_REFUSALS: &[Refusal] = &[
+    Refusal {
+        args: &["--mode=host", "--claim-addr={claim}"],
+        token: Some("tok"),
+        says: "relay: --fd is missing: host mode takes the build link's frame descriptor",
+    },
+    Refusal {
+        args: &["--mode=host", "--claim-addr={claim}", "--fd=2"],
+        token: Some("tok"),
+        says: "relay: --fd=2 is not a descriptor number from 3 to 2147483647",
+    },
+    Refusal {
+        args: &[
+            "--mode=host",
+            "--claim-addr={claim}",
+            "--fd=3",
+            "--build-if=eth0",
+        ],
+        token: Some("tok"),
+        says: "relay: --build-if is taken in vm and container mode only",
+    },
+    Refusal {
+        args: &["--mode=host", "--fd=3"],
+        token: Some("tok"),
+        says: "relay: --claim-addr is missing: give --claim-addr=<address>:<port>",
+    },
+    Refusal {
+        args: &["--mode=host", "--claim-addr={claim}", "--fd=3"],
+        token: None,
+        says: "relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it",
+    },
+];
+
+/// The refusals of macOS's launch besides host mode's.
+const MACOS_REFUSALS: &[Refusal] = &[
+    Refusal {
+        args: &["--claim-addr={claim}", "--fd=3"],
+        token: Some("tok"),
+        says: "relay: --mode is missing: give --mode=host",
+    },
+    Refusal {
+        args: &["--mode=vm", "--claim-addr={claim}", "--fd=3"],
+        token: Some("tok"),
+        says: "relay: --mode=vm is not a mode this binary runs: give host",
+    },
+];
+
+/// The refusals of Linux's launch besides host mode's.
+const LINUX_REFUSALS: &[Refusal] = &[
     Refusal {
         args: &["--claim-addr={claim}", "--build-if=eth0"],
         token: Some("tok"),
-        says: "relay: --mode is missing: give --mode=container or --mode=vm",
+        says: "relay: --mode is missing: give --mode=container, --mode=host or --mode=vm",
     },
     Refusal {
         args: &["--mode=", "--claim-addr={claim}", "--build-if=eth0"],
         token: Some("tok"),
-        says: "relay: --mode= is not a mode this binary runs: give container or vm",
-    },
-    Refusal {
-        args: &["--mode=host", "--claim-addr={claim}", "--fd=3"],
-        token: Some("tok"),
-        says: "relay: --mode=host: this binary does not run host mode",
+        says: "relay: --mode= is not a mode this binary runs: give container, host or vm",
     },
     Refusal {
         args: &["--mode=vm", "--build-if=eth0"],
@@ -137,12 +191,19 @@ const REFUSALS: &[Refusal] = &[
     },
 ];
 
-/// Runs `relay` through each of [`REFUSALS`]: each must exit 2 with its
+/// Runs `relay` through each refusal of the host's system and of host
+/// mode ([`HOST_REFUSALS`]): each must exit 2 with its
 /// line and the usage on the standard error and nothing on the standard
 /// output. The claim address the arguments name is held bound here
 /// throughout, so a relay that went on to serve would fail to bind it and
 /// exit 1: an exit of 2 shows it refused before listening.
 pub fn smoke(relay: &Path) -> Result {
+    let (own, usage) = if std::env::consts::OS == "macos" {
+        (MACOS_REFUSALS, MACOS_USAGE)
+    } else {
+        (LINUX_REFUSALS, LINUX_USAGE)
+    };
+    let refusals: Vec<&Refusal> = own.iter().chain(HOST_REFUSALS).collect();
     let held = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("cannot bind a loopback port for the launch check: {e}"))?;
     let claim = held
@@ -150,7 +211,7 @@ pub fn smoke(relay: &Path) -> Result {
         .map_err(|e| format!("cannot read the launch check's port: {e}"))?
         .to_string();
     let mut problems = Vec::new();
-    for refusal in REFUSALS {
+    for refusal in &refusals {
         let args: Vec<String> = refusal
             .args
             .iter()
@@ -174,7 +235,7 @@ pub fn smoke(relay: &Path) -> Result {
                 "`{shown}` did not say {:?}: {stderr}",
                 refusal.says
             ));
-        } else if !lines.contains(&USAGE) {
+        } else if !lines.contains(&usage) {
             problems.push(format!("`{shown}` wrote no usage: {stderr}"));
         } else if !output.stdout.is_empty() {
             problems.push(format!("`{shown}` wrote to the standard output"));
@@ -184,7 +245,7 @@ pub fn smoke(relay: &Path) -> Result {
     if problems.is_empty() {
         println!(
             "conformance: the relay refused each of {} launches with exit 2",
-            REFUSALS.len()
+            refusals.len()
         );
         Ok(())
     } else {

@@ -67,7 +67,7 @@ the host line alone.
 | Status | When |
 |---|---|
 | 2 | A launch refusal (FORM-29) |
-| 1 | The claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 1 | The claim listener cannot bind; host mode's frame socket fails while the relay serves, other than for the moment (`the frame socket fd <n> died: <error>: the relay stops`); vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
 | 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
 | 1 | SIGTERM or SIGINT otherwise, with the reason logged |
 
@@ -81,6 +81,7 @@ level control.
 
 What is logged:
 - At start: the version, mode, claim address and build interface, or in host mode `fd <n>`.
+- In host mode, the first time a frame is read: `build environment MAC <mac>`.
 - Each claim refusal and its reason.
 - At the claim:
   - the collector (the tunnel, or the URL's host) and the capture mode;
@@ -100,6 +101,27 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 - The claim endpoint is TCP at `--claim-addr`, from start until the 200. Only the tunnel stays open after that.
 - Build-facing, on the relay's address only: 53/udp, 53/tcp, 80, 443 and 8300.
 - In vm mode with a `build_link`: 67/udp on `--build-if`.
+- In host mode, on the frame link alone and only from the claim; before it,
+  frames are read and dropped, and nothing is answered:
+  - ARP for the relay's address, and no other; the relay's MAC is
+    `02:bd:00:00:00:01`, and it announces its address by gratuitous ARP
+    reply, broadcast, every 500 ms for the first 60 s after the claim;
+  - TCP to any address and any port, served by the destination port alone:
+    443 TLS interception, 8300 the control plane, 53 DNS over TCP, every
+    other port (80 among them) the HTTP proxy;
+  - 53/udp at the relay's address, and 67/udp, the lease;
+  - ICMP echo, answered for any address, as smoltcp answers it;
+  - nothing else: no other UDP port or address, no IPv6, and no frame that
+    is neither ARP nor IPv4. The IP MTU is 1500.
+  Its frames go to the source MAC of the first frame read, and before one
+  is read to the broadcast address. It holds at most 256 TCP connections,
+  closing ones among them, each with 64 KiB of buffer each way; a SYN past
+  them is answered with a RST. A connection the relay has closed waits at
+  most 60 s for its peer to finish. A frame the socket cannot take for the
+  moment (`EAGAIN`, `ENOBUFS`) is dropped, as a lossy link drops it.
+  Upstream, the relay refuses loopback, unspecified, private (RFC 1918,
+  RFC 4193) and link-local addresses, and 169.254.169.254 and
+  100.100.100.200 (GUEST-46).
 - The environment gives the low ports, and `CAP_NET_ADMIN` in vm mode (FORM-36).
 
 ## Claim replies the relay words (the prefixes are the spec's)

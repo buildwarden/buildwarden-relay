@@ -31,7 +31,9 @@
 //! - [`session`]: the heartbeat and the completion;
 //! - [`start`]: the start with a claim, over the entry point's platform;
 //! - [`upstream`]: the proxy's way upstream, under the egress rule and the
-//!   claim's roots.
+//!   claim's roots;
+//! - [`frames`]: the frame path, the relay's own TCP/IP stack on a frame
+//!   link (host mode, and the unikernel's frames).
 
 #![forbid(unsafe_code)]
 
@@ -43,6 +45,7 @@ pub mod collector;
 pub mod control;
 pub mod dhcp;
 pub mod dns;
+pub mod frames;
 pub mod guest;
 pub mod hex;
 pub mod http;

@@ -213,13 +213,16 @@ func request(method, target, host string, body []byte, keep bool, fields ...stri
 	return s.String()
 }
 
+// guestMAC is the build environment's MAC address on a frame link.
+var guestMAC = net.HardwareAddr{0x02, 0, 0, 0, 0x0c, 0x03}
+
 // scenario claims the relay, runs the exchanges and completes the build,
 // leaving what the relay recorded in out.
 func scenario(t *runner.T, out *outcome) {
 	ctx := t.Context()
 	d := t.Declared()
 	if d.BuildLink == nil {
-		t.Fatalf("the target declares no build_link: the scenario claims a vm-mode relay")
+		t.Fatalf("the target declares no build_link: the scenario claims a vm-mode or host-mode relay")
 	}
 	up, err := upstream.Start(ctx, t.Network(attach.Upstream), upstream.World{
 		Resolvers: []netip.Addr{resolverAddr},
@@ -269,11 +272,25 @@ func scenario(t *runner.T, out *outcome) {
 		t.Fatalf("the claim: %v", err)
 	}
 	relay := netip.MustParseAddr(d.BuildLink.Relay)
-	env, err := buildenv.Start(ctx, buildenv.Config{Link: buildenv.IP, Network: t.Network(attach.Build), Relay: relay})
+	var env *buildenv.Env
+	if d.Link == buildenv.Frames {
+		// Host mode: the build environment's stack on the harness's end of
+		// the frame link, which the instance's Stop closes, and its stack
+		// with it.
+		link, ferr := in.Frames()
+		if ferr != nil {
+			t.Fatalf("the relay's frame link: %v", ferr)
+		}
+		env, err = buildenv.Start(ctx, buildenv.Config{Link: buildenv.Frames, Frames: link, MAC: guestMAC})
+	} else {
+		env, err = buildenv.Start(ctx, buildenv.Config{Link: buildenv.IP, Network: t.Network(attach.Build), Relay: relay})
+	}
 	if err != nil {
 		t.Fatalf("the build environment: %v", err)
 	}
-	t.Cleanup(func() { _ = env.Close() })
+	if d.Link != buildenv.Frames {
+		t.Cleanup(func() { _ = env.Close() })
+	}
 	if err := env.Ready(ctx); err != nil {
 		t.Fatalf("the relay's build side: %v", err)
 	}

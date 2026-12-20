@@ -16,7 +16,7 @@ use tokio::net::UdpSocket;
 
 use super::net::{Tcp, UdpDialer};
 use super::netlink::{Address, Netlink, Route};
-use super::platform;
+use super::{kernel, platform};
 
 /// The DHCP server's port.
 const DHCP: u16 = 67;
@@ -165,10 +165,10 @@ impl Platform for Vm {
             if let Some(link) = self.lease.get().copied() {
                 let socket = lease_socket(&self.build_if).await?;
                 let name = format!("the lease's socket on {}, port {DHCP}", self.build_if);
-                let socket = platform::serving_udp(socket, name.clone());
+                let socket = kernel::serving_udp(socket, name.clone());
                 platform::keep_serving(name, relay_core::dhcp::serve(socket, link));
             }
-            platform::serve(services).await
+            kernel::serve(services).await
         })
     }
 

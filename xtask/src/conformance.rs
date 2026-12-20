@@ -4,9 +4,10 @@
 //! while no tag is made for it, at one commit: `INTERIM`) and
 //! names its command, `bw-conformance-<directory>`, in a tool directive.
 //!
-//! `conformance build`, unprivileged, builds relay-native as a static
-//! release binary for the host's musl triple, checks that it is static (no
-//! `PT_INTERP`, no `DT_NEEDED`), stages it at `target/conformance/relay`,
+//! `conformance build`, unprivileged, builds relay-native as a release
+//! binary for the host's triple (on Linux its musl triple, checked to be
+//! static: no `PT_INTERP`, no `DT_NEEDED`; on macOS aarch64-apple-darwin),
+//! stages it at `target/conformance/relay`,
 //! checks that it refuses each malformed launch with exit status 2 before
 //! it listens (FORM-29),
 //! builds the image `buildwarden-relay:conformance` when a target launches
@@ -69,9 +70,16 @@ pub fn build(root: &Path) -> Result {
     if !targets.is_empty() {
         crate::relay::stage(root)?;
     }
+    // The image, for an oci target of the host's system only.
+    let host = host_os();
     let mut oci = false;
     for target in &targets {
-        oci |= read_toml(target)?.get("launcher").and_then(Value::as_str) == Some("oci");
+        let doc = read_toml(target)?;
+        let here = doc
+            .get("os")
+            .and_then(Value::as_array)
+            .is_some_and(|os| os.iter().any(|o| o.as_str() == Some(host)));
+        oci |= here && doc.get("launcher").and_then(Value::as_str) == Some("oci");
     }
     if oci {
         crate::relay::image(root, IMAGE)?;
@@ -271,11 +279,7 @@ pub fn run(root: &Path, which: &Select) -> Result {
         );
         return Ok(());
     }
-    // The host's name as Go's GOOS spells it, as target files do.
-    let host = match std::env::consts::OS {
-        "macos" => "darwin",
-        os => os,
-    };
+    let host = host_os();
     let mut targets = Vec::new();
     for path in &paths {
         let doc = read_toml(path)?;
@@ -353,6 +357,14 @@ pub fn run(root: &Path, which: &Select) -> Result {
     }
 }
 
+/// The host's system as Go's GOOS spells it, as target files do.
+fn host_os() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    }
+}
+
 /// The pin modules: every directory of conformance/ but targets/.
 pub fn suites(dir: &Path) -> Result<Vec<String>> {
     let entries =
@@ -380,12 +392,13 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 
 /// The one commit of the specifications a pin may name while no tag is made
 /// for it (Jeff's relaxed pinning, 2026-12-11): the head of the
-/// specifications' pull request of the item that moves the pins,
-/// buildwarden-specs#18 (relay-control-plane-build-link), kept once it
-/// merges, with no tag (Jeff, 2026-12-14). The commit that moves the pins
-/// to tags deletes it, with the allowance in `pin_problem` and its tests,
-/// and restores the refusal of every commit and every replace line.
-const INTERIM: &str = "3619a2caaa74";
+/// specifications' pull request of the item that moves the pins, now
+/// m3-relay-host-mode's (the harness's darwin start for a frames-link
+/// relay), as buildwarden-specs#18's was before it (Jeff, 2026-12-14). The
+/// commit that moves the pins to tags deletes it, with the allowance in
+/// `pin_problem` and its tests, and restores the refusal of every commit
+/// and every replace line.
+const INTERIM: &str = "0d4db46267bc";
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.

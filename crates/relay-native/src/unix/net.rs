@@ -2,7 +2,6 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
 
 use nix::errno::Errno;
@@ -117,28 +116,6 @@ impl Datagrams for Udp {
 
     fn send<'a>(&'a self, bytes: &'a [u8], to: SocketAddr) -> BoxFuture<'a, io::Result<()>> {
         Box::pin(async move { self.0.send_to(bytes, to).await.map(|_| ()) })
-    }
-}
-
-/// A build-facing UDP socket, port 53 or 67: a receive that fails with a
-/// [`transient`] error is logged and tried again; any other is its
-/// server's end.
-pub struct Serving {
-    /// The socket.
-    pub socket: Box<dyn Datagrams>,
-    /// What the log calls it.
-    pub what: String,
-    /// The relay's log.
-    pub log: Arc<dyn Log>,
-}
-
-impl Datagrams for Serving {
-    fn recv(&self) -> BoxFuture<'_, io::Result<(Vec<u8>, SocketAddr)>> {
-        Box::pin(retrying(&self.what, &*self.log, || self.socket.recv()))
-    }
-
-    fn send<'a>(&'a self, bytes: &'a [u8], to: SocketAddr) -> BoxFuture<'a, io::Result<()>> {
-        self.socket.send(bytes, to)
     }
 }
 

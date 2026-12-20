@@ -9,6 +9,13 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   process, with the build link the harness gives it.
 - `relay-container.toml`: the same binary in container mode, its address
   given by the launcher.
+- `relay-host.toml`: the same binary in host mode, on Linux and macOS
+  (`darwin`): the harness hands it the frames link, a datagram socket, as
+  its file descriptor 3. On Linux it runs in the harness's sandbox; on
+  macOS as a process of the host, unprivileged, its upstream at the
+  documentation addresses the test machine holds as `lo0` aliases, which
+  root adds once as the machine's provisioning (buildwarden-specs'
+  conformance README gives the command and a launchd job).
 - `relay-oci.toml`: the image `buildwarden-relay:conformance`, which holds
   only that binary, in container mode.
 - `relay-appliance-x86_64.toml`, `relay-appliance-aarch64.toml`: the

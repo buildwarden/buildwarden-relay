@@ -2,6 +2,9 @@
 //! vm and container mode are Linux's alone; host mode runs on both.
 
 mod frames;
+mod host;
+#[cfg(target_os = "linux")]
+mod kernel;
 mod log;
 mod net;
 #[cfg(target_os = "linux")]
@@ -145,16 +148,20 @@ fn platform_of(
     socket: Option<std::os::unix::net::UnixDatagram>,
 ) -> Result<(Mode, Arc<dyn Platform>), String> {
     match (launch.mode, &launch.link, socket) {
-        // The frame path is not built yet.
-        (args::Mode::Host, args::BuildLink::Fd(_), Some(socket)) => {
-            let _socket =
+        (args::Mode::Host, args::BuildLink::Fd(fd), Some(socket)) => {
+            let socket =
                 frames::Socket::new(socket).map_err(|e| format!("the frame socket: {e}"))?;
-            Err("--mode=host: the frame path is not built yet".to_owned())
+            let (link, running) =
+                relay_core::frames::Link::new(Arc::new(socket), Arc::new(log::Stderr));
+            // Read from now on, and dropped until the claim; a failure of
+            // the descriptor ends the relay (decision 11).
+            platform::keep_serving(format!("the frame socket fd {fd}"), running);
+            Ok((Mode::Host, Arc::new(host::Host::new(link))))
         }
         #[cfg(target_os = "linux")]
         (args::Mode::Container, args::BuildLink::Interface(name), _) => Ok((
             Mode::Container,
-            Arc::new(platform::Container {
+            Arc::new(kernel::Container {
                 build_if: name.clone(),
             }),
         )),
