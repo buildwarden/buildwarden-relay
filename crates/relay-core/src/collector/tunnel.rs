@@ -147,12 +147,12 @@ impl Transport for Tunnel {
             if head.body != Body::Empty {
                 tokio::spawn(write_body(stream, queue, outcome));
             }
-            Ok(Exchange {
-                pieces: Some(pieces),
+            Ok(Exchange::new(
+                pieces,
+                head.body,
                 reply,
-                replied: false,
-                reader: reader.abort_handle(),
-            })
+                reader.abort_handle(),
+            ))
         })
     }
 }

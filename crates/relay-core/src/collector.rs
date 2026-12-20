@@ -131,6 +131,9 @@ impl Response {
 /// One request: its body still to send, its reply to come.
 pub struct Exchange {
     pieces: Option<mpsc::Sender<Piece>>,
+    /// How much of a body of known length is still to send; `None` for a
+    /// streamed body, which ends only at [`Exchange::finish`].
+    unsent: Option<u64>,
     reply: oneshot::Receiver<Reply>,
     replied: bool,
     reader: AbortHandle,
@@ -149,6 +152,26 @@ fn answered_early(status: u16) -> String {
 }
 
 impl Exchange {
+    fn new(
+        pieces: mpsc::Sender<Piece>,
+        body: Body,
+        reply: oneshot::Receiver<Reply>,
+        reader: AbortHandle,
+    ) -> Self {
+        let unsent = match body {
+            Body::Empty => Some(0),
+            Body::Length(n) => Some(n),
+            Body::Streamed => None,
+        };
+        Self {
+            pieces: Some(pieces),
+            unsent,
+            reply,
+            replied: false,
+            reader,
+        }
+    }
+
     /// Sends a piece of the body.
     ///
     /// # Errors
@@ -161,6 +184,7 @@ impl Exchange {
         let Some(pieces) = &self.pieces else {
             return Err("the body has ended".into());
         };
+        let data_len = data.len() as u64;
         if pieces.send(Piece::Data(data)).await.is_err() {
             self.replied = true;
             return Err(match (&mut self.reply).await {
@@ -168,6 +192,9 @@ impl Exchange {
                 Ok(Err(why)) => why,
                 Err(_) => "the exchange ended with no reply".into(),
             });
+        }
+        if let Some(unsent) = &mut self.unsent {
+            *unsent = unsent.saturating_sub(data_len);
         }
         Ok(())
     }
@@ -208,13 +235,19 @@ impl Exchange {
     }
 
     /// Ends the body, with `trailers` when it is streamed, and waits for the
-    /// reply.
+    /// reply. A body of known length has ended once all of it is sent, so a
+    /// reply that came after that, even before this call, is the reply.
     ///
     /// # Errors
     ///
-    /// The exchange failed.
+    /// The exchange failed, or was answered before its body ended.
     pub async fn finish(mut self, trailers: Vec<(String, String)>) -> Result<Response, String> {
-        if let Some(why) = self.ended() {
+        if self.replied {
+            return Err("the exchange has ended".into());
+        }
+        if self.unsent != Some(0)
+            && let Some(why) = self.ended()
+        {
             return Err(why);
         }
         if let Some(pieces) = self.pieces.take() {
@@ -292,12 +325,12 @@ impl Transport for Http1 {
                 queue,
                 outcome,
             ));
-            Ok(Exchange {
-                pieces: Some(pieces),
+            Ok(Exchange::new(
+                pieces,
+                head.body,
                 reply,
-                replied: false,
-                reader: reader.abort_handle(),
-            })
+                reader.abort_handle(),
+            ))
         })
     }
 }
