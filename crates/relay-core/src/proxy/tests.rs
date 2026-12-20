@@ -204,6 +204,8 @@ async fn harness_full(
         client,
         ca_pem: b"-----PEM-----\n".to_vec(),
         ca_crl: vec![0x30, 0x00],
+        ca_jks: b"jks-bytes".to_vec(),
+        ca_p12: b"p12-bytes".to_vec(),
         complete: Arc::clone(&done) as Arc<dyn Complete>,
         artifact_limit,
     };
@@ -1032,7 +1034,7 @@ fn the_fixed_paths_answer_their_method_on_a_kept_connection_unrecorded() {
         let not_found = super::reply(404, "not found", false);
         // A HEAD gets the head alone (RFC 9112, section 6.3).
         let head_only = super::head_bytes(404, super::TEXT, 10, false);
-        let cases: [(&str, Vec<u8>); 12] = [
+        let cases: [(&str, Vec<u8>); 17] = [
             ("GET /heartbeat", ok.clone()),
             ("GET /%68eartbeat?x=1", ok.clone()),
             ("POST /heartbeat", not_found.clone()),
@@ -1051,6 +1053,20 @@ fn the_fixed_paths_answer_their_method_on_a_kept_connection_unrecorded() {
                 super::reply_bytes(200, "application/pkix-crl", &[0x30, 0x00], false),
             ),
             ("GET /nothing", not_found.clone()),
+            // The truststores answer a GET alone (GUEST-58); a POST to one
+            // is an upload, which a_post_to_a_truststore_path_is_an_upload
+            // holds. A /ca.<format> no requirement gives is not served.
+            (
+                "GET /ca.jks",
+                super::reply_bytes(200, "application/x-java-keystore", b"jks-bytes", false),
+            ),
+            (
+                "GET /ca.p12",
+                super::reply_bytes(200, "application/x-pkcs12", b"p12-bytes", false),
+            ),
+            ("PUT /ca.jks", not_found.clone()),
+            ("HEAD /ca.p12", head_only.clone()),
+            ("GET /ca.der", not_found.clone()),
         ];
         for (line, want) in cases {
             let req = format!("{line} HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 2\r\n\r\nhi");
@@ -1210,6 +1226,45 @@ fn an_artifact_is_streamed_to_the_collector_and_recorded() {
             Step::Open("POST", "http://artifacts/", "HTTP/1.1"),
             Step::Out(unnamed, headers(unnamed, false)),
             Step::Artifact(b"hi", "unnamed"),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+#[test]
+fn a_post_to_a_truststore_path_is_an_upload() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let post = b"POST /ca.jks HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 3\r\n\r\n";
+        build.write_all(post).await.unwrap();
+        build.write_all(b"own").await.unwrap();
+        let mut s = h.inputs.recv().await.unwrap();
+        let (request, body) = receive(&mut s).await;
+        assert!(
+            request
+                .block
+                .as_bytes()
+                .starts_with(b"PUT /v1/artifacts/ca.jks ")
+        );
+        assert_eq!(body, b"own");
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let want = super::reply(200, "artifact stored: ca.jks (3 bytes)", false);
+        assert_eq!(read_n(&mut build, want.len()).await, want);
+        // The GET still answers the truststore, not the artifact.
+        build
+            .write_all(b"GET /ca.jks HTTP/1.1\r\nHost: artifacts\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let want = super::reply_bytes(200, "application/x-java-keystore", b"jks-bytes", true);
+        assert_eq!(read_all(&mut build).await, want);
+        served.await.unwrap();
+        let steps = [
+            Step::Open("POST", "http://artifacts/ca.jks", "HTTP/1.1"),
+            Step::Out(post, headers(post, false)),
+            Step::Artifact(b"own", "ca.jks"),
         ];
         assert_eq!(h.ledger().await, expected(&steps));
     });

@@ -378,27 +378,52 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
     Ok(targets)
 }
 
-/// The one commit of the specifications a pin may name while no tag is made
-/// for it (Jeff's relaxed pinning, 2026-12-11): the head of the
-/// specifications' pull request of the item that moves the pins,
-/// buildwarden-specs#18 (relay-control-plane-build-link), kept once it
-/// merges, with no tag (Jeff, 2026-12-14). The commit that moves the pins
-/// to tags deletes it, with the allowance in `pin_problem` and its tests,
-/// and restores the refusal of every commit and every replace line.
-const INTERIM: &str = "3619a2caaa74";
+/// The commits of the specifications a pin may name while no tag is made
+/// for them (Jeff's relaxed pinning, 2026-12-11), each the head of the
+/// specifications' pull request of an item that moves a pin:
+///
+/// - buildwarden-specs#18 (relay-control-plane-build-link), kept once it
+///   merges, with no tag (Jeff, 2026-12-14);
+/// - buildwarden-specs#20 (m5-truststore-endpoints, q1: Jeff, 2026-12-20),
+///   so that the truststore cases, GUEST-58 to GUEST-60, run in CI while
+///   the item is reviewed, until their tags are made.
+///
+/// The commit that moves the pins to tags deletes the list, with the
+/// allowance in `pin_problem` and its tests, and restores the refusal of
+/// every commit and every replace line.
+const INTERIM: [&str; 2] = ["3619a2caaa74", "b5e12a1f5e78"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
 ///
-/// Until m2-relay-core's tags exist, a pin may instead name its one commit,
+/// Until m2-relay-core's tags exist, a pin may instead name one commit of
 /// [`INTERIM`]: a module of the specifications repository at a
 /// pseudo-version of it, and a replace line that maps a module of it at a
 /// version to the same module at a pseudo-version of it, which is how a
 /// harness version the branch requires but that has no tag yet is resolved.
-/// Any other commit is refused, as a release is asked for.
+/// Every pseudo-version in a module names the same commit, so that a
+/// specification is never run with a harness of another commit. Any other
+/// commit is refused, as a release is asked for.
 fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
     let mut block = "";
     let mut own = false;
+    // The interim commit the module's first pseudo-version named.
+    let mut interim: Option<String> = None;
+    let mut one_commit = |commit: &str| -> Option<String> {
+        if !INTERIM.contains(&commit) {
+            return Some(format!("names commit {commit}"));
+        }
+        match &interim {
+            Some(first) if first != commit => Some(format!(
+                "names commits {first} and {commit}: every pseudo-version of a pin names one commit"
+            )),
+            Some(_) => None,
+            None => {
+                interim = Some(commit.to_owned());
+                None
+            }
+        }
+    };
     for line in go_mod.lines() {
         let line = line.split("//").next().unwrap_or_default().trim();
         if line == ")" {
@@ -414,13 +439,17 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
             block = directive;
             continue;
         }
-        if directive == "replace"
-            && !rest.is_empty()
-            && replace_to_commit(rest).as_deref() != Some(INTERIM)
-        {
-            return Some(format!(
-                "carries a replace line ({rest}): a pin names a release, as the specifications repository tagged it"
-            ));
+        if directive == "replace" && !rest.is_empty() {
+            let Some(commit) = replace_to_commit(rest) else {
+                return Some(format!(
+                    "carries a replace line ({rest}): a pin names a release, as the specifications repository tagged it"
+                ));
+            };
+            if let Some(problem) = one_commit(&commit) {
+                return Some(format!(
+                    "carries a replace line ({rest}) that {problem}: a pin names a release, as the specifications repository tagged it"
+                ));
+            }
         }
         if directive == "require" {
             let mut words = rest.split_whitespace();
@@ -430,11 +459,12 @@ fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
             if module == format!("{SPECS}/{suite}") {
                 own = true;
             }
-            if module.starts_with(&format!("{SPECS}/"))
-                && pseudo_commit(version).is_some_and(|commit| commit != INTERIM)
+            if let Some(commit) =
+                pseudo_commit(version).filter(|_| module.starts_with(&format!("{SPECS}/")))
+                && let Some(problem) = one_commit(commit)
             {
                 return Some(format!(
-                    "requires {module} at {version}, a commit: pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
+                    "requires {module} at {version}, a commit ({problem}): pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
                 ));
             }
         }
@@ -660,7 +690,7 @@ require (
     }
 
     #[test]
-    fn a_pseudo_version_fails_but_of_the_interim_commit() {
+    fn a_pseudo_version_fails_but_of_an_interim_commit() {
         for version in [
             "v0.1.1-0.20261201120000-abcdef012345",
             "v0.0.0-20261201120000-abcdef012345",
@@ -672,22 +702,49 @@ require (
             );
             let problem = pin_problem("relay-claim", &pin).unwrap();
             assert!(problem.contains("a commit"), "{version}: {problem}");
-            let interim = pin.replace("abcdef012345", INTERIM);
-            assert_eq!(pin_problem("relay-claim", &interim), None, "{version}");
+            for commit in INTERIM {
+                let interim = pin.replace("abcdef012345", commit);
+                assert_eq!(pin_problem("relay-claim", &interim), None, "{version}");
+            }
         }
         let harness = PIN.replace(
             "conformance v0.1.0",
             "conformance v0.0.0-20261201120000-abcdef012345",
         );
         assert!(pin_problem("relay-claim", &harness).is_some());
-        let pin = format!(
-            "{}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{INTERIM}\n",
-            PIN.replace(
-                "relay-claim v0.1.0",
-                &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{INTERIM}")
-            )
+        for commit in INTERIM {
+            let pin = format!(
+                "{}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{commit}\n",
+                PIN.replace(
+                    "relay-claim v0.1.0",
+                    &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{commit}")
+                )
+            );
+            assert_eq!(pin_problem("relay-claim", &pin), None, "{commit}");
+        }
+    }
+
+    // A specification at one interim commit run with the harness of
+    // another is not what either commit was tested with: refused, whether
+    // the second commit is in a require or in the replace line.
+    #[test]
+    fn interim_commits_mixed_in_one_module_fail() {
+        let [first, second] = INTERIM;
+        let pin = PIN.replace(
+            "relay-claim v0.1.0",
+            &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{first}"),
         );
-        assert_eq!(pin_problem("relay-claim", &pin), None);
+        let replaced = format!(
+            "{pin}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{second}\n"
+        );
+        let problem = pin_problem("relay-claim", &replaced).unwrap();
+        assert!(problem.contains("one commit"), "{problem}");
+        let required = pin.replace(
+            "conformance v0.1.0",
+            &format!("conformance v0.3.0-dev.2.0.20261201120000-{second}"),
+        );
+        let problem = pin_problem("relay-claim", &required).unwrap();
+        assert!(problem.contains("one commit"), "{problem}");
     }
 
     #[test]

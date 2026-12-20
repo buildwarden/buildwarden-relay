@@ -31,6 +31,7 @@ use crate::log::{Level, Log};
 use crate::proxy::{Activity, Complete, Gates, Guest, MAX_ARTIFACT, Proxy, Upstream};
 use crate::session::{Completion, Heartbeat, json_string};
 use crate::tls::{self, Authority, Interceptor, der};
+use crate::truststore;
 use crate::upstream::{Connector, Egress, Resolving};
 
 /// What a started relay serves, for the platform's listeners to run.
@@ -245,6 +246,9 @@ impl Start {
         let pem = authority.pem().to_owned();
         let ca_pem = pem.as_bytes().to_vec();
         let ca_crl = authority.crl().to_vec();
+        // The truststores, made once with the authority (GUEST-58).
+        let ca_jks = truststore::jks(authority.der(), authority.not_before() * 1000)?;
+        let ca_p12 = truststore::pkcs12(authority.der());
         // A refused handshake is logged (O8, N19).
         let refusals = Arc::clone(&log);
         let interceptor = Interceptor::new(
@@ -280,6 +284,8 @@ impl Start {
             client: client.clone(),
             ca_pem: ca_pem.clone(),
             ca_crl,
+            ca_jks,
+            ca_p12,
             complete: Arc::clone(&complete),
             artifact_limit: MAX_ARTIFACT,
         };
