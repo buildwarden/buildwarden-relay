@@ -12,5 +12,11 @@ publish.workspace = true
 proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 
+# The keytool and OpenSSL integration test of relay-core's truststores
+# (tests/truststore.rs): it runs those tools, which relay code may not, so it
+# lives here, and only xtask's tests link relay-core.
+[dev-dependencies]
+relay-core = { path = "../crates/relay-core" }
+
 [lints]
 workspace = true
