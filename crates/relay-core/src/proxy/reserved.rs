@@ -8,11 +8,12 @@
 //! `cwd`) is recorded as a `GET`'s response body with status 200
 //! (GUEST-49), and an artifact as an artifact record after its request's
 //! head; a refused artifact closes its exchange with its status (N25). The
-//! CA and its CRL are not recorded (GUEST-50). The recordable paths are
+//! CA, its CRL and its truststores (`/ca.jks`, `/ca.p12`, served for `GET`
+//! alone, GUEST-58) are not recorded (GUEST-50). The recordable paths are
 //! behind the gates: `503`, unrecorded, after completion or a ledger
 //! failure (Decision 12), and aborted with their connection when it fails
-//! while they are served, while `/heartbeat`, `/exit`, `/ca.pem` and
-//! `/ca.crl` keep working.
+//! while they are served, while `/heartbeat`, `/exit`, `/ca.pem`,
+//! `/ca.crl` and the truststores keep working.
 
 use std::sync::Arc;
 
@@ -47,6 +48,10 @@ pub struct Guest {
     pub ca_pem: Vec<u8>,
     /// The CA's CRL, DER.
     pub ca_crl: Vec<u8>,
+    /// The CA's certificate as a JKS truststore, `/ca.jks` (GUEST-59).
+    pub ca_jks: Vec<u8>,
+    /// The CA's certificate as a PKCS #12 truststore, `/ca.p12` (GUEST-60).
+    pub ca_p12: Vec<u8>,
     /// The completion `/exit` asks for.
     pub complete: Arc<dyn Complete>,
     /// The largest artifact stored: [`MAX_ARTIFACT`] but in tests.
@@ -143,6 +148,20 @@ impl Proxy {
                 content_type: None,
             };
             return self.input(conn, request, target, &input, keep).await;
+        }
+        // The truststore paths (GUEST-58) answer a `GET` alone, unrecorded
+        // (GUEST-50); a `POST` to one was an upload above, since they are
+        // not fixed paths and reserve no name (GUEST-31).
+        if method == "GET" {
+            let store = match path.as_slice() {
+                b"/ca.jks" => Some(("application/x-java-keystore", &self.guest.ca_jks)),
+                b"/ca.p12" => Some(("application/x-pkcs12", &self.guest.ca_p12)),
+                _ => None,
+            };
+            if let Some((content_type, bytes)) = store {
+                let bytes = reply_bytes(200, content_type, bytes, !keep);
+                return Self::send(conn, &bytes, keep).await;
+            }
         }
         let Some((fixed, _)) = fixed.filter(|(_, m)| *m == method) else {
             return Self::send(conn, &own(404, "not found", !keep), keep).await;

@@ -89,7 +89,12 @@ jobs:
           key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: test-${{ runner.os }}-${{ runner.arch }}-
       - run: rustup toolchain install
+      # The truststores' keytool and OpenSSL test (xtask/tests/truststore.rs)
+      # is required on ubuntu-24.04, whose runner image carries a JDK and
+      # OpenSSL; elsewhere it runs where they do and says so where not.
       - run: cargo test --workspace --locked
+        env:
+          RELAY_REQUIRE_TRUSTSTORE_TOOLS: ${{ matrix.os == 'ubuntu-24.04' && '1' || '' }}
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -19,6 +19,8 @@
 //!   and their servers over the datagram traits;
 //! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
 //!   TLS configurations of both sides, with no I/O;
+//! - [`truststore`]: the authority's certificate as the JKS and PKCS #12
+//!   truststores the build fetches;
 //! - [`clock`]: the wall clock, injected; [`hex`], lower-case hex;
 //! - [`io`]: the byte streams and dialer relay-core works through, which the
 //!   entry point gives it (it opens no socket itself);
@@ -57,4 +59,5 @@ pub mod proxy;
 pub mod session;
 pub mod start;
 pub mod tls;
+pub mod truststore;
 pub mod upstream;
