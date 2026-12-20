@@ -31,6 +31,11 @@ pub fn transient(e: &io::Error) -> bool {
         return true;
     }
     e.raw_os_error().map(Errno::from_raw).is_some_and(|errno| {
+        // Linux's ENONET; macOS has none.
+        #[cfg(target_os = "linux")]
+        if errno == Errno::ENONET {
+            return true;
+        }
         matches!(
             errno,
             Errno::EMFILE
@@ -41,7 +46,6 @@ pub fn transient(e: &io::Error) -> bool {
                 | Errno::ENOPROTOOPT
                 | Errno::ENETDOWN
                 | Errno::EHOSTDOWN
-                | Errno::ENONET
                 | Errno::EHOSTUNREACH
                 | Errno::EOPNOTSUPP
                 | Errno::ENETUNREACH

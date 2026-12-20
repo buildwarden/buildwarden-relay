@@ -82,6 +82,9 @@ pub struct Segment {
     /// (CLAIM-37), or the network of the address a vm-mode relay keeps
     /// (CLAIM-38). None in container mode.
     pub link: Option<(Ipv4Addr, u8)>,
+    /// Whether the build link is a frame link (host mode), on which the
+    /// relay refuses the host's own ranges upstream (GUEST-46).
+    pub frames: bool,
 }
 
 /// What the log says of a claim taken: the collector and the capture
@@ -263,7 +266,10 @@ impl Start {
         let upstream: Arc<dyn Upstream> = Arc::new(Connector::new(
             Arc::clone(&resolver),
             Arc::clone(&dialer),
-            Egress { link: segment.link },
+            Egress {
+                link: segment.link,
+                frames: segment.frames,
+            },
             roots,
             Arc::clone(&log),
         ));

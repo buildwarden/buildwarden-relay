@@ -11,8 +11,12 @@ replies it words itself. The seam specifications it is held to are
 ```
 relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
 relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+relay --mode=host --claim-addr=<address>:<port> --fd=<n>
 WARDEN_CLAIM_TOKEN=<token>
 ```
+
+On Linux the binary runs the three modes; on macOS, host mode alone. On
+Windows it refuses to run: `relay: runs on Linux and macOS only` (exit 1).
 
 - `--claim-addr`:
   - accepts `<IPv4>:<port>` or `[<IPv6>]:<port>`, with a port from 1 to 65535;
@@ -20,7 +24,8 @@ WARDEN_CLAIM_TOKEN=<token>
   - refuses a host name.
 - `--build-if` is a Linux interface name of 1 to 15 bytes, with no `/`, NUL or white space, and not `.` or `..`.
 - `WARDEN_CLAIM_TOKEN` must be non-empty, valid UTF-8, and of RFC 6750 b64token characters.
-- `--mode=host` and `--fd` are refused (host mode is M3).
+- `--fd` is a decimal number from 3 to 2147483647, with no sign and no leading zero, taken in host mode only. 0, 1 and 2 are the launcher's streams and the relay's log.
+- `--build-if` is taken in vm and container mode only.
 - Only the `--name=value` form is accepted. Repeated, positional and unknown arguments are refused. There is no `--help` and no `--version`.
 - No other environment variable is read: no `RUST_LOG`, no `*_PROXY`, no `SSL_CERT_*`.
 
@@ -30,14 +35,18 @@ They go to stderr. Every problem is reported, each on its own line, then
 the usage block. The exit status is 2, and nothing is served.
 
 ```
-relay: --mode is missing: give --mode=container or --mode=vm
-relay: --mode=<v> is not a mode this binary runs: give container or vm
-relay: --mode=host: this binary does not run host mode
+relay: --mode is missing: give --mode=container, --mode=host or --mode=vm     (Linux)
+relay: --mode is missing: give --mode=host                                    (macOS)
+relay: --mode=<v> is not a mode this binary runs: give container, host or vm  (Linux)
+relay: --mode=<v> is not a mode this binary runs: give host                   (macOS)
 relay: --claim-addr is missing: give --claim-addr=<address>:<port>
 relay: --claim-addr=<v> is not <address>:<port> with a port from 1 to 65535
 relay: --build-if is missing: <mode> mode takes the build link's interface name
 relay: --build-if=<v> is not an interface name
 relay: --fd is taken in host mode only
+relay: --fd is missing: host mode takes the build link's frame descriptor
+relay: --fd=<v> is not a descriptor number from 3 to 2147483647
+relay: --build-if is taken in vm and container mode only
 relay: -mode is not an argument: write --mode=<value>
 relay: --mode is given twice
 relay: unknown argument "<arg>"
@@ -45,9 +54,13 @@ relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it
 relay: WARDEN_CLAIM_TOKEN is empty
 relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
 usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
+       relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN
 ```
+
+The usage block lists the modes of the system the binary runs on: on macOS
+the host line alone.
 
 ## Exit statuses
 
@@ -67,7 +80,7 @@ stdout carries nothing. stderr carries one event per line:
 level control.
 
 What is logged:
-- At start: the version, mode, claim address and build interface.
+- At start: the version, mode, claim address and build interface, or in host mode `fd <n>`.
 - Each claim refusal and its reason.
 - At the claim:
   - the collector (the tunnel, or the URL's host) and the capture mode;
@@ -101,6 +114,7 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 400 invalid claim: not received in time
 400 claim refused: upstream_dns is absent and the relay has no resolver configuration
 400 claim refused: build_link: container mode does not take one
+400 claim refused: build_link: host mode needs one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
 400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
 ```

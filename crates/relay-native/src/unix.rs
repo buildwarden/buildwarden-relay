@@ -1,9 +1,12 @@
-//! The relay on Linux: its runtime, its sockets, its signals.
+//! The relay on Linux and macOS: its runtime, its sockets, its signals.
+//! vm and container mode are Linux's alone; host mode runs on both.
 
 mod log;
 mod net;
+#[cfg(target_os = "linux")]
 mod netlink;
 mod platform;
+#[cfg(target_os = "linux")]
 mod vm;
 
 use std::io::Write as _;
@@ -73,30 +76,25 @@ fn stop_status(ended: Result<(), String>) -> i32 {
 }
 
 async fn run(launch: args::Launch) -> ExitCode {
+    let link = match &launch.link {
+        args::BuildLink::Interface(name) => format!("build interface {name}"),
+        args::BuildLink::Fd(fd) => format!("fd {fd}"),
+    };
     log::event(
         Level::Info,
         &format!(
-            "relay {} started: mode {}, claim address {}, build interface {}",
+            "relay {} started: mode {}, claim address {}, {link}",
             env!("CARGO_PKG_VERSION"),
             launch.mode.name(),
             launch.claim_addr,
-            launch.build_if,
         ),
     );
-    let (mode, platform): (Mode, Arc<dyn Platform>) = match launch.mode {
-        args::Mode::Container => (
-            Mode::Container,
-            Arc::new(platform::Container {
-                build_if: launch.build_if.clone(),
-            }),
-        ),
-        args::Mode::Vm => match vm::Vm::new(&launch.build_if) {
-            Ok(vm) => (Mode::Vm, Arc::new(vm)),
-            Err(why) => {
-                let _ = writeln!(std::io::stderr(), "relay: {why}");
-                return ExitCode::FAILURE;
-            }
-        },
+    let (mode, platform) = match platform_of(&launch) {
+        Ok(chosen) => chosen,
+        Err(why) => {
+            let _ = writeln!(std::io::stderr(), "relay: {why}");
+            return ExitCode::FAILURE;
+        }
     };
     let starter: Arc<dyn Starter> = Arc::new(Start::new(platform));
     let listener = match net::listen(launch.claim_addr).await {
@@ -121,6 +119,32 @@ async fn run(launch: args::Launch) -> ExitCode {
             log::event(Level::Error, &format!("the claim endpoint: {e}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The claim mode and the platform of `launch`'s mode, or why the relay
+/// cannot start in it.
+fn platform_of(launch: &args::Launch) -> Result<(Mode, Arc<dyn Platform>), String> {
+    match (launch.mode, &launch.link) {
+        // The frame socket's adoption and the frame path are not built yet.
+        (args::Mode::Host, args::BuildLink::Fd(_)) => {
+            Err("--mode=host: the frame path is not built yet".to_owned())
+        }
+        #[cfg(target_os = "linux")]
+        (args::Mode::Container, args::BuildLink::Interface(name)) => Ok((
+            Mode::Container,
+            Arc::new(platform::Container {
+                build_if: name.clone(),
+            }),
+        )),
+        #[cfg(target_os = "linux")]
+        (args::Mode::Vm, args::BuildLink::Interface(name)) => {
+            Ok((Mode::Vm, Arc::new(vm::Vm::new(name)?)))
+        }
+        (mode, _) => Err(format!(
+            "--mode={} is not a mode this binary runs on this system",
+            mode.name()
+        )),
     }
 }
 

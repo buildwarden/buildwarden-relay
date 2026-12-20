@@ -12,15 +12,20 @@ publish.workspace = true
 name = "relay"
 path = "src/main.rs"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# Linux and macOS: host mode runs on both (macOS runs it alone).
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 relay-core = { path = "../relay-core" }
 # The entry point owns the sockets (design, Decision 9): a multi-threaded
-# runtime with `net` and `time`.
+# runtime with `net` and `time`; `net` brings AsyncFd, which host mode's
+# frame socket is waited on through.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util"] }
-# An interface's addresses (container mode, CLAIM-54), RLIMIT_CORE, and
-# SIGTERM and SIGINT waited for on a thread of their own (tokio's `signal`
-# would bring a second windows-sys).
+# An interface's addresses (container mode, CLAIM-54), RLIMIT_CORE, SIGTERM
+# and SIGINT waited for on a thread of their own (tokio's `signal` would
+# bring a second windows-sys), and host mode's frame socket: its type
+# checked and its datagrams read and written by descriptor number.
 nix = { version = "0.32.0", default-features = false, features = ["net", "resource", "signal", "socket"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 # vm mode's build interface: its addresses and routes over route netlink.
 netlink-packet-route = { version = "0.34.0", default-features = false }
 netlink-packet-core = { version = "0.9.0", default-features = false }

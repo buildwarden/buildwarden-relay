@@ -61,6 +61,7 @@ impl Platform for Fake {
                 Ok(Segment {
                     relay: Ipv4Addr::new(10, 0, 0, 1),
                     link: None,
+                    frames: false,
                 })
             }
         })

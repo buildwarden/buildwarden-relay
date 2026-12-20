@@ -78,7 +78,11 @@ impl Platform for Container {
     fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Segment, Refusal>> {
         // A build_link is refused when the claim is read (CLAIM-40).
         Box::pin(async move {
-            interface_address(&self.build_if).map(|relay| Segment { relay, link: None })
+            interface_address(&self.build_if).map(|relay| Segment {
+                relay,
+                link: None,
+                frames: false,
+            })
         })
     }
 

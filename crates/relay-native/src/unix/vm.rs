@@ -103,6 +103,7 @@ fn configure(index: u32, build_if: &str, link: Option<BuildLink>) -> Result<Segm
         return Ok(Segment {
             relay: kept.ip,
             link: Some((network(kept.ip, kept.len), kept.len)),
+            frames: false,
         });
     };
     let routes = netlink.routes().map_err(Refusal::StartFailed)?;
@@ -123,6 +124,7 @@ fn configure(index: u32, build_if: &str, link: Option<BuildLink>) -> Result<Segm
     Ok(Segment {
         relay: link.relay,
         link: Some((link.network, link.len)),
+        frames: false,
     })
 }
 
@@ -192,7 +194,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use super::in_use;
-    use crate::linux::netlink::{Address, Route};
+    use crate::unix::netlink::{Address, Route};
 
     const LINK: (Ipv4Addr, u8) = (Ipv4Addr::new(10, 100, 0, 0), 24);
 
