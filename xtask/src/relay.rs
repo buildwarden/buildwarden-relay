@@ -4,7 +4,8 @@
 //! `target/conformance/relay`, and the OCI image that holds only it.
 //!
 //! Before the suites run, the staged binary goes through each launch
-//! refusal of FORM-29 the host's system gives ([`smoke`]): the relay crates
+//! refusal of FORM-29 the host's system gives, and host mode's exit 1 for a
+//! `--fd` that is not open ([`smoke`]): the relay crates
 //! cannot spawn a process, and the relay-release-forms suite is not pinned
 //! here.
 
@@ -196,7 +197,9 @@ const LINUX_REFUSALS: &[Refusal] = &[
 /// line and the usage on the standard error and nothing on the standard
 /// output. The claim address the arguments name is held bound here
 /// throughout, so a relay that went on to serve would fail to bind it and
-/// exit 1: an exit of 2 shows it refused before listening.
+/// exit 1: an exit of 2 shows it refused before listening. Then host mode
+/// with a descriptor that is not open: exit 1, with the frame socket's
+/// line, the one start failure checked without a build link.
 pub fn smoke(relay: &Path) -> Result {
     let (own, usage) = if std::env::consts::OS == "macos" {
         (MACOS_REFUSALS, MACOS_USAGE)
@@ -241,10 +244,37 @@ pub fn smoke(relay: &Path) -> Result {
             problems.push(format!("`{shown}` wrote to the standard output"));
         }
     }
+    // Host mode's descriptor check at start: arguments it accepts, and a
+    // descriptor no process has open (above any RLIMIT_NOFILE), so the
+    // relay exits 1 with its line before it listens (docs/running.md).
+    let fd = "2147483647";
+    let args = [
+        "--mode=host".to_owned(),
+        format!("--claim-addr={claim}"),
+        format!("--fd={fd}"),
+    ];
+    let shown = format!("relay {}", args.join(" "));
+    let output = Command::new(relay)
+        .args(&args)
+        .env_clear()
+        .env("WARDEN_CLAIM_TOKEN", "tok")
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", relay.display()))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let says = format!(
+        "relay: --fd={fd} is not a datagram socket: host mode takes the build link's frame socket (it is not open)"
+    );
+    if output.status.code() != Some(1) {
+        problems.push(format!("`{shown}` exited {}, not 1", output.status));
+    } else if !stderr.lines().any(|line| line == says) {
+        problems.push(format!("`{shown}` did not say {says:?}: {stderr}"));
+    } else if !output.stdout.is_empty() {
+        problems.push(format!("`{shown}` wrote to the standard output"));
+    }
     drop(held);
     if problems.is_empty() {
         println!(
-            "conformance: the relay refused each of {} launches with exit 2",
+            "conformance: the relay refused each of {} launches with exit 2, and a closed --fd with exit 1",
             refusals.len()
         );
         Ok(())

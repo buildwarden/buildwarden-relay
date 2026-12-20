@@ -118,7 +118,47 @@ mod tests {
     use nix::errno::Errno;
     use nix::sys::socket::{AddressFamily, SockType};
 
-    use super::{check, for_the_moment};
+    use std::net::UdpSocket;
+    use std::os::fd::{AsRawFd as _, IntoRawFd as _, RawFd};
+    use std::os::unix::net::{UnixDatagram, UnixStream};
+
+    use super::{check, for_the_moment, open};
+
+    /// Why `open` refuses `fd`, or `None` if it adopts it.
+    fn refusal(fd: RawFd) -> Option<String> {
+        open(fd).err()
+    }
+
+    #[test]
+    fn open_adopts_a_unix_datagram_socket_and_refuses_anything_else() {
+        // Each socket's descriptor is given up to `open`, which owns it
+        // from then on, as the relay owns the launcher's.
+        let (relay, build) = UnixDatagram::pair().expect("a datagram pair");
+        let adopted = open(relay.into_raw_fd()).expect("a frame socket is adopted");
+        adopted.send(b"frame").expect("the adopted socket sends");
+        let mut got = [0; 8];
+        assert_eq!(build.recv(&mut got).expect("the build side reads"), 5);
+
+        assert_eq!(refusal(RawFd::MAX), Some("it is not open".to_owned()));
+
+        let (reader, _writer) = std::io::pipe().expect("a pipe");
+        assert_eq!(
+            refusal(reader.as_raw_fd()),
+            Some("it is not a socket".to_owned())
+        );
+
+        let (stream, _other) = UnixStream::pair().expect("a stream pair");
+        assert_eq!(
+            refusal(stream.into_raw_fd()),
+            Some("its type is Stream, not SOCK_DGRAM".to_owned())
+        );
+
+        let udp = UdpSocket::bind("127.0.0.1:0").expect("a UDP socket");
+        assert_eq!(
+            refusal(udp.into_raw_fd()),
+            Some("its family is Inet, not AF_UNIX".to_owned())
+        );
+    }
 
     #[test]
     fn only_a_unix_datagram_socket_is_a_frame_socket() {
