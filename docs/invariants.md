@@ -175,8 +175,17 @@ Fixtures: `api-after-msrv` (clippy, `incompatible_msrv`); `syntax-after-msrv`
 | `Cargo.lock` committed, and every cargo command passes `--locked` | `cargo xtask check-pins` (the lock file exists); `xtask/`, `.cargo/config.toml`, `.github/workflows/ci.yml` (no fixture: it is how the commands are written) |
 | Advisories, yanked versions included | `deny.toml`, `[advisories]` (no fixture: what they flag is the advisory database of the day) |
 | Licences: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unicode-3.0 | `deny.toml`, `[licenses]` |
-| Pure Rust: `openssl`, `openssl-sys`, `native-tls`, `cmake`, `bindgen`, `pkg-config` and `cc` banned; one version of each crate; no wildcard version but a path dependency of an unpublished crate | `deny.toml`, `[bans]` |
+| Pure Rust: `openssl`, `openssl-sys`, `native-tls`, `cmake`, `bindgen`, `pkg-config` and `cc` banned; one version of each crate but the one named below; no wildcard version but a path dependency of an unpublished crate | `deny.toml`, `[bans]` |
 | crates.io only; no git source | `deny.toml`, `[sources]` |
+
+One crate is admitted at a second version: `bitflags` 1.3.2, which smoltcp
+0.14.0, relay-core's frame stack, depends on, beside the bitflags 2 of nix
+and netlink-packet-route (Jeff, m3-relay-host-mode q2). It is one named
+`skip` entry in `deny.toml`, whose comment says why the old version is safe
+to keep: a feature-complete, macro-only crate with no dependencies, no
+`unsafe` in what it generates and no advisory, whose types never cross
+between smoltcp and nix. It goes when a smoltcp release moves to bitflags 2.
+Every other crate is held to one version.
 
 The graph cargo-deny checks covers every target a relay form is built for: the
 two musl Linux targets, both Hermit targets, `aarch64-apple-darwin` and
