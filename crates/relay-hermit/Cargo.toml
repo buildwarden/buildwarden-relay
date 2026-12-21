@@ -17,17 +17,15 @@ publish.workspace = true
 relay-core = { path = "../relay-core" }
 
 [target.'cfg(target_os = "hermit")'.dependencies]
-# SOCK_NONBLOCK and the one call no safe API makes on Hermit: socket(2) for
-# the build link's packet socket (docs/invariants.md, "No `unsafe`").
+# The one call no safe API makes on Hermit: socket(2) for the build link's
+# packet socket (docs/invariants.md, "No `unsafe`").
 hermit-abi = { version = "0.5.3", default-features = false }
-# Readiness for the reactor. tokio's own `net` does not compile for Hermit.
-mio = { version = "1.2.5", default-features = false, features = ["net", "os-poll"] }
-# The runtime relay-core's tasks run on, with timers and no I/O driver.
+# The runtime relay-core's tasks run on, with timers and no I/O driver:
+# tokio's `net` does not compile for Hermit.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util"] }
 
-# The reactor and the platform over it are tested on the host's sockets.
+# The sockets and the platform over them are tested on the host.
 [target.'cfg(not(target_os = "hermit"))'.dev-dependencies]
-mio = { version = "1.2.5", default-features = false, features = ["net", "os-poll"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util"] }
 
 # The workspace's lints, written out with `unsafe_code` at "deny", not

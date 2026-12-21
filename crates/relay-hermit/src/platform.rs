@@ -14,7 +14,7 @@ use relay_core::serve::Server;
 use relay_core::start::{Platform, Segment, Services};
 
 use crate::launch::Upstream;
-use crate::net::{Reactor, Tcp, UdpDialer};
+use crate::net::{Tcp, UdpDialer};
 
 /// The unikernel's platform.
 pub struct Unikernel {
@@ -29,14 +29,14 @@ pub struct Unikernel {
 
 impl Unikernel {
     /// The platform on `link`, whose stack already runs, with `upstream` as
-    /// the kernel configured it and its sockets watched by `reactor`.
-    pub fn new(link: Link, upstream: Upstream, server: Server, reactor: &Arc<Reactor>) -> Self {
+    /// the kernel configured it.
+    pub fn new(link: Link, upstream: Upstream, server: Server) -> Self {
         Self {
             link,
             upstream,
             server,
-            tcp: Arc::new(Tcp::new(reactor)),
-            udp: Arc::new(UdpDialer::new(reactor)),
+            tcp: Arc::default(),
+            udp: Arc::default(),
             claimed: OnceLock::new(),
         }
     }
@@ -151,13 +151,12 @@ mod tests {
             r#"{{"collector_url":"http://collector.test","upstream_ca_certs":null,"upstream_dns":["192.0.2.53"]{build_link}}}"#
         );
         let claim = claim::read(body.as_bytes(), Mode::Vm, false).unwrap();
-        let reactor = Reactor::start(|_| {}).unwrap();
         let (link, _running) = Link::new(Arc::new(Quiet), Arc::new(Stderr));
         let server = Server {
             log: Arc::new(Stderr),
             transient: |_| false,
         };
-        let platform = Unikernel::new(link, upstream, server, &reactor);
+        let platform = Unikernel::new(link, upstream, server);
         tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap()

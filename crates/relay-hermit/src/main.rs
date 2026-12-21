@@ -5,7 +5,7 @@
 //! The build link is a NIC the kernel hands over whole, as frames, on which
 //! relay-core runs its own stack ([`link`]); the claim and everything
 //! upstream are TCP and UDP on the kernel's stack and the other NIC
-//! ([`net`]). There is no signal: a claimed relay serves until its machine
+//! ([`net`]); [`runtime`] is how the relay waits for either. There is no signal: a claimed relay serves until its machine
 //! is stopped.
 //!
 //! It runs on Hermit alone. Elsewhere it builds, so that what needs no
@@ -23,6 +23,8 @@ mod link;
 mod net;
 #[cfg(any(target_os = "hermit", test))]
 mod platform;
+#[cfg(any(target_os = "hermit", test))]
+mod runtime;
 #[cfg(target_os = "hermit")]
 mod unikernel;
 

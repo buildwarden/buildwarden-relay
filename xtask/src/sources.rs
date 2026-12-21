@@ -74,7 +74,7 @@ pub const SITES: [Site; 2] = [
     },
     Site {
         file: "crates/relay-hermit/src/link.rs",
-        block: "match hermit_abi::socket(AF_PACKET, SOCK_RAW | hermit_abi::SOCK_NONBLOCK, 0) {
+        block: "match hermit_abi::socket(AF_PACKET, SOCK_RAW, 0) {
             fd if fd >= 0 => Ok(OwnedFd::from_raw_fd(fd)),
             errno => Err(io::Error::from_raw_os_error(-errno)),
         }",
