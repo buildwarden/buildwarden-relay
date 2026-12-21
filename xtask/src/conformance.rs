@@ -403,12 +403,13 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 ///   for a frames-link relay, at its head after its merge of #20 (the
 ///   darwin start's 12 alias addresses, its servers below port 1024 bound
 ///   above it, where pf redirects them; and the darwin frame pair's
-///   buffers, sized for bursts of frames), until its tags are made.
+///   buffers, sized for bursts of frames, a refusal of which stops the
+///   start), until its tags are made.
 ///
 /// The commit that moves the pins to tags deletes the list, with the
 /// allowance in `pin_problem` and its tests, and restores the refusal of
 /// every commit and every replace line.
-const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "c7eeae376401"];
+const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "a97e5c2c083e"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
