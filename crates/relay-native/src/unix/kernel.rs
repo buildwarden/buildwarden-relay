@@ -11,13 +11,12 @@ use nix::sys::socket::SockaddrIn;
 use relay_core::claim::{Claim, Refusal};
 use relay_core::clock::{Clock, SystemClock};
 use relay_core::io::{BoxFuture, DatagramDialer, Datagrams, Dialer, Listener};
-use relay_core::log::Log;
+use relay_core::log::{Log, Stderr};
+use relay_core::serve::{Ports, Server};
 use relay_core::start::{Platform, Segment, Services};
 use tokio::net::UdpSocket;
 
-use super::log::Stderr;
-use super::net::{self, Tcp, Udp, UdpDialer, retrying};
-use super::platform::{Ports, serve_on};
+use super::net::{self, Tcp, Udp, UdpDialer};
 
 /// The ports the build reaches the relay on.
 pub const PROXY: u16 = 80;
@@ -99,7 +98,7 @@ impl Platform for Container {
     }
 
     fn log(&self) -> Arc<dyn Log> {
-        Arc::new(super::log::Stderr)
+        Arc::new(Stderr)
     }
 }
 
@@ -108,7 +107,7 @@ pub fn serving_udp(socket: UdpSocket, what: String) -> Arc<Serving> {
     Arc::new(Serving {
         socket: Box::new(Udp(socket)),
         what,
-        log: Arc::new(Stderr),
+        server: super::server(),
     })
 }
 
@@ -140,7 +139,8 @@ pub async fn serve(services: Services) -> Result<(), String> {
         name.clone(),
         serving_udp(dns_udp, name) as Arc<dyn Datagrams>,
     );
-    serve_on(
+    super::keep_completion(&services);
+    super::server().serve_on(
         &services,
         Ports {
             proxy,
@@ -154,20 +154,20 @@ pub async fn serve(services: Services) -> Result<(), String> {
 }
 
 /// A build-facing UDP socket, port 53 or 67: a receive that fails with a
-/// [`transient`] error is logged and tried again; any other is its
+/// [`net::transient`] error is logged and tried again; any other is its
 /// server's end.
 pub struct Serving {
     /// The socket.
     pub socket: Box<dyn Datagrams>,
     /// What the log calls it.
     pub what: String,
-    /// The relay's log.
-    pub log: Arc<dyn Log>,
+    /// What retries it.
+    pub server: Server,
 }
 
 impl Datagrams for Serving {
     fn recv(&self) -> BoxFuture<'_, io::Result<(Vec<u8>, SocketAddr)>> {
-        Box::pin(retrying(&self.what, &*self.log, || self.socket.recv()))
+        Box::pin(self.server.retrying(&self.what, || self.socket.recv()))
     }
 
     fn send<'a>(&'a self, bytes: &'a [u8], to: SocketAddr) -> BoxFuture<'a, io::Result<()>> {

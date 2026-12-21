@@ -10,11 +10,10 @@ use relay_core::claim::{BuildLink, Claim, Refusal};
 use relay_core::clock::{Clock, SystemClock};
 use relay_core::frames::Link;
 use relay_core::io::{BoxFuture, DatagramDialer, Dialer};
-use relay_core::log::Log;
+use relay_core::log::{Log, Stderr};
 use relay_core::start::{Platform, Segment, Services};
 
 use super::net::{Tcp, UdpDialer};
-use super::platform::{self, Ports};
 
 /// Host mode's platform.
 pub struct Host {
@@ -55,22 +54,8 @@ impl Platform for Host {
                 .claimed
                 .get()
                 .ok_or_else(|| "the frame link has no build link".to_owned())?;
-            let ports = self.link.claim(link)?;
-            // The lease is served before the claim is answered (CLAIM-37).
-            let lease = "the frame link's port 67/udp".to_owned();
-            platform::keep_serving(lease, relay_core::dhcp::serve(ports.lease, link));
-            let on = |port: &str| format!("the frame link's port {port}");
-            platform::serve_on(
-                &services,
-                Ports {
-                    proxy: (on("80 and every other"), ports.proxy),
-                    intercept: (on("443"), ports.intercept),
-                    control: (on("8300"), ports.control),
-                    dns_tcp: (on("53/tcp"), ports.dns_tcp),
-                    dns_udp: (on("53/udp"), ports.dns),
-                },
-            );
-            Ok(())
+            super::keep_completion(&services);
+            super::server().serve_frames(&services, &self.link, link)
         })
     }
 
@@ -87,6 +72,6 @@ impl Platform for Host {
     }
 
     fn log(&self) -> Arc<dyn Log> {
-        Arc::new(super::log::Stderr)
+        Arc::new(Stderr)
     }
 }
