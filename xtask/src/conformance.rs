@@ -401,12 +401,13 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 ///   the item is reviewed, until their tags are made;
 /// - buildwarden-specs#19 (m3-relay-host-mode), the harness's darwin start
 ///   for a frames-link relay, at its head after its merge of #20 (the
-///   darwin start's 12 alias addresses), until its tags are made.
+///   darwin start's 12 alias addresses, its servers below port 1024 on
+///   their port's shared wildcard address), until its tags are made.
 ///
 /// The commit that moves the pins to tags deletes the list, with the
 /// allowance in `pin_problem` and its tests, and restores the refusal of
 /// every commit and every replace line.
-const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "ff005cc47987"];
+const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "83525ec2503a"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
