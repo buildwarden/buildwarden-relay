@@ -5,8 +5,11 @@
 //! handshake (O3).
 //!
 //! With a build link every address inside it is refused, the relay's own
-//! included; in container mode nothing is (the driver's to bound). A claim
-//! with no upstream roots refuses every upstream TLS connection.
+//! included; on a frame link (host mode), which runs on the host's own
+//! network, every loopback, unspecified, private, link-local and cloud
+//! metadata address besides; in container mode nothing is (the driver's to
+//! bound). A claim with no upstream roots refuses every upstream TLS
+//! connection.
 //!
 //! Each connection opened is logged: the host, the address and port, and
 //! over TLS the version, group and suite of a handshake whose certificate
@@ -14,7 +17,7 @@
 //! `502` it answers.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,17 +42,63 @@ pub struct Egress {
     /// The build link's network and prefix length, every address inside
     /// which is refused.
     pub link: Option<(Ipv4Addr, u8)>,
+    /// Whether the build link is a frame link (host mode): the relay then
+    /// runs on the host's network, and refuses the addresses of
+    /// [`host_refused`] besides (GUEST-46).
+    pub frames: bool,
 }
 
 impl Egress {
     /// Whether `addr` is refused.
     #[must_use]
     pub fn refuses(&self, addr: IpAddr) -> bool {
-        match (addr, &self.link) {
+        let in_link = match (addr, &self.link) {
             (IpAddr::V4(v4), Some((network, len))) => crate::claim::inside(*network, *len, v4),
             _ => false,
-        }
+        };
+        in_link || (self.frames && host_refused(addr))
     }
+}
+
+/// The cloud metadata addresses a frame link refuses besides the ranges
+/// (GUEST-46); 169.254.169.254 is link-local too.
+const METADATA: [Ipv4Addr; 2] = [
+    Ipv4Addr::new(169, 254, 169, 254),
+    Ipv4Addr::new(100, 100, 100, 200),
+];
+
+/// Whether a relay on a frame link refuses `addr` whatever its build link
+/// (GUEST-46): a loopback, unspecified, private (RFC 1918, RFC 4193),
+/// link-local unicast or link-local multicast address, or a cloud metadata
+/// address. An IPv4 address mapped into IPv6 is held to the IPv4 rule.
+#[must_use]
+pub fn host_refused(addr: IpAddr) -> bool {
+    match addr {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_unspecified()
+                || v4.is_private()
+                || v4.is_link_local()
+                || crate::claim::inside(Ipv4Addr::new(224, 0, 0, 0), 24, v4)
+                || METADATA.contains(&v4)
+        }
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => host_refused(IpAddr::V4(v4)),
+            None => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_unique_local()
+                    || v6.is_unicast_link_local()
+                    || link_local_multicast(v6)
+            }
+        },
+    }
+}
+
+/// A multicast address of link-local scope, `ff02::/16` and its flagged
+/// forms (RFC 4291, 2.7).
+fn link_local_multicast(v6: Ipv6Addr) -> bool {
+    v6.is_multicast() && v6.segments()[0] & 0x000f == 2
 }
 
 /// Connects upstream for the proxy.

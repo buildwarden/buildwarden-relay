@@ -1472,3 +1472,35 @@ fn a_target_in_absolute_form_goes_upstream_with_its_own_host() {
         r.block.as_bytes()
     );
 }
+
+#[test]
+fn each_reply_is_flushed_before_the_next_request_and_at_the_end() {
+    // A stream that holds what is written until it is flushed, as a TLS
+    // stream holds what its connection could not take yet.
+    runtime().block_on(async {
+        let h = harness().await;
+        let (mut build, far) = tokio::io::duplex(1 << 16);
+        let proxy = Arc::clone(&h.proxy);
+        let served = tokio::spawn(async move {
+            let held = tokio::io::BufWriter::with_capacity(1 << 20, far);
+            let mut conn = Conn::new(Box::new(held));
+            proxy.serve(&mut conn, None).await;
+        });
+        let ok = super::reply(200, "ok", false);
+        build
+            .write_all(b"GET /heartbeat HTTP/1.1\r\nHost: artifacts\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(
+            within("the first 200", read_n(&mut build, ok.len())).await,
+            ok
+        );
+        build
+            .write_all(b"GET /heartbeat HTTP/1.1\r\nHost: artifacts\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let last = within("the last reply", read_all(&mut build)).await;
+        assert!(last.starts_with(b"HTTP/1.1 200 "), "{last:?}");
+        served.await.unwrap();
+    });
+}

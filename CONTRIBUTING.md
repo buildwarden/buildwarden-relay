@@ -56,11 +56,12 @@ cargo xtask conformance build
 sudo env "PATH=$PATH" target/debug/xtask conformance run
 ```
 
-`build`, as yourself, builds the relay as a static binary for the host's musl
-triple, stages it at `target/conformance/relay`, checks that it refuses each
-malformed launch (FORM-29) with exit status 2 before it listens, builds the image
-`buildwarden-relay:conformance` (`image/Dockerfile`), and builds each pinned
-suite. `run` needs root: the harness makes network namespaces, binds the low
+`build`, as yourself, builds the relay for the host (a static binary for its
+musl triple on Linux, `aarch64-apple-darwin` on macOS), stages it at
+`target/conformance/relay`, checks that it refuses each malformed launch
+(FORM-29) with exit status 2 before it listens, builds the image
+`buildwarden-relay:conformance` (`image/Dockerfile`) on Linux, and builds each
+pinned suite. `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/` whose `os` is the host's and that needs no
 appliance, with no cargo, rustup or Go build in it, and names each target it

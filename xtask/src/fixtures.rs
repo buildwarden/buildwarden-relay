@@ -119,12 +119,18 @@ const SOURCES: [(&str, bool, &str); 14] = [
 /// Source-scan cases on a tree, scanned as lint-sources scans the root: the
 /// directory under lint-fixtures/sources, the file in it that must be
 /// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
-/// so the scan must find it by its package name.
-const SOURCE_TREES: [(&str, &str, &str); 1] = [(
-    "core-moved",
-    "crates/core/src/lib.rs",
-    sources::FEATURE_GATE,
-)];
+/// so the scan must find it by its package name. In
+/// `unsafe-beside-adoption`, the frame socket's adoption, the one `unsafe`
+/// the scan allows, has a second `unsafe` beside it in its own file, which
+/// must still be reported.
+const SOURCE_TREES: [(&str, &str, &str); 2] = [
+    (
+        "core-moved",
+        "crates/core/src/lib.rs",
+        sources::FEATURE_GATE,
+    ),
+    ("unsafe-beside-adoption", sources::ADOPTION, sources::UNSAFE),
+];
 
 /// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
 /// must fail with.
@@ -140,7 +146,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 21] = [
+const PINS: [(&str, &str, &str); 22] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -187,6 +193,11 @@ const PINS: [(&str, &str, &str); 21] = [
         "core-lints",
         "crates/core/Cargo.toml",
         "is relay-core's, and has a `[lints]` table that differs",
+    ),
+    (
+        "native-lints",
+        "crates/native/Cargo.toml",
+        "is relay-native's, and has a `[lints]` table that differs",
     ),
     ("no-core", "Cargo.toml", "no member named relay-core"),
     (
@@ -455,7 +466,7 @@ fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
     };
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan(&text, core)?;
+    let findings = sources::scan_site(&text, core, sources::is_adoption(tree, &path))?;
     if findings.iter().any(|f| f.rule == rule) {
         Ok(())
     } else {

@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-use super::{Client, Http1};
+use super::{Body, Client, Head, Http1, Transport as _};
 use crate::http::{self, Chunked, Framing};
 use crate::io::{BoxFuture, BoxStream, Dialer};
 use crate::ledger::writer::{FailClosed, Writer};
@@ -278,6 +278,42 @@ fn an_input_streams_its_body_and_another_status_is_its_absence() {
         assert!(err.ends_with("answered 404"), "{err}");
         // An input's absence is no failure of the collector's.
         assert_eq!(log.lines(), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_reply_that_comes_before_finish_but_after_the_body_is_the_reply() {
+    runtime().block_on(async {
+        let (tx, mut streams) = mpsc::unbounded_channel();
+        let transport = Http1::new(Arc::new(Memory(tx)), "collector".into(), 80, String::new());
+        let collector = tokio::spawn(async move {
+            for _ in 0..2 {
+                let mut s = streams.recv().await.unwrap();
+                receive(&mut s).await;
+                reply(&mut s, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+            }
+        });
+        // A body of none, then a body of known length sent whole: the
+        // reply is read before `finish` is called, as a fast collector's is.
+        for body in [None, Some(b"payload".to_vec())] {
+            let head = Head {
+                method: "GET",
+                path: "/v1/context/plain.txt".into(),
+                fields: Vec::new(),
+                body: body
+                    .as_ref()
+                    .map_or(Body::Empty, |b| Body::Length(b.len() as u64)),
+            };
+            let mut exchange = transport.open(head).await.unwrap();
+            if let Some(body) = body {
+                exchange.send(body).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let mut response = exchange.finish(Vec::new()).await.unwrap();
+            assert_eq!(response.status, 200);
+            assert_eq!(response.chunk().await.unwrap(), Some(b"ok".to_vec()));
+        }
+        collector.await.unwrap();
     });
 }
 

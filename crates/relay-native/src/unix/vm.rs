@@ -16,7 +16,7 @@ use tokio::net::UdpSocket;
 
 use super::net::{Tcp, UdpDialer};
 use super::netlink::{Address, Netlink, Route};
-use super::platform;
+use super::{kernel, platform};
 
 /// The DHCP server's port.
 const DHCP: u16 = 67;
@@ -103,6 +103,7 @@ fn configure(index: u32, build_if: &str, link: Option<BuildLink>) -> Result<Segm
         return Ok(Segment {
             relay: kept.ip,
             link: Some((network(kept.ip, kept.len), kept.len)),
+            frames: false,
         });
     };
     let routes = netlink.routes().map_err(Refusal::StartFailed)?;
@@ -123,6 +124,7 @@ fn configure(index: u32, build_if: &str, link: Option<BuildLink>) -> Result<Segm
     Ok(Segment {
         relay: link.relay,
         link: Some((link.network, link.len)),
+        frames: false,
     })
 }
 
@@ -163,10 +165,10 @@ impl Platform for Vm {
             if let Some(link) = self.lease.get().copied() {
                 let socket = lease_socket(&self.build_if).await?;
                 let name = format!("the lease's socket on {}, port {DHCP}", self.build_if);
-                let socket = platform::serving_udp(socket, name.clone());
+                let socket = kernel::serving_udp(socket, name.clone());
                 platform::keep_serving(name, relay_core::dhcp::serve(socket, link));
             }
-            platform::serve(services).await
+            kernel::serve(services).await
         })
     }
 
@@ -192,7 +194,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use super::in_use;
-    use crate::linux::netlink::{Address, Route};
+    use crate::unix::netlink::{Address, Route};
 
     const LINK: (Ipv4Addr, u8) = (Ipv4Addr::new(10, 100, 0, 0), 24);
 

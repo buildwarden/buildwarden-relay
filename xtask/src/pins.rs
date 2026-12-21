@@ -4,7 +4,8 @@
 //! workspace's lints deny the held clippy lints and forbid unsafe code, that
 //! every member sits where lint-sources reads it and has the workspace's
 //! lints (relay-core, found by its package name, with the held clippy lints
-//! and `unsafe_code` at forbid), that no relay crate has a build script, that
+//! and `unsafe_code` at forbid; relay-native with `unsafe_code` at deny),
+//! that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. With `--online` it also checks each
@@ -74,7 +75,14 @@ pub const FORBIDDEN: [&str; 9] = [
 /// holds it to `core_lints`.
 pub const CORE: &str = "relay-core";
 
-/// The rustc lint every member holds at forbid.
+/// The package that makes the relay's one `unsafe` call, the adoption of
+/// host mode's frame socket (Jeff, m3-relay-host-mode q3): its `[lints]`
+/// table is the workspace's with `unsafe_code` at deny, so that the one
+/// site can allow it, and `cargo xtask lint-sources` holds every other
+/// `unsafe` and `allow(unsafe_code)` out.
+pub const NATIVE: &str = "relay-native";
+
+/// The rustc lint every member holds at forbid, but `NATIVE` at deny.
 const UNSAFE: &str = "unsafe_code";
 
 pub fn read_toml(path: &Path) -> Result<Table> {
@@ -301,7 +309,7 @@ fn workspace_lints(manifest: &Table) -> Vec<Problem> {
         problems.push(Problem {
             file: "Cargo.toml".into(),
             text: format!(
-                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; every member but relay-core inherits this table, and check-pins holds relay-core's at forbid too (docs/invariants.md, \"No `unsafe`\")",
+                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; every member but relay-core and relay-native inherits this table, and check-pins holds relay-core's at forbid too and relay-native's at deny (docs/invariants.md, \"No `unsafe`\")",
                 at(rust, UNSAFE)
             ),
         });
@@ -342,11 +350,75 @@ pub fn core_lints(manifest: &Table) -> Table {
     lints
 }
 
+/// The `[lints]` table `NATIVE` must have: the workspace's, with
+/// `unsafe_code` at deny.
+pub fn native_lints(manifest: &Table) -> Table {
+    let mut lints = manifest
+        .get("workspace")
+        .and_then(Value::as_table)
+        .and_then(|w| w.get("lints"))
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default();
+    let rust = lints
+        .entry("rust")
+        .or_insert_with(|| Value::Table(Table::new()));
+    if !rust.is_table() {
+        *rust = Value::Table(Table::new());
+    }
+    if let Value::Table(rust) = rust {
+        rust.insert(UNSAFE.to_string(), Value::String("deny".into()));
+    }
+    lints
+}
+
+/// The problem with a member's lints: `CORE`'s must be `forbidding`,
+/// `NATIVE`'s `adopting`, and every other member's the workspace's.
+fn member_lints(
+    name: &str,
+    file: &str,
+    lints: &Table,
+    forbidding: &Table,
+    adopting: &Table,
+) -> Option<Problem> {
+    let text = match name {
+        CORE => format!(
+            "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} and clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
+            FORBIDDEN.join(", "),
+            differs(lints, forbidding)?,
+        ),
+        NATIVE => format!(
+            "is {NATIVE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} at deny, at {}: write Cargo.toml's [workspace.lints] out here with {UNSAFE} set to \"deny\", the one change that lets the frame socket's adoption allow it; docs/invariants.md, \"No `unsafe`\"",
+            differs(lints, adopting)?,
+        ),
+        _ if lints.get("workspace").and_then(Value::as_bool) != Some(true) => {
+            "lacks `[lints] workspace = true`: add it, so the workspace's lints apply".into()
+        }
+        _ => return None,
+    };
+    Some(Problem {
+        file: file.to_string(),
+        text,
+    })
+}
+
+/// Where a written-out `[lints]` table differs from the one it must be,
+/// joined for a problem's text; `None` when it does not.
+fn differs(lints: &Table, want: &Table) -> Option<String> {
+    let mut differ = Vec::new();
+    extra_keys(lints, want, "", &mut differ);
+    extra_keys(want, lints, "", &mut differ);
+    differ.sort();
+    differ.dedup();
+    (!differ.is_empty()).then(|| differ.join(", "))
+}
+
 /// The members Cargo.toml lists, each checked for where it sits, for its
 /// lints (`[lints] workspace = true`, or for `CORE`, which must be among
 /// them, `core_lints`) and for `publish.workspace = true`.
 fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
     let forbidding = core_lints(manifest);
+    let adopting = native_lints(manifest);
     let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -383,29 +455,7 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
             .and_then(Value::as_table)
             .cloned()
             .unwrap_or_default();
-        if name == CORE {
-            let mut differ = Vec::new();
-            extra_keys(&lints, &forbidding, "", &mut differ);
-            extra_keys(&forbidding, &lints, "", &mut differ);
-            differ.sort();
-            differ.dedup();
-            if !differ.is_empty() {
-                problems.push(Problem {
-                    file: file.clone(),
-                    text: format!(
-                        "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} and clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
-                        FORBIDDEN.join(", "),
-                        differ.join(", ")
-                    ),
-                });
-            }
-        } else if lints.get("workspace").and_then(Value::as_bool) != Some(true) {
-            problems.push(Problem {
-                file: file.clone(),
-                text: "lacks `[lints] workspace = true`: add it, so the workspace's lints apply"
-                    .into(),
-            });
-        }
+        problems.extend(member_lints(&name, &file, &lints, &forbidding, &adopting));
         let publish = package
             .and_then(|p| p.get("publish"))
             .and_then(Value::as_table)
@@ -1060,6 +1110,21 @@ mod tests {
         for lint in FORBIDDEN {
             assert_eq!(clippy.get(lint).and_then(Value::as_str), Some("forbid"));
         }
+    }
+
+    #[test]
+    fn the_native_table_denies_unsafe_code_and_keeps_the_rest() {
+        let manifest = "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n[workspace.lints.clippy]\npanic = \"deny\""
+            .parse::<Table>()
+            .unwrap();
+        let lints = native_lints(&manifest);
+        let rust = lints.get("rust").and_then(Value::as_table).unwrap();
+        assert_eq!(
+            rust.get("unsafe_code").and_then(Value::as_str),
+            Some("deny")
+        );
+        let clippy = lints.get("clippy").and_then(Value::as_table).unwrap();
+        assert_eq!(clippy.get("panic").and_then(Value::as_str), Some("deny"));
     }
 
     #[test]

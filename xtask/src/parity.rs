@@ -13,8 +13,9 @@
 //! build` does, builds the Go relay to `target/parity/relay-go`, vets, tests
 //! and builds the driver to `target/parity/bin/parity`, and copies the
 //! schemas to `target/parity/specs`. `parity run`, as root, runs the driver
-//! against `parity/targets/go-vm.toml` and `rust-vm.toml`, with no cargo,
-//! rustup or `go build` in it. `parity` alone does both. `check-pins` holds
+//! against each pair of `parity/targets/`, vm mode's (`go-vm.toml` and
+//! `rust-vm.toml`) and host mode's (`go-host.toml` and `rust-host.toml`),
+//! with no cargo, rustup or `go build` in it. `parity` alone does both. `check-pins` holds
 //! both modules to their pins ([`pin_problems`]).
 
 use std::path::Path;
@@ -90,20 +91,26 @@ pub fn build(root: &Path) -> Result {
     Ok(())
 }
 
+/// The pairs the scenario runs on, by mode: the Go relay's target and the
+/// Rust relay's, under `parity/targets/`.
+const PAIRS: [(&str, &str); 2] = [
+    ("go-vm.toml", "rust-vm.toml"),
+    ("go-host.toml", "rust-host.toml"),
+];
+
 pub fn run(root: &Path) -> Result {
-    Cmd::new(
-        &root.join("target/parity/bin/parity").display().to_string(),
-        root,
-    )
-    .args([
-        "-go",
-        "parity/targets/go-vm.toml",
-        "-rust",
-        "parity/targets/rust-vm.toml",
-        "-schemas",
-        "target/parity/specs",
-    ])
-    .run()
+    for (go, rust) in PAIRS {
+        println!("== parity: {go} and {rust}");
+        Cmd::new(
+            &root.join("target/parity/bin/parity").display().to_string(),
+            root,
+        )
+        .args(["-go", &format!("parity/targets/{go}")])
+        .args(["-rust", &format!("parity/targets/{rust}")])
+        .args(["-schemas", "target/parity/specs"])
+        .run()?;
+    }
+    Ok(())
 }
 
 /// Copies every `*.schema.json` under from to the same path under to, and

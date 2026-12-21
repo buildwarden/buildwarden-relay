@@ -1,15 +1,15 @@
 # Parity with the Go relay
 
 A differential run of one scenario against buildwarden's Go relay and this
-relay, both started by the conformance harness in vm mode. It holds every
-record's metadata to the schema its ledger header names, and the two ledgers
-to each other on what is material to what a build produced.
+relay, both started by the conformance harness, in vm mode and again in
+host mode. It holds every record's metadata to the schema its ledger header
+names, and the two ledgers to each other on what is material to what a build produced.
 
 | Path | What |
 |---|---|
 | `gorelay/` | A Go module that requires `github.com/buildwarden/buildwarden` at the pseudo-version of the commit `pins.toml` names under `[parity]`. The Go relay is built from it (`cmd/relay`, `CGO_ENABLED=0`), and its `specs/` holds the metadata schemas. |
 | `driver/` | The driver, `parity`: a Go module that requires the conformance harness at the version the pin modules in `conformance/` require. `compare.go` lists what is compared and what is not, and why. |
-| `targets/` | `go-vm.toml` and `rust-vm.toml`, the two relays as the harness launches them. |
+| `targets/` | The two relays as the harness launches them, a pair per mode: `go-vm.toml` and `rust-vm.toml`; `go-host.toml` and `rust-host.toml`, each on a frames link handed to it as file descriptor 3. |
 
 `cargo xtask check-pins` holds `gorelay/go.mod`'s pseudo-version to the full
 commit in `pins.toml`, and `driver/go.mod`'s harness lines to the conformance

@@ -711,29 +711,31 @@ impl Proxy {
     }
 
     /// Serves one build connection to its end; `sni` is the server name of
-    /// a connection that arrived over TLS on port 443.
+    /// a connection that arrived over TLS on port 443. Each reply is
+    /// flushed before the next request is read or the connection is let
+    /// go: a TLS stream holds what the connection could not take yet.
     pub async fn serve(&self, conn: &mut Conn, sni: Option<&str>) {
         let mut kept = None;
         loop {
-            let request = match tokio::time::timeout(HEAD_TIME, conn.request()).await {
+            let keep = match tokio::time::timeout(HEAD_TIME, conn.request()).await {
                 Err(_) | Ok(Ok(None) | Err(HeadError::Io)) => return,
                 Ok(Err(HeadError::TooLarge)) => {
                     let _ = conn
                         .stream
                         .write_all(&reply(431, "request header too large", true))
                         .await;
-                    return;
+                    false
                 }
                 Ok(Err(HeadError::Malformed)) => {
                     let _ = conn
                         .stream
                         .write_all(&reply(400, "malformed request", true))
                         .await;
-                    return;
+                    false
                 }
-                Ok(Ok(Some(request))) => request,
+                Ok(Ok(Some(request))) => self.exchange(conn, &request, sni, &mut kept).await,
             };
-            if !self.exchange(conn, &request, sni, &mut kept).await {
+            if conn.stream.flush().await.is_err() || !keep {
                 return;
             }
         }

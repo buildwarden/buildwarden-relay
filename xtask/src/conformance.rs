@@ -4,9 +4,10 @@
 //! while no tag is made for it, at one commit: `INTERIM`) and
 //! names its command, `bw-conformance-<directory>`, in a tool directive.
 //!
-//! `conformance build`, unprivileged, builds relay-native as a static
-//! release binary for the host's musl triple, checks that it is static (no
-//! `PT_INTERP`, no `DT_NEEDED`), stages it at `target/conformance/relay`,
+//! `conformance build`, unprivileged, builds relay-native as a release
+//! binary for the host's triple (on Linux its musl triple, checked to be
+//! static: no `PT_INTERP`, no `DT_NEEDED`; on macOS aarch64-apple-darwin),
+//! stages it at `target/conformance/relay`,
 //! checks that it refuses each malformed launch with exit status 2 before
 //! it listens (FORM-29),
 //! builds the image `buildwarden-relay:conformance` when a target launches
@@ -69,9 +70,16 @@ pub fn build(root: &Path) -> Result {
     if !targets.is_empty() {
         crate::relay::stage(root)?;
     }
+    // The image, for an oci target of the host's system only.
+    let host = host_os();
     let mut oci = false;
     for target in &targets {
-        oci |= read_toml(target)?.get("launcher").and_then(Value::as_str) == Some("oci");
+        let doc = read_toml(target)?;
+        let here = doc
+            .get("os")
+            .and_then(Value::as_array)
+            .is_some_and(|os| os.iter().any(|o| o.as_str() == Some(host)));
+        oci |= here && doc.get("launcher").and_then(Value::as_str) == Some("oci");
     }
     if oci {
         crate::relay::image(root, IMAGE)?;
@@ -271,11 +279,7 @@ pub fn run(root: &Path, which: &Select) -> Result {
         );
         return Ok(());
     }
-    // The host's name as Go's GOOS spells it, as target files do.
-    let host = match std::env::consts::OS {
-        "macos" => "darwin",
-        os => os,
-    };
+    let host = host_os();
     let mut targets = Vec::new();
     for path in &paths {
         let doc = read_toml(path)?;
@@ -353,6 +357,14 @@ pub fn run(root: &Path, which: &Select) -> Result {
     }
 }
 
+/// The host's system as Go's GOOS spells it, as target files do.
+fn host_os() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    }
+}
+
 /// The pin modules: every directory of conformance/ but targets/.
 pub fn suites(dir: &Path) -> Result<Vec<String>> {
     let entries =
@@ -386,12 +398,18 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 ///   merges, with no tag (Jeff, 2026-12-14);
 /// - buildwarden-specs#20 (m5-truststore-endpoints, q1: Jeff, 2026-12-20),
 ///   so that the truststore cases, GUEST-58 to GUEST-60, run in CI while
-///   the item is reviewed, until their tags are made.
+///   the item is reviewed, until their tags are made;
+/// - buildwarden-specs#19 (m3-relay-host-mode), the harness's darwin start
+///   for a frames-link relay, at its head after its merge of #20 (the
+///   darwin start's 12 alias addresses, its servers below port 1024 bound
+///   above it, where pf redirects them; and the darwin frame pair's
+///   buffers, sized for bursts of frames, a refusal of which stops the
+///   start), until its tags are made.
 ///
 /// The commit that moves the pins to tags deletes the list, with the
 /// allowance in `pin_problem` and its tests, and restores the refusal of
 /// every commit and every replace line.
-const INTERIM: [&str; 2] = ["3619a2caaa74", "b5e12a1f5e78"];
+const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "a97e5c2c083e"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -729,7 +747,7 @@ require (
     // the second commit is in a require or in the replace line.
     #[test]
     fn interim_commits_mixed_in_one_module_fail() {
-        let [first, second] = INTERIM;
+        let [first, second, ..] = INTERIM;
         let pin = PIN.replace(
             "relay-claim v0.1.0",
             &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{first}"),

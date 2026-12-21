@@ -98,6 +98,58 @@ fn connector(
 fn link() -> Egress {
     Egress {
         link: Some((Ipv4Addr::new(10, 0, 0, 0), 24)),
+        frames: false,
+    }
+}
+
+#[test]
+fn a_frame_link_refuses_the_host_s_own_ranges_and_the_metadata_addresses() {
+    let frames = Egress {
+        link: Some((Ipv4Addr::new(10, 100, 0, 0), 30)),
+        frames: true,
+    };
+    for refused in [
+        "10.100.0.1",
+        "127.0.0.1",
+        "127.255.0.9",
+        "0.0.0.0",
+        "10.1.2.3",
+        "172.16.0.1",
+        "172.31.255.255",
+        "192.168.1.1",
+        "169.254.0.1",
+        "169.254.169.254",
+        "100.100.100.200",
+        "224.0.0.251",
+        "::1",
+        "::",
+        "fc00::1",
+        "fd12:3456::1",
+        "fe80::1",
+        "ff02::fb",
+        "ff12::1",
+        "::ffff:127.0.0.1",
+        "::ffff:192.168.0.1",
+    ] {
+        let addr: IpAddr = refused.parse().unwrap();
+        assert!(frames.refuses(addr), "{refused}");
+        assert!(
+            !link().refuses(addr) || refused.starts_with("10."),
+            "{refused} on an ip link"
+        );
+    }
+    for allowed in [
+        "203.0.113.1",
+        "192.0.2.53",
+        "8.8.8.8",
+        "100.64.0.1",
+        "172.32.0.1",
+        "224.0.1.1",
+        "2001:db8::1",
+        "ff05::1",
+        "::ffff:203.0.113.1",
+    ] {
+        assert!(!frames.refuses(allowed.parse().unwrap()), "{allowed}");
     }
 }
 
