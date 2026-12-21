@@ -7,11 +7,12 @@
 //! Cargo.toml names that package, wherever it sits), on an `allow` or
 //! `expect` of a lint the workspace holds, and on a cfg that hides code from
 //! clippy. There is no suppression: an exception is a change to the relay's
-//! design. The one exception there is, host mode's adoption of its frame
-//! socket (Jeff, m3-relay-host-mode q3), is one `unsafe` block and one
-//! `allow(unsafe_code)` in one file, [`ADOPTION`]: the block must hold the
-//! call `OwnedFd::from_raw_fd(<name>)` alone, and a second of either, or
-//! either anywhere else, is reported.
+//! design. The exceptions there are, host mode's adoption of its frame
+//! socket (Jeff, m3-relay-host-mode q3) and the unikernel's opening of its
+//! packet socket (Jeff, m3-relay-unikernel q1), are each one `unsafe` block
+//! and one `allow(unsafe_code)` in one file, [`SITES`]: the block must hold
+//! what is written there and nothing else, and a second of either, or either
+//! anywhere else, is reported.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,9 +57,29 @@ pub const UNSAFE: &str = "unsafe";
 pub const FEATURE_GATE: &str = "#![feature]";
 pub const SUPPRESSION: &str = "lint suppression";
 
-/// The one file that may hold the relay's one `unsafe` block, the frame
-/// socket's adoption, and the one `allow(unsafe_code)` over it.
-pub const ADOPTION: &str = "crates/relay-native/src/unix/frames.rs";
+/// A file that may hold one `unsafe` block and one `allow(unsafe_code)` over
+/// it, and all the block may hold.
+pub struct Site {
+    /// The file, from the root.
+    pub file: &'static str,
+    block: &'static str,
+}
+
+/// The files with an `unsafe` site: the frame socket's adoption, and the
+/// packet socket's opening.
+pub const SITES: [Site; 2] = [
+    Site {
+        file: "crates/relay-native/src/unix/frames.rs",
+        block: "OwnedFd::from_raw_fd(fd)",
+    },
+    Site {
+        file: "crates/relay-hermit/src/link.rs",
+        block: "match hermit_abi::socket(AF_PACKET, SOCK_RAW | hermit_abi::SOCK_NONBLOCK, 0) {
+            fd if fd >= 0 => Ok(OwnedFd::from_raw_fd(fd)),
+            errno => Err(io::Error::from_raw_os_error(-errno)),
+        }",
+    },
+];
 
 /// The lints an `allow` or `expect` may not name in relay code: every clippy
 /// lint, `unsafe_code`, and `warnings`, which would silence what
@@ -87,8 +108,9 @@ pub fn run(root: &Path) -> Result {
             .unwrap_or(path)
             .display()
             .to_string();
-        let adoption = is_adoption(root, path);
-        for finding in scan_site(&text, *core, adoption).map_err(|e| format!("{shown}: {e}"))? {
+        for finding in
+            scan_site(&text, *core, site(root, path)).map_err(|e| format!("{shown}: {e}"))?
+        {
             eprintln!(
                 "lint-sources: {shown}:{}: {} ({})",
                 finding.line, finding.text, finding.rule
@@ -129,11 +151,11 @@ pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
     Ok(files)
 }
 
-/// Whether `path`, under `root`, is [`ADOPTION`].
+/// The [`SITES`] entry of `path`, under `root`, if it has one.
 #[must_use]
-pub fn is_adoption(root: &Path, path: &Path) -> bool {
-    path.strip_prefix(root)
-        .is_ok_and(|p| p == Path::new(ADOPTION))
+pub fn site(root: &Path, path: &Path) -> Option<&'static Site> {
+    let file = path.strip_prefix(root).ok()?;
+    SITES.iter().find(|site| file == Path::new(site.file))
 }
 
 /// Whether the crate at dir is `pins::CORE`: its Cargo.toml's package name.
@@ -187,32 +209,32 @@ struct Tokens {
     paths: Vec<Written>,
     imports: Vec<Import>,
     findings: Vec<Finding>,
-    /// Whether the file is [`ADOPTION`].
-    adoption: bool,
-    /// The lines of the adoption's `unsafe` block, and of an
-    /// `allow(unsafe_code)`, in [`ADOPTION`]: one of each is allowed.
-    adoptions: Vec<usize>,
-    adoption_allows: Vec<usize>,
+    /// The file's entry in [`SITES`].
+    site: Option<&'static Site>,
+    /// The lines of the site's `unsafe` block, and of an
+    /// `allow(unsafe_code)`, in a file of [`SITES`]: one of each is allowed.
+    site_blocks: Vec<usize>,
+    site_allows: Vec<usize>,
 }
 
 /// Scans one file's source. `core` is whether it is relay-core's, where a
 /// feature gate and the sockets are forbidden too.
 pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
-    scan_site(source, core, false)
+    scan_site(source, core, None)
 }
 
-/// Scans one file's source; `adoption` is whether it is [`ADOPTION`],
-/// where one adoption block and one `allow(unsafe_code)` are allowed.
-pub fn scan_site(source: &str, core: bool, adoption: bool) -> Result<Vec<Finding>> {
+/// Scans one file's source; `site` is its entry in [`SITES`], with which one
+/// such block and one `allow(unsafe_code)` are allowed.
+pub fn scan_site(source: &str, core: bool, site: Option<&'static Site>) -> Result<Vec<Finding>> {
     let stream = TokenStream::from_str(source).map_err(|e| format!("does not tokenize: {e}"))?;
     let mut tokens = Tokens {
-        adoption,
+        site,
         ..Tokens::default()
     };
     walk(stream, core, &mut tokens);
     // One of each, and the allow only beside the block.
-    if tokens.adoptions.len() > 1 {
-        for &line in &tokens.adoptions {
+    if tokens.site_blocks.len() > 1 {
+        for &line in &tokens.site_blocks {
             tokens.findings.push(Finding {
                 line,
                 rule: UNSAFE,
@@ -220,8 +242,8 @@ pub fn scan_site(source: &str, core: bool, adoption: bool) -> Result<Vec<Finding
             });
         }
     }
-    if tokens.adoption_allows.len() > 1 || tokens.adoptions.len() != 1 {
-        for &line in &tokens.adoption_allows {
+    if tokens.site_allows.len() > 1 || tokens.site_blocks.len() != 1 {
+        for &line in &tokens.site_allows {
             tokens.findings.push(Finding {
                 line,
                 rule: SUPPRESSION,
@@ -385,8 +407,8 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
             });
         }
         if let Some(text) = suppression(&trees, i) {
-            if out.adoption && text == "allow(unsafe_code)" {
-                out.adoption_allows.push(line(tree));
+            if out.site.is_some() && text == "allow(unsafe_code)" {
+                out.site_allows.push(line(tree));
                 i += 1;
                 continue;
             }
@@ -397,8 +419,11 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
             });
         }
         if matches!(tree, TokenTree::Ident(i) if i == "unsafe") {
-            if out.adoption && is_adoption_block(trees.get(i + 1)) {
-                out.adoptions.push(line(tree));
+            if out
+                .site
+                .is_some_and(|site| is_block(trees.get(i + 1), site.block))
+            {
+                out.site_blocks.push(line(tree));
                 i += 1;
                 continue;
             }
@@ -440,28 +465,15 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
     }
 }
 
-/// Whether `tree` is the adoption's block: `{ OwnedFd::from_raw_fd(<name>) }`
-/// and nothing else.
-fn is_adoption_block(tree: Option<&TokenTree>) -> bool {
+/// Whether `tree` is a block that holds `source`, token for token, and
+/// nothing else.
+fn is_block(tree: Option<&TokenTree>, source: &str) -> bool {
     let Some(TokenTree::Group(block)) = tree else {
         return false;
     };
-    if block.delimiter() != Delimiter::Brace {
-        return false;
-    }
-    let inner: Vec<TokenTree> = block.stream().into_iter().collect();
-    let argument = match inner.get(4) {
-        Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis => {
-            let args: Vec<TokenTree> = g.stream().into_iter().collect();
-            args.len() == 1 && ident(args.first()).is_some()
-        }
-        _ => false,
-    };
-    inner.len() == 5
-        && ident(inner.first()).as_deref() == Some("OwnedFd")
-        && is_path_sep(&inner, 1)
-        && ident(inner.get(3)).as_deref() == Some("from_raw_fd")
-        && argument
+    block.delimiter() == Delimiter::Brace
+        && TokenStream::from_str(source)
+            .is_ok_and(|want| want.to_string() == block.stream().to_string())
 }
 
 /// Whether an inner attribute enables a feature gate: `feature(...)`, at its
@@ -666,8 +678,9 @@ mod tests {
         assert_eq!(rules(source), vec!["tokio::process", "smol::fs"]);
     }
 
+    /// What the scan reports for `source` in the first file of [`SITES`].
     fn adoption_rules(source: &str) -> Vec<&'static str> {
-        scan_site(source, false, true)
+        scan_site(source, false, Some(&SITES[0]))
             .unwrap()
             .into_iter()
             .map(|f| f.rule)
@@ -705,13 +718,28 @@ mod tests {
     }
 
     #[test]
-    fn the_adoption_file_is_named_by_its_path_under_the_root() {
+    fn each_site_is_allowed_its_own_block_and_not_another_s() {
+        for (i, site) in SITES.iter().enumerate() {
+            for (j, other) in SITES.iter().enumerate() {
+                let source = format!(
+                    "#[allow(unsafe_code)] fn f() {{ unsafe {{ {} }} }}",
+                    other.block
+                );
+                let found = scan_site(&source, false, Some(site)).unwrap();
+                assert_eq!(found.is_empty(), i == j, "{}: {source}", site.file);
+            }
+        }
+    }
+
+    #[test]
+    fn a_site_s_file_is_named_by_its_path_under_the_root() {
         let root = Path::new("/r");
-        assert!(is_adoption(root, &root.join(ADOPTION)));
-        assert!(!is_adoption(
-            root,
-            &root.join("crates/relay-native/src/unix.rs")
-        ));
+        for expected in &SITES {
+            let found = site(root, &root.join(expected.file)).unwrap();
+            assert_eq!(found.file, expected.file);
+        }
+        assert!(site(root, &root.join("crates/relay-native/src/unix.rs")).is_none());
+        assert!(site(root, Path::new(SITES[0].file)).is_none());
     }
 
     #[test]

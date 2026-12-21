@@ -161,62 +161,88 @@ fn hermit_runs() -> Vec<Vec<&'static str>> {
     runs
 }
 
-/// Fails, naming the install command, unless the Hermit channel is installed
-/// with rust-src, which `-Zbuild-std` needs, and clippy, which the hermit step
-/// runs.
-pub fn require_hermit(root: &Path, pins: &Pins) -> Result {
-    let channel = &pins.hermit;
-    let toolchains = Cmd::new("rustup", root)
-        .args(["toolchain", "list"])
-        .read()
-        .map_err(|e| {
-            format!(
-                "{e}; install rustup (https://rustup.rs), then run `{}`",
-                hermit_install(channel)
-            )
-        })?;
-    hermit_installed(channel, &toolchains)?;
-    let components = Cmd::new("rustup", root)
-        .args(["component", "list", "--installed", "--toolchain", channel])
-        .read()?;
-    hermit_components(channel, &components)
+/// A channel pins.toml names, and what it is used with.
+pub struct Channel<'a> {
+    /// What it builds, as a refusal names it.
+    pub what: &'static str,
+    /// Its name.
+    pub name: &'a str,
+    /// The components it needs, as `rustup component list` names them.
+    pub components: &'static [&'static str],
 }
 
-/// The components the Hermit channel needs, as `rustup component list` names
-/// them.
-const HERMIT_COMPONENTS: [&str; 2] = ["rust-src", "clippy"];
-
-fn hermit_install(channel: &str) -> String {
-    format!(
-        "rustup toolchain install {channel} --profile minimal --component {}",
-        HERMIT_COMPONENTS.join(" --component ")
-    )
-}
-
-/// Whether `rustup toolchain list` lists the channel.
-fn hermit_installed(channel: &str, toolchains: &str) -> Result {
-    let prefix = format!("{channel}-");
-    if toolchains.lines().any(|l| l.starts_with(&prefix)) {
-        Ok(())
-    } else {
-        Err(format!(
-            "the Hermit channel {channel} (pins.toml) is not installed: run `{}`",
-            hermit_install(channel)
-        ))
+/// The Hermit channel for the gate: rust-src, which `-Zbuild-std` needs, and
+/// clippy, which the hermit step runs.
+fn hermit_channel(name: &str) -> Channel<'_> {
+    Channel {
+        what: "Hermit channel",
+        name,
+        components: &["rust-src", "clippy"],
     }
 }
 
-/// Whether `rustup component list --installed` lists each component the
-/// Hermit channel needs.
-fn hermit_components(channel: &str, components: &str) -> Result {
-    for component in HERMIT_COMPONENTS {
-        if !components.lines().any(|l| l.starts_with(component)) {
-            return Err(format!(
-                "the Hermit channel {channel} has no {component}: run `rustup component add {component} --toolchain {channel}`"
-            ));
+/// Fails, naming the install command, unless the gate's Hermit channel is
+/// installed with its components.
+pub fn require_hermit(root: &Path, pins: &Pins) -> Result {
+    hermit_channel(&pins.hermit).require(root)
+}
+
+impl Channel<'_> {
+    /// Fails, naming the install command, unless the channel is installed
+    /// with its components.
+    pub fn require(&self, root: &Path) -> Result {
+        let toolchains = Cmd::new("rustup", root)
+            .args(["toolchain", "list"])
+            .read()
+            .map_err(|e| {
+                format!(
+                    "{e}; install rustup (https://rustup.rs), then run `{}`",
+                    self.install()
+                )
+            })?;
+        self.installed(&toolchains)?;
+        let components = Cmd::new("rustup", root)
+            .args(["component", "list", "--installed", "--toolchain", self.name])
+            .read()?;
+        self.has_components(&components)
+    }
+
+    fn install(&self) -> String {
+        format!(
+            "rustup toolchain install {} --profile minimal --component {}",
+            self.name,
+            self.components.join(" --component ")
+        )
+    }
+
+    /// Whether `rustup toolchain list` lists the channel.
+    fn installed(&self, toolchains: &str) -> Result {
+        let prefix = format!("{}-", self.name);
+        if toolchains.lines().any(|l| l.starts_with(&prefix)) {
+            Ok(())
+        } else {
+            Err(format!(
+                "the {} {} (pins.toml) is not installed: run `{}`",
+                self.what,
+                self.name,
+                self.install()
+            ))
         }
     }
-    Ok(())
+
+    /// Whether `rustup component list --installed` lists each component the
+    /// channel needs.
+    fn has_components(&self, components: &str) -> Result {
+        for component in self.components {
+            if !components.lines().any(|l| l.starts_with(component)) {
+                return Err(format!(
+                    "the {} {} has no {component}: run `rustup component add {component} --toolchain {}`",
+                    self.what, self.name, self.name
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Fails, naming the install command, unless cargo-deny is installed at the
@@ -256,7 +282,7 @@ mod tests {
     #[test]
     fn a_missing_hermit_channel_names_the_install() {
         let listed = "1.100.1-x86_64-unknown-linux-gnu (active)\nnightly-2026-11-04-x86_64-unknown-linux-gnu\n";
-        let err = hermit_installed(CHANNEL, listed).unwrap_err();
+        let err = hermit_channel(CHANNEL).installed(listed).unwrap_err();
         assert!(err.contains("is not installed"), "{err}");
         assert!(
             err.contains(
@@ -265,31 +291,28 @@ mod tests {
             "{err}"
         );
         let listed = "nightly-2026-02-01-x86_64-unknown-linux-gnu\n";
-        assert_eq!(hermit_installed(CHANNEL, listed), Ok(()));
+        assert_eq!(hermit_channel(CHANNEL).installed(listed), Ok(()));
     }
 
     #[test]
     fn a_missing_rust_src_or_clippy_names_the_install() {
-        let err = hermit_components(
-            CHANNEL,
-            "cargo-x86_64-unknown-linux-gnu\nclippy-x86_64-unknown-linux-gnu\n",
-        )
-        .unwrap_err();
+        let err = hermit_channel(CHANNEL)
+            .has_components("cargo-x86_64-unknown-linux-gnu\nclippy-x86_64-unknown-linux-gnu\n")
+            .unwrap_err();
         assert!(
             err.contains("`rustup component add rust-src --toolchain nightly-2026-02-01`"),
             "{err}"
         );
-        let err =
-            hermit_components(CHANNEL, "cargo-x86_64-unknown-linux-gnu\nrust-src\n").unwrap_err();
+        let err = hermit_channel(CHANNEL)
+            .has_components("cargo-x86_64-unknown-linux-gnu\nrust-src\n")
+            .unwrap_err();
         assert!(
             err.contains("`rustup component add clippy --toolchain nightly-2026-02-01`"),
             "{err}"
         );
         assert_eq!(
-            hermit_components(
-                CHANNEL,
-                "cargo\nclippy-x86_64-unknown-linux-gnu\nrust-src\n"
-            ),
+            hermit_channel(CHANNEL)
+                .has_components("cargo\nclippy-x86_64-unknown-linux-gnu\nrust-src\n"),
             Ok(())
         );
     }

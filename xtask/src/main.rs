@@ -11,6 +11,7 @@ mod parity;
 mod pins;
 mod relay;
 mod sources;
+mod unikernel;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -45,6 +46,10 @@ const USAGE: &str = "usage: cargo xtask <command>
                         point release of one stable branch, in
                         pins.toml [appliance] alone; <changed files> lists
                         the changed paths, one to a line
+  unikernel build [-arch x86_64|aarch64]
+                        the unikernel for the host's architecture, or the
+                        one given, from the forks pins.toml names, to
+                        target/unikernel/<arch>/{loader,relay}
   conformance [build|run [-smoke | -target <name>...]]
                         build: the static relay for the host's musl triple,
                         its image when a target needs one, and the pinned
@@ -83,6 +88,11 @@ fn main() -> ExitCode {
         ["appliance", "check-update", base, head, changed] => {
             appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))
         }
+        ["unikernel", "build"] => unikernel::build(&root, None),
+        ["unikernel", "build", "-arch", arch] => match unikernel::Arch::named(arch) {
+            Some(arch) => unikernel::build(&root, Some(arch)),
+            None => Err(USAGE.to_string()),
+        },
         ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
         ["parity", "build"] => parity::build(&root),
         ["parity", "run"] => parity::run(&root),

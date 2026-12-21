@@ -8,6 +8,10 @@ host = "1.100.1"
 # The nightly the carried hermit-rs pins in its rust-toolchain.toml. The
 # workspace's rust-version is this nightly's last stable release, 1.94.
 hermit = "nightly-2026-02-01"
+# The nightly the carried hermit-loader is built with, whose repository names
+# none: it needs a newer one than the kernel, and a later one than this built
+# a loader that hangs.
+hermit-loader = "nightly-2026-08-15"
 
 # The carried forks of Hermit (umbrella design, Decision 15), each by tag and
 # the full commit that tag names.

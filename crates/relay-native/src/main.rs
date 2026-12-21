@@ -37,7 +37,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let launch = args::parse(
         std::env::args_os().skip(1),
-        std::env::var_os(args::TOKEN_VAR),
+        std::env::var_os(relay_core::claim::token::VAR),
     );
     let mut stderr = std::io::stderr().lock();
     let launch = match launch {

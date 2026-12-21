@@ -12,9 +12,12 @@ publish.workspace = true
 name = "relay"
 path = "src/main.rs"
 
+# On every system: the launch values are read, and refused, on all of them.
+[dependencies]
+relay-core = { path = "../relay-core" }
+
 # Linux and macOS: host mode runs on both (macOS runs it alone).
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-relay-core = { path = "../relay-core" }
 # The entry point owns the sockets (design, Decision 9): a multi-threaded
 # runtime with `net` and `time`; `net` brings AsyncFd, which host mode's
 # frame socket is waited on through.

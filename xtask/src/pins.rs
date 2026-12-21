@@ -4,7 +4,8 @@
 //! workspace's lints deny the held clippy lints and forbid unsafe code, that
 //! every member sits where lint-sources reads it and has the workspace's
 //! lints (relay-core, found by its package name, with the held clippy lints
-//! and `unsafe_code` at forbid; relay-native with `unsafe_code` at deny),
+//! and `unsafe_code` at forbid; relay-native and relay-hermit with
+//! `unsafe_code` at deny),
 //! that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
@@ -26,6 +27,8 @@ use crate::cmd::Cmd;
 pub struct Pins {
     pub host: String,
     pub hermit: String,
+    /// The nightly the carried hermit-loader is built with.
+    pub hermit_loader: String,
     pub forks: Vec<Fork>,
     pub tools: BTreeMap<String, String>,
 }
@@ -75,14 +78,20 @@ pub const FORBIDDEN: [&str; 9] = [
 /// holds it to `core_lints`.
 pub const CORE: &str = "relay-core";
 
-/// The package that makes the relay's one `unsafe` call, the adoption of
-/// host mode's frame socket (Jeff, m3-relay-host-mode q3): its `[lints]`
-/// table is the workspace's with `unsafe_code` at deny, so that the one
-/// site can allow it, and `cargo xtask lint-sources` holds every other
-/// `unsafe` and `allow(unsafe_code)` out.
-pub const NATIVE: &str = "relay-native";
+/// The packages with one `unsafe` site each, and what it is: relay-native
+/// adopts host mode's frame socket (Jeff, m3-relay-host-mode q3), and
+/// relay-hermit opens the build link's packet socket (Jeff,
+/// m3-relay-unikernel q1). The `[lints]` table of each is the workspace's
+/// with `unsafe_code` at deny, so that its one site can allow it, and `cargo
+/// xtask lint-sources` holds every other `unsafe` and `allow(unsafe_code)`
+/// out.
+pub const UNSAFE_SITES: [(&str, &str); 2] = [
+    ("relay-native", "the frame socket's adoption"),
+    ("relay-hermit", "the packet socket's opening"),
+];
 
-/// The rustc lint every member holds at forbid, but `NATIVE` at deny.
+/// The rustc lint every member holds at forbid, but those of `UNSAFE_SITES`
+/// at deny.
 const UNSAFE: &str = "unsafe_code";
 
 pub fn read_toml(path: &Path) -> Result<Table> {
@@ -135,6 +144,8 @@ impl Pins {
         Ok(Pins {
             host: string(toolchains, "host", "pins.toml [toolchains]")?.to_string(),
             hermit: string(toolchains, "hermit", "pins.toml [toolchains]")?.to_string(),
+            hermit_loader: string(toolchains, "hermit-loader", "pins.toml [toolchains]")?
+                .to_string(),
             forks,
             tools,
         })
@@ -147,8 +158,18 @@ impl Pins {
             .ok_or_else(|| format!("pins.toml names no version of {name} under [tools]"))
     }
 
+    /// The carried fork `name`.
+    pub fn fork(&self, name: &str) -> Result<&Fork> {
+        self.forks
+            .iter()
+            .find(|f| f.name == name)
+            .ok_or_else(|| format!("pins.toml has no [forks.{name}]"))
+    }
+
     fn is_channel(&self, channel: &str) -> bool {
-        channel == self.host || channel == self.hermit
+        [&self.host, &self.hermit, &self.hermit_loader]
+            .into_iter()
+            .any(|c| c == channel)
     }
 }
 
@@ -268,7 +289,8 @@ fn level(value: &Value) -> Option<&str> {
 
 /// Each lint of `FORBIDDEN` is at deny, or forbid, in Cargo.toml's
 /// `[workspace.lints.clippy]`: that table is the only one that bans them in
-/// the members that inherit it (relay-native, relay-hermit and xtask), and
+/// the members that inherit it (xtask and lint-fixtures; relay-native and
+/// relay-hermit write it out), and
 /// `core_lints` raises them to forbid whatever the table says. And
 /// `unsafe_code` is at forbid in `[workspace.lints.rust]`, for every member.
 fn workspace_lints(manifest: &Table) -> Vec<Problem> {
@@ -299,7 +321,7 @@ fn workspace_lints(manifest: &Table) -> Vec<Problem> {
         problems.push(Problem {
             file: "Cargo.toml".into(),
             text: format!(
-                "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; relay-native, relay-hermit and xtask inherit this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
+                "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; the entry crates and xtask have this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
                 lowered.join(", ")
             ),
         });
@@ -309,7 +331,7 @@ fn workspace_lints(manifest: &Table) -> Vec<Problem> {
         problems.push(Problem {
             file: "Cargo.toml".into(),
             text: format!(
-                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; every member but relay-core and relay-native inherits this table, and check-pins holds relay-core's at forbid too and relay-native's at deny (docs/invariants.md, \"No `unsafe`\")",
+                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; xtask and lint-fixtures inherit this table, and check-pins holds relay-core's at forbid too and relay-native's and relay-hermit's at deny (docs/invariants.md, \"No `unsafe`\")",
                 at(rust, UNSAFE)
             ),
         });
@@ -350,9 +372,9 @@ pub fn core_lints(manifest: &Table) -> Table {
     lints
 }
 
-/// The `[lints]` table `NATIVE` must have: the workspace's, with
-/// `unsafe_code` at deny.
-pub fn native_lints(manifest: &Table) -> Table {
+/// The `[lints]` table each member of `UNSAFE_SITES` must have: the
+/// workspace's, with `unsafe_code` at deny.
+pub fn unsafe_site_lints(manifest: &Table) -> Table {
     let mut lints = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -373,23 +395,25 @@ pub fn native_lints(manifest: &Table) -> Table {
 }
 
 /// The problem with a member's lints: `CORE`'s must be `forbidding`,
-/// `NATIVE`'s `adopting`, and every other member's the workspace's.
+/// those of `UNSAFE_SITES` `allowing`, and every other member's the
+/// workspace's.
 fn member_lints(
     name: &str,
     file: &str,
     lints: &Table,
     forbidding: &Table,
-    adopting: &Table,
+    allowing: &Table,
 ) -> Option<Problem> {
-    let text = match name {
-        CORE => format!(
+    let site = UNSAFE_SITES.iter().find(|(n, _)| *n == name);
+    let text = match (name, site) {
+        (CORE, _) => format!(
             "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} and clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
             FORBIDDEN.join(", "),
             differs(lints, forbidding)?,
         ),
-        NATIVE => format!(
-            "is {NATIVE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} at deny, at {}: write Cargo.toml's [workspace.lints] out here with {UNSAFE} set to \"deny\", the one change that lets the frame socket's adoption allow it; docs/invariants.md, \"No `unsafe`\"",
-            differs(lints, adopting)?,
+        (_, Some((_, site))) => format!(
+            "is {name}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} at deny, at {}: write Cargo.toml's [workspace.lints] out here with {UNSAFE} set to \"deny\", the one change that lets {site} allow it; docs/invariants.md, \"No `unsafe`\"",
+            differs(lints, allowing)?,
         ),
         _ if lints.get("workspace").and_then(Value::as_bool) != Some(true) => {
             "lacks `[lints] workspace = true`: add it, so the workspace's lints apply".into()
@@ -418,7 +442,7 @@ fn differs(lints: &Table, want: &Table) -> Option<String> {
 /// them, `core_lints`) and for `publish.workspace = true`.
 fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
     let forbidding = core_lints(manifest);
-    let adopting = native_lints(manifest);
+    let allowing = unsafe_site_lints(manifest);
     let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -455,7 +479,7 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
             .and_then(Value::as_table)
             .cloned()
             .unwrap_or_default();
-        problems.extend(member_lints(&name, &file, &lints, &forbidding, &adopting));
+        problems.extend(member_lints(&name, &file, &lints, &forbidding, &allowing));
         let publish = package
             .and_then(|p| p.get("publish"))
             .and_then(Value::as_table)
@@ -746,12 +770,12 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
                     .collect();
-                if nightly.len() >= "nightly-0000-00-00".len() && nightly[..18] != pins.hermit {
+                if nightly.len() >= "nightly-0000-00-00".len() && !pins.is_channel(&nightly[..18]) {
                     bad(
                         n,
                         format!(
-                            "names {nightly}, and pins.toml's Hermit channel is {}: name that, or move pins.toml",
-                            pins.hermit
+                            "names {nightly}, and pins.toml's nightlies are {} (Hermit) and {} (Hermit's loader): name one of those, or move pins.toml",
+                            pins.hermit, pins.hermit_loader
                         ),
                     );
                 }
@@ -813,8 +837,8 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
                 bad(
                     n,
                     format!(
-                        "names the toolchain {channel:?}, and pins.toml names {:?} (host) and {:?} (Hermit): use one of them",
-                        pins.host, pins.hermit
+                        "names the toolchain {channel:?}, and pins.toml names {:?} (host), {:?} (Hermit) and {:?} (Hermit's loader): use one of them",
+                        pins.host, pins.hermit, pins.hermit_loader
                     ),
                 );
             }
@@ -881,11 +905,7 @@ fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
             });
         }
     }
-    let hermit_rs = pins
-        .forks
-        .iter()
-        .find(|f| f.name == "hermit-rs")
-        .ok_or("pins.toml has no [forks.hermit-rs]")?;
+    let hermit_rs = pins.fork("hermit-rs")?;
     let path = hermit_rs
         .repository
         .strip_prefix("https://github.com/")
@@ -945,6 +965,7 @@ mod tests {
         Pins {
             host: "1.100.1".into(),
             hermit: "nightly-2026-02-01".into(),
+            hermit_loader: "nightly-2026-08-15".into(),
             forks: Vec::new(),
             tools: BTreeMap::from([("cargo-deny".into(), "0.22.3".into())]),
         }
@@ -962,6 +983,7 @@ mod tests {
         let workflow = "
       - run: rustup toolchain install
       - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
+      - run: rustup toolchain install nightly-2026-08-15 --profile minimal --component llvm-tools
       - run: cargo install --locked cargo-deny@0.22.3
       - run: cargo +nightly-2026-02-01 build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1113,11 +1135,11 @@ mod tests {
     }
 
     #[test]
-    fn the_native_table_denies_unsafe_code_and_keeps_the_rest() {
+    fn the_table_of_a_crate_with_an_unsafe_site_denies_unsafe_code_and_keeps_the_rest() {
         let manifest = "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n[workspace.lints.clippy]\npanic = \"deny\""
             .parse::<Table>()
             .unwrap();
-        let lints = native_lints(&manifest);
+        let lints = unsafe_site_lints(&manifest);
         let rust = lints.get("rust").and_then(Value::as_table).unwrap();
         assert_eq!(
             rust.get("unsafe_code").and_then(Value::as_str),
