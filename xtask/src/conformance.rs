@@ -400,12 +400,13 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 ///   so that the truststore cases, GUEST-58 to GUEST-60, run in CI while
 ///   the item is reviewed, until their tags are made;
 /// - buildwarden-specs#19 (m3-relay-host-mode), the harness's darwin start
-///   for a frames-link relay, at its merge of #20, until its tags are made.
+///   for a frames-link relay, at its head after its merge of #20 (the
+///   darwin start's 12 alias addresses), until its tags are made.
 ///
 /// The commit that moves the pins to tags deletes the list, with the
 /// allowance in `pin_problem` and its tests, and restores the refusal of
 /// every commit and every replace line.
-const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "fff38b4c4d0e"];
+const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "ff005cc47987"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
