@@ -647,7 +647,10 @@ mod tests {
             assert!(
                 matches!(
                     failed.kind(),
-                    ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+                    // Windows says the last.
+                    ErrorKind::BrokenPipe
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
                 ),
                 "{failed}"
             );
