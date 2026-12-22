@@ -25,7 +25,7 @@ use rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
 use crate::dns::resolver::Resolver;
-use crate::io::{BoxFuture, BoxStream, Dialer};
+use crate::io::{BoxFuture, BoxStream, Dialer, Through};
 use crate::log::{Level, Log};
 use crate::proxy::Upstream;
 
@@ -189,7 +189,7 @@ impl Connector {
                         "upstream {host}:{port} at {at}: {version}, group {group}, suite {suite}, certificate verified"
                     ),
                 );
-                Ok(Box::new(tls))
+                Ok(Box::new(Through::new(tls)))
             }
             Ok(Err(e)) => Err(format!("{host}: TLS: {e}")),
             Err(_) => Err(format!("{host}: no TLS handshake within 10 s")),

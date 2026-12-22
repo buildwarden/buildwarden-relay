@@ -37,7 +37,7 @@ use crate::claim::Capture;
 use crate::collector::Upload;
 use crate::guest;
 use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
-use crate::io::{BoxFuture, BoxStream};
+use crate::io::{BoxFuture, BoxStream, Through};
 use crate::ledger::writer::{FailClosed, Writer};
 use crate::ledger::{Channel, Hasher, Kind, Metadata, Payload};
 use crate::log::Level;
@@ -755,7 +755,7 @@ impl Proxy {
         let Some(sni) = tls.get_ref().1.server_name().map(str::to_owned) else {
             return;
         };
-        let mut conn = Conn::new(Box::new(tls));
+        let mut conn = Conn::new(Box::new(Through::new(tls)));
         self.serve(&mut conn, Some(&sni)).await;
     }
 
