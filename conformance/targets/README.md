@@ -24,13 +24,21 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   appliance (docs/running.md, "The appliance") of each architecture, booted
   by qemu with the build link the harness gives it, its build interface
   holding no address before the claim (`pre_claim_address = false`).
+- `relay-unikernel-x86_64.toml`, `relay-unikernel-x86_64-frames.toml`,
+  `relay-unikernel-aarch64.toml`: the unikernel (docs/running.md, "The
+  unikernel"), booted by qemu: on Linux with its build NIC on a kernel
+  interface and, in the second, on a frame link, a datagram socket to the
+  harness's own stack; on macOS (`darwin`) with both NICs on such links,
+  under HVF and unprivileged.
 
 `cargo xtask conformance build` stages the binary and builds the image;
-`cargo xtask appliance build` builds the host architecture's appliance;
+`cargo xtask appliance build` builds the host architecture's appliance, and
+`cargo xtask unikernel build` its unikernel;
 `cargo xtask conformance run`, as root, runs every pinned suite against each
-target whose `os` is the host's and that needs no appliance, naming each
-target it leaves out. An appliance target runs only when asked for:
+target whose `os` is the host's and that needs neither, naming each
+target it leaves out. A target of either image runs only when asked for:
 `run -target <name>` (repeatable) runs every suite against the targets named,
 and `run -smoke` only the smoke cases (CONTRIBUTING.md, "Test tiers") against
-the appliance of the host's architecture. Either refuses a target that
-cannot run on this host, and an appliance that is not built.
+the appliance and, on its kernel interface, the unikernel of the host's
+architecture. Either refuses a target that cannot run on this host, and an
+image that is not built.
