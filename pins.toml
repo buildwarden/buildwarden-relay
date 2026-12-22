@@ -22,8 +22,8 @@ commit = "d73a481110ed6b3e8d233654fabf4cb77266eade"
 
 [forks.hermit-kernel]
 repository = "https://github.com/buildwarden/hermit-kernel"
-tag = "v0.13.2-bw.2"
-commit = "55528fa58dcfd086bbc8127f07946abfe03176b8"
+tag = "v0.13.2-bw.3"
+commit = "96285735fceaff41de5276c78f0254077bfbd949"
 
 [forks.hermit-loader]
 repository = "https://github.com/buildwarden/hermit-loader"

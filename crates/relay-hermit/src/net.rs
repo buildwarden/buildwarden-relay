@@ -4,13 +4,13 @@
 //! reactor of the relay's own on mio: one thread waits for events, with no
 //! timeout, and wakes the task each is for. Every deadline is tokio's. It
 //! rests on the kernel's `poll` and event descriptor, whose lost wake-ups the
-//! carried fork fixes since v0.13.2-bw.2 (pins.toml).
+//! carried fork fixes, and connecting on its `connect`, which waits for
+//! nothing since v0.13.2-bw.3 (pins.toml).
 //!
 //! The kernel blocks in calls that Linux does not, whatever the socket's
-//! mode. Connecting, and closing a TCP connection the peer has not closed,
-//! are each made on a thread of their own ([`Tcp`], [`TcpStream`]'s drop); a
-//! UDP socket is read only after an event, and written less than its queue
-//! holds ([`Udp`]).
+//! mode. A TCP connection the peer has not closed is closed on a thread of
+//! its own ([`TcpStream`]'s drop); a UDP socket is read only after an event,
+//! and written less than its queue holds ([`Udp`]).
 
 use std::collections::HashMap;
 use std::future::poll_fn;
@@ -26,19 +26,19 @@ use mio::event::Source;
 use mio::{Events, Interest, Registry, Token};
 use relay_core::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The most TCP connections the relay has opened at once, those still
 /// connecting or closing included: each holds 128 KiB of the kernel's
-/// buffers, and one to an address that never answers is held for good, since
-/// the kernel tries it for ever. Past it, a connection waits for its turn.
+/// buffers. Past it, a connection waits for its turn. One that is not
+/// answered holds its place until its dialer gives it up, no longer.
 const MAX_DIALED: usize = 256;
 
 /// The most UDP exchanges at once: each holds 128 KiB of the kernel's
 /// buffers. Past it, one waits for its turn.
 const MAX_EXCHANGES: usize = 64;
 
-/// The stack of a thread that only connects or closes.
+/// The stack of a thread that only closes.
 const SMALL_STACK: usize = 64 * 1024;
 
 /// How long a closed connection's peer may go on sending before the relay
@@ -212,11 +212,30 @@ impl<S: Source> Watched<S> {
     /// # Errors
     ///
     /// Why the reactor cannot watch it.
-    pub fn new(mut socket: S, interest: Interest, reactor: &Arc<Reactor>) -> io::Result<Self> {
+    pub fn new(socket: S, interest: Interest, reactor: &Arc<Reactor>) -> io::Result<Self> {
+        Self::starting(true, socket, interest, reactor)
+    }
+
+    /// As [`Watched::new`], but not ready until an event says so.
+    ///
+    /// # Errors
+    ///
+    /// Why the reactor cannot watch it.
+    fn waiting(socket: S, interest: Interest, reactor: &Arc<Reactor>) -> io::Result<Self> {
+        Self::starting(false, socket, interest, reactor)
+    }
+
+    fn starting(
+        ready: bool,
+        mut socket: S,
+        interest: Interest,
+        reactor: &Arc<Reactor>,
+    ) -> io::Result<Self> {
         let token = Token(reactor.next.fetch_add(1, Ordering::Relaxed));
         let sides = Arc::new(Sides::default());
-        sides.side(Direction::Read).ready = true;
-        sides.side(Direction::Write).ready = true;
+        // Before the reactor knows the socket: an event may come at once.
+        sides.side(Direction::Read).ready = ready;
+        sides.side(Direction::Write).ready = ready;
         lock(&reactor.watched).insert(token, Arc::clone(&sides));
         // Built first, so that a failure to register drops it, and with it
         // its place in the reactor's map.
@@ -360,6 +379,8 @@ fn aside(close: impl FnOnce() + Send + 'static) {
 
 /// Closes `stream` once its peer has finished too: reading what the peer
 /// still sends, since a full buffer would keep its end from ever arriving.
+/// The shutdown ends an attempt to connect that nobody has answered, and
+/// there is then nothing to read.
 fn finish(stream: &std::net::TcpStream) {
     let _ = stream.shutdown(Shutdown::Write);
     let _ = stream.set_nonblocking(false);
@@ -385,22 +406,21 @@ pub struct TcpStream {
 }
 
 impl TcpStream {
-    fn new(
-        socket: mio::net::TcpStream,
-        place: Option<OwnedSemaphorePermit>,
-        reactor: &Arc<Reactor>,
-    ) -> io::Result<Self> {
+    /// What the reactor watches a connection for.
+    const INTEREST: Interest = Interest::READABLE.add(Interest::WRITABLE);
+
+    fn new(socket: Watched<mio::net::TcpStream>, place: Option<OwnedSemaphorePermit>) -> Self {
         // `false` turns Nagle's algorithm off: Hermit gives the option's
         // value to smoltcp's `set_nagle_enabled` as it is, so it means the
         // opposite of what it means elsewhere. One that cannot take it is
         // already broken, and fails on its own.
-        let _ = socket.set_nodelay(cfg!(not(target_os = "hermit")));
-        Ok(Self {
-            socket: Watched::new(socket, Interest::READABLE | Interest::WRITABLE, reactor)?,
+        let _ = socket.now(|socket| socket.set_nodelay(cfg!(not(target_os = "hermit"))));
+        Self {
+            socket,
             finished: false,
             place,
             open: Some(Counted::new()),
-        })
+        }
     }
 }
 
@@ -492,8 +512,8 @@ impl Listener for Accepting {
                 .0
                 .io(Direction::Read, mio::net::TcpListener::accept)
                 .await?;
-            let stream = TcpStream::new(socket, None, &self.0.reactor)?;
-            Ok(Box::new(stream) as BoxStream)
+            let socket = Watched::new(socket, TcpStream::INTEREST, &self.0.reactor)?;
+            Ok(Box::new(TcpStream::new(socket, None)) as BoxStream)
         })
     }
 }
@@ -529,25 +549,48 @@ impl Tcp {
     }
 }
 
-/// Connects to `to`, blocking.
-fn connect(to: SocketAddr) -> io::Result<std::net::TcpStream> {
-    /// Hermit's error for a connection its peer refused or reset.
-    const EFAULT: i32 = 14;
+/// Begins to connect to `to`, and waits for nothing.
+fn connect(to: SocketAddr) -> io::Result<mio::net::TcpStream> {
     /// Hermit's error for a local port it could not use: it counts its
     /// ephemeral ports up from 49152 and past 65535, to 0.
     const EIO: i32 = 5;
-    let connected = match std::net::TcpStream::connect(to) {
-        Err(e) if e.raw_os_error() == Some(EIO) => std::net::TcpStream::connect(to),
+    match mio::net::TcpStream::connect(to) {
+        Err(e) if e.raw_os_error() == Some(EIO) => mio::net::TcpStream::connect(to),
         done => done,
-    };
-    connected.map_err(|e| match e.raw_os_error() {
-        Some(EFAULT) => io::ErrorKind::ConnectionRefused.into(),
-        _ => e,
-    })
+    }
+}
+
+/// How the attempt to connect `socket` ended, asked after an event: would
+/// block when it has not.
+#[cfg(not(target_os = "hermit"))]
+fn connected(socket: &mio::net::TcpStream) -> io::Result<()> {
+    if let Some(e) = socket.take_error()? {
+        return Err(e);
+    }
+    match socket.peer_addr() {
+        Err(e) if e.kind() == io::ErrorKind::NotConnected => Err(io::ErrorKind::WouldBlock.into()),
+        done => done.map(|_| ()),
+    }
+}
+
+/// How the attempt to connect `socket` ended, asked after an event, which
+/// Hermit gives only once it has. It has no `SO_ERROR`: a socket whose peer
+/// refused, or reset the connection since, has no peer any more, and that is
+/// all it tells.
+#[cfg(target_os = "hermit")]
+fn connected(socket: &mio::net::TcpStream) -> io::Result<()> {
+    match socket.peer_addr() {
+        Ok(_) => Ok(()),
+        Err(_) => Err(io::ErrorKind::ConnectionRefused.into()),
+    }
 }
 
 impl Dialer for Tcp {
     /// `host` is an address: relay-core resolves every name.
+    ///
+    /// The kernel tries an address that never answers for ever, so what ends
+    /// that attempt is the caller's drop of this future, at its deadline: the
+    /// stream goes with it, and its place comes back.
     fn dial<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, io::Result<BoxStream>> {
         Box::pin(async move {
             let host: IpAddr = host
@@ -557,26 +600,10 @@ impl Dialer for Tcp {
                 .acquire_owned()
                 .await
                 .map_err(io::Error::other)?;
-            let (connected, wait) = oneshot::channel();
-            std::thread::Builder::new()
-                .stack_size(SMALL_STACK)
-                .spawn(move || {
-                    let stream = connect(SocketAddr::new(host, port));
-                    // Nobody waits any more after the dialer's time.
-                    if let Err((Ok(stream), place)) = connected.send((stream, place)) {
-                        finish(&stream);
-                        drop(stream);
-                        drop(place);
-                    }
-                })?;
-            let (stream, place) = wait.await.map_err(io::Error::other)?;
-            let stream = stream?;
-            stream.set_nonblocking(true)?;
-            let stream = TcpStream::new(
-                mio::net::TcpStream::from_std(stream),
-                Some(place),
-                &self.reactor,
-            )?;
+            let socket = connect(SocketAddr::new(host, port))?;
+            let socket = Watched::waiting(socket, TcpStream::INTEREST, &self.reactor)?;
+            let stream = TcpStream::new(socket, Some(place));
+            stream.socket.io(Direction::Write, connected).await?;
             Ok(Box::new(stream) as BoxStream)
         })
     }
@@ -670,9 +697,8 @@ impl DatagramDialer for UdpDialer {
                 .acquire_owned()
                 .await
                 .map_err(io::Error::other)?;
-            let socket = Watched::new(bind_udp()?, Interest::READABLE, &self.reactor)?;
-            // Not ready until an event says so (Udp::recv).
-            socket.sides.side(Direction::Read).ready = false;
+            // Read only after an event (Udp::recv).
+            let socket = Watched::waiting(bind_udp()?, Interest::READABLE, &self.reactor)?;
             Ok(Box::new(Udp {
                 socket,
                 peer: to,
@@ -751,6 +777,30 @@ mod tests {
             drop(listener);
             let refused = Tcp::new(&reactor).dial("127.0.0.1", at.port()).await;
             assert_eq!(refused.err().unwrap().kind(), ErrorKind::ConnectionRefused);
+        });
+    }
+
+    /// The review's f1: an attempt that nobody answers holds its place until
+    /// the dialer's caller gives it up, and not for the relay's life. A full
+    /// queue of a listener that accepts nothing makes Linux drop what comes
+    /// next, as a firewall would.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unanswered_dial_gives_its_place_back() {
+        on_reactor(async |reactor| {
+            let full = TcpListener::bind(ANY).unwrap();
+            let at = full.local_addr().unwrap();
+            let brief = Duration::from_millis(100);
+            let mut queued = Vec::new();
+            while let Ok(stream) = std::net::TcpStream::connect_timeout(&at, brief) {
+                queued.push(stream);
+            }
+
+            let tcp = Tcp::new(&reactor);
+            let dial = tcp.dial("127.0.0.1", at.port());
+            assert!(tokio::time::timeout(brief, dial).await.is_err());
+            settle(Duration::from_secs(10)).await;
+            assert_eq!(tcp.places.available_permits(), MAX_DIALED);
         });
     }
 

@@ -192,11 +192,12 @@ two there, and on `relay-unikernel-x86_64-frames` can run out of them.
 
 What a change to relay-hermit must keep in mind: Hermit runs on one CPU, and
 some of its socket calls block their thread though the socket is
-non-blocking (connecting, closing, receiving from an empty UDP socket). One
+non-blocking (closing a connection, receiving from an empty UDP socket). One
 thread, a reactor on mio, waits for every socket's events; the blocking
 calls are made on threads of their own, or only after an event; and every
 deadline is tokio's (`crates/relay-hermit/src/net.rs` says how). It needs the
-kernel fork at `v0.13.2-bw.2` or later: before it, the reactor hangs.
+kernel fork at `v0.13.2-bw.3` or later: before it, connecting blocks too, and
+the fork's `CARRIED.md` says what else failed.
 
 ## The throughput table
 

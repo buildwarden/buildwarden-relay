@@ -144,9 +144,7 @@ fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
     );
 }
 
-/// Bytes from the random source. An entry point whose machine may have no
-/// source asks for some before it serves, and does not start without them
-/// (FORM-33).
+/// Bytes from the machine's random source.
 ///
 /// # Errors
 ///

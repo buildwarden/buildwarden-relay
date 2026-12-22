@@ -253,20 +253,14 @@ It is a vm-mode relay on a frame link of its own. It takes a claim's
 `build_link` and refuses one without it (CLAIM-38), and serves the link as
 host mode does (Ports, above). Upstream it refuses the build link's prefix
 alone: private addresses are reachable, as from the appliance. It holds at
-most 256 upstream connections, and 64 exchanges with resolvers, at once.
+most 256 upstream connections, and 64 exchanges with resolvers, at once; past
+either, the next waits for its turn. An attempt to connect that nobody
+answers counts among the 256 until the relay gives it up, after 10 s.
 
 **The build link's segment** must carry nothing before the build
 environment's own frames: the relay sends to the source MAC of the first
 frame it reads (GUEST-4), so a Linux bridge there needs its multicast
 snooping and its own IPv6 address off.
-
-**The build link's NIC** must share its interrupt line with no other device:
-Hermit takes a PCI line as edge-triggered, and when two devices overlap on
-one, the build link can stop being read for good. On `q35`, slots 2 and 3
-share a line, and slots 1 and 4. On aarch64's `virt`, a device past slot 3
-gets no interrupt from Hermit, and a NIC there never receives. The
-conformance harness puts the NICs in slots 1 and 3 (`addr=1`, `addr=3`),
-which suits both, and the entropy device in slot 2.
 
 **Kernel command line**, each value required:
 
