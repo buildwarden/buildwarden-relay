@@ -22,8 +22,9 @@ check a change and send it.
   cargo install --locked cargo-deny@0.22.3
   ```
 
-- **Go**, only for the conformance hook (`cargo xtask conformance`) and the
-  parity run (`cargo xtask parity`), at the version the `go` line of
+- **Go**, only for the conformance hook (`cargo xtask conformance`), the
+  check of a release (`cargo xtask release check`) and the parity run
+  (`cargo xtask parity`), at the version the `go` line of
   `conformance/*/go.mod` and `parity/*/go.mod` names.
 - **Docker**, only for the conformance hook's `oci` target, which runs the
   relay's image. The musl targets the hook builds for come with the

@@ -473,7 +473,9 @@ require (
                 std::env::temp_dir().join(format!("xtask-release-{name}-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             for (file, content) in files {
-                std::fs::write(dir.join(file), content).unwrap();
+                let file = dir.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, content).unwrap();
             }
             Self(dir)
         }
@@ -482,6 +484,96 @@ require (
     impl Drop for Dir {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The fixture's one pin module.
+    const PIN: &str = "conformance/relay-claim/go.mod";
+
+    /// A git repository as the workflow checks one out: `origin/main` and
+    /// `origin/program/componentization` each have a commit the other has
+    /// not, and each tag of `tags` is on the tip of the branch beside it.
+    /// Its tree holds one pin module, at a release.
+    fn tagged(name: &str, tags: &[(&str, &str)]) -> Dir {
+        let dir = Dir::new(name, &[(PIN, RELEASED)]);
+        // --git-dir, so that a GIT_DIR a git hook has set never sends the
+        // fixture's refs and tags to the repository under test. Plumbing,
+        // so that the machine's git configuration (signing, hooks) is not
+        // used.
+        let git = |args: &[&str]| {
+            Cmd::new("git", &dir.0)
+                .args(["--git-dir=.git", "-c", "user.name=xtask"])
+                .args(["-c", "user.email=xtask@invalid"])
+                .args(args)
+                .read()
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        git(&["init", "--quiet"]);
+        // Of an empty standard input: the empty tree.
+        let tree = git(&["mktree"]);
+        let base = git(&["commit-tree", &tree, "-m", "base"]);
+        for branch in [MAIN, PROGRAM] {
+            let tip = git(&["commit-tree", &tree, "-p", &base, "-m", branch]);
+            git(&["update-ref", &format!("refs/remotes/origin/{branch}"), &tip]);
+            for (tag, _) in tags.iter().filter(|(_, on)| *on == branch) {
+                git(&["update-ref", &format!("refs/tags/{tag}"), &tip]);
+            }
+        }
+        dir
+    }
+
+    // The next three hold check_tag itself, which only a real tag runs: the
+    // dry run skips it, so without them the first sign of a refusal lost
+    // would be a release published that should not be.
+    #[test]
+    fn a_tag_on_its_branch_with_released_pins_is_accepted() {
+        let repo = tagged("accepted", &[("v0.1.0-dev.2", PROGRAM), ("v0.1.0", MAIN)]);
+        assert_eq!(check_tag(&repo.0, "v0.1.0-dev.2"), Ok(()));
+        assert_eq!(check_tag(&repo.0, "v0.1.0"), Ok(()));
+    }
+
+    #[test]
+    fn a_tag_of_another_form_or_off_its_branch_is_refused() {
+        let repo = tagged(
+            "refused",
+            &[
+                // Each on a branch that makes releases: only its form is
+                // wrong.
+                ("v0.1.0-beta.1", PROGRAM),
+                ("v0.1", MAIN),
+                ("v0.1.0-dev.2", MAIN),
+                ("v0.1.0-rc.1", MAIN),
+                ("v0.1.0", PROGRAM),
+            ],
+        );
+        for (tag, why) in [
+            ("v0.1.0-beta.1", "makes no release"),
+            ("v0.1", "makes no release"),
+            ("v0.1.0-dev.2", "is not on program/componentization"),
+            ("v0.1.0-rc.1", "is not on program/componentization"),
+            ("v0.1.0", "is not on main"),
+            // No such tag: git cannot answer, which is not a yes.
+            ("v0.2.0", "cannot tell whether"),
+        ] {
+            let err = check_tag(&repo.0, tag).expect_err(tag);
+            assert!(err.contains(why), "{tag}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_tag_whose_tree_pins_a_commit_is_refused() {
+        let repo = tagged("interim", &[("v0.1.0-dev.2", PROGRAM), ("v0.1.0", MAIN)]);
+        let commit = "v0.2.0-dev.1.0.20261221220154-a97e5c2c083e";
+        let interim = RELEASED.replace("v0.2.0-dev.2", commit);
+        std::fs::write(repo.0.join(PIN), interim).unwrap();
+        for tag in ["v0.1.0-dev.2", "v0.1.0"] {
+            let err = check_tag(&repo.0, tag).expect_err(tag);
+            assert!(
+                err.contains("names relay-claim at commit a97e5c2c083e"),
+                "{tag}: {err}"
+            );
         }
     }
 
