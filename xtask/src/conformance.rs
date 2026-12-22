@@ -20,9 +20,10 @@
 //! against each target named, and `conformance run -smoke` the smoke set
 //! ([`SMOKE`]) against the appliance of the host's architecture; either
 //! refuses an appliance that is not built. `conformance` alone does both
-//! `build` and `run`.
+//! `build` and `run`. The relay-release-forms suite checks a release, not a
+//! running relay: `build` builds it, and only `release check` runs it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use toml::Value;
 
@@ -31,6 +32,10 @@ use crate::cmd::Cmd;
 use crate::pins::read_toml;
 
 pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
+
+/// The one suite that checks a release and not a running relay: `release
+/// check` runs it (release.rs), and `conformance run` leaves it out.
+pub const RELEASE_SUITE: &str = "relay-release-forms";
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
@@ -50,21 +55,8 @@ pub fn build(root: &Path) -> Result {
         })?;
     }
 
-    let exe = std::env::consts::EXE_SUFFIX;
-    let bin = root.join("target/conformance/bin");
     for suite in &suites {
-        let command = format!("{SPECS}/{suite}/cmd/bw-conformance-{suite}");
-        let out = bin.join(format!("bw-conformance-{suite}{exe}"));
-        Cmd::new("go", &dir.join(suite))
-            .env("GOWORK", "off")
-            .args(["build", "-buildvcs=false", "-o"])
-            .args([out.as_os_str()])
-            .args([&command])
-            .run()
-            .map_err(|e| {
-                format!("{e}: bw-conformance-{suite} does not build from its pin module conformance/{suite}")
-            })?;
-        println!("conformance: built bw-conformance-{suite}");
+        build_suite(root, suite)?;
     }
     let targets = targets(&dir.join("targets"))?;
     if !targets.is_empty() {
@@ -85,6 +77,27 @@ pub fn build(root: &Path) -> Result {
         crate::relay::image(root, IMAGE)?;
     }
     Ok(())
+}
+
+/// Builds one suite's command from its pin module, and returns where it is.
+pub fn build_suite(root: &Path, suite: &str) -> Result<PathBuf> {
+    let exe = std::env::consts::EXE_SUFFIX;
+    let out = root.join(format!(
+        "target/conformance/bin/bw-conformance-{suite}{exe}"
+    ));
+    Cmd::new("go", &root.join("conformance").join(suite))
+        .env("GOWORK", "off")
+        .args(["build", "-buildvcs=false", "-o"])
+        .args([out.as_os_str()])
+        .args([format!("{SPECS}/{suite}/cmd/bw-conformance-{suite}")])
+        .run()
+        .map_err(|e| {
+            format!(
+                "{e}: bw-conformance-{suite} does not build from its pin module conformance/{suite}"
+            )
+        })?;
+    println!("conformance: built bw-conformance-{suite}");
+    Ok(out)
 }
 
 /// The smoke set (CONTRIBUTING.md, "Test tiers"): the cases `run -smoke`
@@ -269,7 +282,8 @@ fn select(
 
 pub fn run(root: &Path, which: &Select) -> Result {
     let dir = root.join("conformance");
-    let suites = suites(&dir)?;
+    let mut suites = suites(&dir)?;
+    suites.retain(|suite| suite != RELEASE_SUITE);
     let exe = std::env::consts::EXE_SUFFIX;
     let bin = root.join("target/conformance/bin");
     let paths = targets(&dir.join("targets"))?;
@@ -311,6 +325,9 @@ pub fn run(root: &Path, which: &Select) -> Result {
     for line in lines {
         println!("conformance: {line}");
     }
+    println!(
+        "conformance: leaving out the suite {RELEASE_SUITE}: it checks a release, with `cargo xtask release check`"
+    );
     let smoke = *which == Select::Smoke;
     let mut failed = Vec::new();
     for &at in &chosen {

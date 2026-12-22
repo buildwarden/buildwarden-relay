@@ -3,7 +3,8 @@
 The seam specifications of
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)
 each ship a black-box conformance suite. This directory pins the five suites
-that run against a relay, the same five buildwarden runs against its Go relay:
+that run against a relay, the same five buildwarden runs against its Go relay,
+and the one that checks a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
@@ -12,6 +13,7 @@ that run against a relay, the same five buildwarden runs against its Go relay:
 | `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `a97e5c2`, for `v0.2.0-dev.2` |
 | `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `a97e5c2`, for `v0.2.0-dev.1` |
 | `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `a97e5c2`, for `v0.2.0-dev.1` |
+| `relay-release-forms/` | the relay's release forms | buildwarden-specs `a97e5c2`, for `v0.1.0-dev.2` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -48,9 +50,14 @@ other `replace` line. Once the specifications' pull request has merged and
 its tags are pushed, the item's last commit here moves the pins to the tags,
 as below, and drops the `replace` lines.
 
+A release of the relay names these pins as the specifications it implements,
+so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
+"Releasing").
+
 `cargo xtask conformance` builds each command from its own module with
 `GOWORK=off`, so each carries the harness its own release names, then runs
-every suite against each target file in [`targets/`](targets/) whose `os`
+every suite but relay-release-forms, which `cargo xtask release check` runs on
+a release's files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no appliance; an appliance target runs only
 when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has

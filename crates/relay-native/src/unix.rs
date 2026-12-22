@@ -103,7 +103,7 @@ async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagr
         Level::Info,
         &format!(
             "relay {} started: mode {}, claim address {}, {link}",
-            env!("CARGO_PKG_VERSION"),
+            relay_core::VERSION,
             launch.mode.name(),
             launch.claim_addr,
         ),

@@ -5,9 +5,10 @@
 //!
 //! Before the suites run, the staged binary goes through each launch
 //! refusal of FORM-29 the host's system gives, and host mode's exit 1 for a
-//! `--fd` that is not open ([`smoke`]): the relay crates
-//! cannot spawn a process, and the relay-release-forms suite is not pinned
-//! here.
+//! `--fd` that is not open ([`smoke`]), and its start line must give the
+//! version it was built as: the relay crates cannot spawn a process, and
+//! the relay-release-forms suite (`release check`) reads neither the words
+//! of a refusal nor a line of the log.
 
 use std::net::TcpListener;
 use std::path::Path;
@@ -32,6 +33,9 @@ fn triple() -> Result<String> {
 /// static, and stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
+    // relay-core reads RELAY_VERSION as it compiles: refused here first when
+    // it is no version.
+    let version = crate::release::version()?;
     Cmd::cargo(root)
         .args([
             "build",
@@ -58,7 +62,7 @@ pub fn stage(root: &Path) -> Result {
         .map_err(|e| format!("cannot stage {}: {e}", staged.display()))?;
     let kind = if linux { " (static)" } else { "" };
     println!("conformance: staged {}{kind}", staged.display());
-    smoke(&staged)
+    smoke(&staged, &version)
 }
 
 /// A launch the relay must refuse: its arguments, its claim token (`None`
@@ -199,8 +203,9 @@ const LINUX_REFUSALS: &[Refusal] = &[
 /// throughout, so a relay that went on to serve would fail to bind it and
 /// exit 1: an exit of 2 shows it refused before listening. Then host mode
 /// with a descriptor that is not open: exit 1, with the frame socket's
-/// line, the one start failure checked without a build link.
-pub fn smoke(relay: &Path) -> Result {
+/// line, the one start failure checked without a build link. Last, a start
+/// with every value, whose line must give `version` ([`start_log`]).
+pub fn smoke(relay: &Path, version: &str) -> Result {
     let (own, usage) = if std::env::consts::OS == "macos" {
         (MACOS_REFUSALS, MACOS_USAGE)
     } else {
@@ -271,10 +276,16 @@ pub fn smoke(relay: &Path) -> Result {
     } else if !output.stdout.is_empty() {
         problems.push(format!("`{shown}` wrote to the standard output"));
     }
+    // The version of the staged bytes, which a release publishes.
+    let log = start_log(relay, &claim)?;
+    let says = format!(" INFO relay {version} started: mode host, ");
+    if !log.contains(&says) {
+        problems.push(format!("a start did not log {says:?}: {log}"));
+    }
     drop(held);
     if problems.is_empty() {
         println!(
-            "conformance: the relay refused each of {} launches with exit 2, and a closed --fd with exit 1",
+            "conformance: the relay {version} refused each of {} launches with exit 2, and a closed --fd with exit 1",
             refusals.len()
         );
         Ok(())
@@ -284,6 +295,32 @@ pub fn smoke(relay: &Path) -> Result {
             problems.join("\n  ")
         ))
     }
+}
+
+/// What `relay` logs when it starts in host mode with every value good but a
+/// claim address already bound, `claim`: its start line, then the bind's
+/// failure, which ends it. Its descriptor 3 must be a frame socket, which a
+/// child only gets as its standard input here; `sh` moves it.
+#[cfg(unix)]
+fn start_log(relay: &Path, claim: &str) -> Result<String> {
+    let (ours, relays) = std::os::unix::net::UnixDatagram::pair()
+        .map_err(|e| format!("cannot make a frame socket for the launch check: {e}"))?;
+    let output = Command::new("sh")
+        .args(["-c", "exec \"$0\" \"$@\" 3<&0 </dev/null"])
+        .arg(relay)
+        .args(["--mode=host", &format!("--claim-addr={claim}"), "--fd=3"])
+        .env("WARDEN_CLAIM_TOKEN", "tok")
+        .stdin(std::os::fd::OwnedFd::from(relays))
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", relay.display()))?;
+    drop(ours);
+    Ok(String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+/// No relay is staged on a system without frame sockets ([`triple`]).
+#[cfg(not(unix))]
+fn start_log(relay: &Path, _claim: &str) -> Result<String> {
+    Err(format!("{} does not run here", relay.display()))
 }
 
 /// Builds the image `tag` from the staged binary: `FROM scratch`, `/relay`
@@ -301,7 +338,7 @@ pub fn image(root: &Path, tag: &str) -> Result {
         .args(["--tag", tag, "--build-arg"])
         .args([format!("REVISION={revision}")])
         .args(["--build-arg"])
-        .args([format!("VERSION={}", env!("CARGO_PKG_VERSION"))])
+        .args([format!("VERSION={}", crate::release::version()?)])
         .args(["."])
         .run()
         .map_err(|e| format!("{e}: the image {tag} does not build"))?;

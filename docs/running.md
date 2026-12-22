@@ -80,7 +80,7 @@ stdout carries nothing. stderr carries one event per line:
 level control.
 
 What is logged:
-- At start: the version, mode, claim address and build interface, or in host mode `fd <n>`.
+- At start: the version (a release's, or `dev` for a build that is not one), mode, claim address and build interface, or in host mode `fd <n>`.
 - In host mode, the first time a frame is read: `build environment MAC <mac>`.
 - Each claim refusal and its reason.
 - At the claim:

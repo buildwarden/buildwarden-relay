@@ -39,6 +39,15 @@
 
 #![forbid(unsafe_code)]
 
+/// The version the relay was built as, which its start line gives: a
+/// release's build sets `RELAY_VERSION` to its tag's (CONTRIBUTING.md,
+/// "Releasing"). It is read as the relay compiles, never as it runs. A build
+/// without it is no release and says so.
+pub const VERSION: &str = match option_env!("RELAY_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};
+
 pub mod base64;
 pub mod cbor;
 pub mod claim;

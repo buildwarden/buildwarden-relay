@@ -424,9 +424,16 @@ fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// A file's sha256, by `sha256sum`.
+/// A file's sha256, by `sha256sum`, or by macOS's `shasum`, which prints
+/// the same line.
 pub fn sha256(path: &Path) -> Result<String> {
-    let out = Cmd::new("sha256sum", Path::new("."))
+    let tool: &[&str] = if cfg!(target_os = "macos") {
+        &["shasum", "-a", "256"]
+    } else {
+        &["sha256sum"]
+    };
+    let out = Cmd::new(tool[0], Path::new("."))
+        .args(&tool[1..])
         .args([path.as_os_str()])
         .read()?;
     Ok(out

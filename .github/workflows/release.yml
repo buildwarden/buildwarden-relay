@@ -1,0 +1,236 @@
+name: release
+
+# A relay release (CONTRIBUTING.md, "Releasing"): Jeff's tag builds the
+# native binary of each platform on a runner of its own, tests those exact
+# files, writes their manifest, relay-release.json, checks the whole against
+# relay-release-forms, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
+# program/componentization, are pre-releases; vX.Y.Z, on main, is a release;
+# any other tag fails before anything is built.
+#
+# On a pull request labelled `release` it is a dry run: everything but the
+# tag's checks and the publish job, with the version `dev`.
+#
+# Hardening as ci.yml's: a read-only token and no secret, no
+# pull_request_target, checkouts without persisted credentials, actions
+# pinned by full commit SHA, a timeout on every job. Besides: no cache is
+# restored, so nothing a pull request or a trunk's run wrote is in a release;
+# and the publish job, the only one whose token can write, runs only on a
+# tag, checks out nothing and runs nothing of this repository.
+
+on:
+  pull_request:
+    types: [labeled, opened, reopened, synchronize]
+    branches: [main, 'program/**']
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# A tag's run is never cancelled, so that none stops half published.
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Every branch, for check-tag to find the tag's commit on its own.
+      - if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: github.event_name == 'push'
+        run: rustup toolchain install
+      - if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: cargo xtask release check-tag "$TAG"
+      - id: version
+        env:
+          VERSION: ${{ github.event_name == 'push' && github.ref_name || 'dev' }}
+        run: echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+
+  # The binary the suites run is the one uploaded: no later job builds one.
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            file: relay_linux_amd64
+          - runner: ubuntu-24.04-arm
+            file: relay_linux_arm64
+          - runner: macos-15
+            file: relay_darwin_arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      # What relay-core is compiled with, and its start line gives.
+      RELAY_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: conformance/relay-claim/go.mod
+          cache: false
+      - run: rustup toolchain install
+      # The oci target is never skipped: a runner without Docker gets it.
+      - if: runner.os == 'Linux'
+        run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
+      # A Mac test machine's provisioning, as buildwarden-specs' README gives
+      # it ("On darwin"): the addresses of the harness's upstream as aliases
+      # of lo0, and pf redirecting their ports below 1024 to the ones its
+      # servers bind unprivileged. The harness checks each before any case,
+      # so a list that falls behind the suites' fails and names what lacks.
+      - if: runner.os == 'macOS'
+        run: |
+          addresses="192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99"
+          for a in $addresses; do
+            sudo ifconfig lo0 alias "$a" 255.255.255.255
+          done
+          for a in $addresses; do
+            echo "rdr pass on lo0 inet proto { udp tcp } from any to $a port 53 -> $a port 10053"
+            echo "rdr pass on lo0 inet proto tcp from any to $a port 80 -> $a port 10080"
+            echo "rdr pass on lo0 inet proto tcp from any to $a port 443 -> $a port 10443"
+          done | sudo pfctl -a com.apple/buildwarden-conformance -f -
+          sudo pfctl -E
+      - run: cargo xtask conformance build
+      # As root, with no cargo, rustup or go build in it.
+      - if: runner.os == 'Linux'
+        run: sudo env "PATH=$PATH" target/debug/xtask conformance run
+      # On macOS the harness runs unprivileged.
+      - if: runner.os == 'macOS'
+        run: target/debug/xtask conformance run
+      - env:
+          FILE: ${{ matrix.file }}
+        run: mkdir release && cp target/conformance/relay "release/$FILE"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.file }}
+          path: release/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RELAY_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: relay_*
+          merge-multiple: true
+          path: release
+      # The manifest is of the binaries it finds; a release has all three.
+      - run: ls -l release/relay_linux_amd64 release/relay_linux_arm64 release/relay_darwin_arm64
+      - run: cargo xtask release manifest release
+      - run: cat release/relay-release.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+          retention-days: 7
+
+  # The relay-release-forms suite on the assembled files, as an operator runs
+  # it: it starts a binary on Linux only, so once on each architecture.
+  verify:
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: conformance/relay-claim/go.mod
+          cache: false
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: release
+      # Ubuntu 24.04 denies the harness's sandbox the unprivileged user
+      # namespace it is built in.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: cargo xtask release check release
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [check, build, assemble, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: release
+      # The files that arrived are the ones the manifest was written from.
+      - working-directory: release
+        run: jq -r '.binaries[].file | "\(.sha256)  \(.name)"' relay-release.json | sha256sum --check --strict
+      # A release is published whole, once: a published one is refused, and a
+      # draft, which a run that failed here left, is replaced.
+      - run: |
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.TAG) | "\(.draft) \(.id)"')
+          while read -r draft id; do
+            [ -n "$id" ] || continue
+            if [ "$draft" != true ]; then
+              echo "::error::$TAG is already released, and a release is never replaced: tag another version"
+              exit 1
+            fi
+            gh api --method DELETE "repos/$GH_REPO/releases/$id"
+          done <<< "$releases"
+      - working-directory: release
+        run: |
+          {
+            echo "The relay's native binaries, built from $SHA, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it."
+            echo
+            echo "It implements:"
+            echo
+            jq -r '.specs[] | "- `\(.)`"' relay-release.json
+            echo
+            echo "To check the files you downloaded against the manifest beside them:"
+            echo
+            echo '```sh'
+            echo "jq -r '.binaries[].file | \"\\(.sha256)  \\(.name)\"' relay-release.json | sha256sum --check --ignore-missing"
+            echo '```'
+          } > ../notes.md
+          cat ../notes.md
+          # A tag with a suffix is a pre-release, and never the latest.
+          kind=()
+          case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
+          # Nobody sees the draft until every file is in it.
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file ../notes.md "${kind[@]}" \
+            relay_linux_amd64 relay_linux_arm64 relay_darwin_arm64 relay-release.json
+          gh release edit "$TAG" --draft=false "${kind[@]}"
