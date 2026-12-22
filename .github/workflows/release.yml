@@ -19,7 +19,9 @@ name: release
 
 on:
   pull_request:
-    types: [labeled, opened, reopened, synchronize]
+    # Not `opened`: a pull request opened with the label fires `labeled` too,
+    # and the second run would cancel the first at the same head.
+    types: [labeled, reopened, synchronize]
     branches: [main, 'program/**']
   push:
     tags: ['v*']
@@ -27,17 +29,21 @@ on:
 permissions:
   contents: read
 
-# A tag's run is never cancelled, so that none stops half published.
+# Only a new push to a pull request cancels a run, that of its older head: a
+# cancelled run counts as red at its head. A tag's run is never cancelled, so
+# that none stops half published. Another label's event, whose jobs are all
+# skipped, has a group of its own, so that it neither cancels nor waits.
 concurrency:
-  group: release-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-${{ github.event.action == 'labeled' && github.event.label.name != 'release' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   check:
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'release')
+    # A `labeled` event starts a dry run only when the label is `release`.
+    if: github.event_name == 'push' || (contains(github.event.pull_request.labels.*.name, 'release') && (github.event.action != 'labeled' || github.event.label.name == 'release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:

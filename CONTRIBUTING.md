@@ -174,7 +174,8 @@ The version is the tag's, without its `v`: the build has it in
 without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`.
 
 To try the workflow, label a pull request `release`: it runs everything but
-the tag's checks and the publishing.
+the tag's checks and the publishing, and again at each push, which cancels
+the run of the older head.
 
 To release your own build of the relay, build it with a version of your own
 and put each platform's binary in a directory under its name, one or more of
