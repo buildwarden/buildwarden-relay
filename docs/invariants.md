@@ -62,8 +62,8 @@ relay-hermit's site (Jeff, m3-relay-unikernel q1): `socket` in
 The call takes three integers and no memory of the caller's, so I/O safety
 alone is at stake again, and the block guarantees it: a descriptor that is
 not negative is open and new, and nothing else has seen it. It runs once,
-before any other thread starts; reads and writes then go through std's safe
-socket type. There is no safe alternative: nothing in std, and no safe crate,
+before the reactor or any other thread starts; reads and writes then go
+through mio's safe socket type. There is no safe alternative: nothing in std, and no safe crate,
 opens a packet socket on Hermit. Hermit has one address space, so the
 kernel's own `unsafe` code, which these checks do not read, is not isolated
 from the relay's.

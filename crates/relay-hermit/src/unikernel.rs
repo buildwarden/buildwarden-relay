@@ -15,9 +15,8 @@ use relay_core::start::Start;
 
 use crate::launch::{self, Launch};
 use crate::link::{self, Packets};
-use crate::net;
+use crate::net::{self, Reactor};
 use crate::platform::Unikernel;
-use crate::runtime;
 
 /// The claim's port, as the appliance's.
 const CLAIM_PORT: u16 = 8301;
@@ -59,25 +58,38 @@ pub fn main() -> ExitCode {
         Ok(socket) => socket,
         Err(why) => return refuse(&why),
     };
-    match runtime::build() {
-        Ok(runtime) => {
-            let ended = runtime.block_on(run(launch, packets));
-            // Threads may be blocked in the kernel for good: the machine
-            // stops with them.
-            runtime.shutdown_background();
-            ended
-        }
+    // One thread, on the machine's one processor. No I/O driver: the reactor
+    // waits for the sockets. The timers are looked at after every task and
+    // not each 61, tokio's default, so that a busy relay's deadlines, the
+    // frame link's retransmissions among them, are not held up.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .event_interval(1)
+        .build();
+    match runtime {
+        Ok(runtime) => runtime.block_on(run(launch, packets)),
         Err(e) => refuse(&format!("the runtime: {e}")),
     }
 }
 
 async fn run(launch: Launch, packets: UdpSocket) -> ExitCode {
-    let packets = match Packets::new(packets) {
+    let reactor = Reactor::start(|e| {
+        Stderr.event(
+            Level::Error,
+            &format!("waiting for the sockets died: {e}: the relay stops"),
+        );
+        std::process::exit(1);
+    });
+    let reactor = match reactor {
+        Ok(reactor) => reactor,
+        Err(e) => return refuse(&format!("the reactor: {e}")),
+    };
+    let packets = match Packets::new(packets, &reactor) {
         Ok(packets) => packets,
         Err(e) => return refuse(&format!("the build link: {e}")),
     };
     let claim_addr = SocketAddr::V4(SocketAddrV4::new(launch.upstream.address, CLAIM_PORT));
-    let listener = match net::listen(claim_addr) {
+    let listener = match net::listen(claim_addr, &reactor) {
         Ok(listener) => listener,
         Err(e) if e.raw_os_error() == Some(hermit_abi::errno::ENETDOWN) => {
             return refuse("no upstream link: no network device but the build link's");
@@ -99,7 +111,7 @@ async fn run(launch: Launch, packets: UdpSocket) -> ExitCode {
     // Read from now on, and dropped until the claim.
     let (link, running) = frames::Link::new(Arc::new(packets), Arc::new(Stderr));
     server.keep_serving("the build link's packet socket".to_owned(), running);
-    let platform = Unikernel::new(link, launch.upstream, server);
+    let platform = Unikernel::new(link, launch.upstream, server, &reactor);
     let endpoint = Endpoint::new(Mode::Vm, launch.token, Arc::new(Stderr));
     // The endpoint takes the listener and closes it when it returns, so
     // that no connection is accepted after the 200 (CLAIM-47).

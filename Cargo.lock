@@ -518,6 +518,7 @@ name = "relay-hermit"
 version = "0.0.0"
 dependencies = [
  "hermit-abi",
+ "mio",
  "relay-core",
  "tokio",
 ]

@@ -190,11 +190,13 @@ Under emulation the kernel's polling makes it slow: on `relay-unikernel-x86_64`
 the case that sends more than 256 MiB of output (GUEST-38) runs into its time
 limit there.
 
-What a change to relay-hermit must keep in mind: Hermit runs on one CPU, a
-socket call blocks its thread, and a wait with a deadline inside the kernel
-can hang or panic it. So each socket has threads of its own that block
-without one, and every deadline is tokio's (`crates/relay-hermit/src/`'s
-`runtime.rs` and `net.rs` say how).
+What a change to relay-hermit must keep in mind: Hermit runs on one CPU, and
+some of its socket calls block their thread though the socket is
+non-blocking (connecting, closing, receiving from an empty UDP socket). One
+thread, a reactor on mio, waits for every socket's events; the blocking
+calls are made on threads of their own, or only after an event; and every
+deadline is tokio's (`crates/relay-hermit/src/net.rs` says how). It needs the
+kernel fork at `v0.13.2-bw.2` or later: before it, the reactor hangs.
 
 ## The throughput table
 

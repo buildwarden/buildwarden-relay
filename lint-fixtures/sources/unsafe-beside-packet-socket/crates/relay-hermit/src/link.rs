@@ -10,7 +10,7 @@ const SOCK_RAW: i32 = 3;
 #[allow(unsafe_code)]
 fn socket() -> io::Result<OwnedFd> {
     unsafe {
-        match hermit_abi::socket(AF_PACKET, SOCK_RAW, 0) {
+        match hermit_abi::socket(AF_PACKET, SOCK_RAW | hermit_abi::SOCK_NONBLOCK, 0) {
             fd if fd >= 0 => Ok(OwnedFd::from_raw_fd(fd)),
             errno => Err(io::Error::from_raw_os_error(-errno)),
         }
