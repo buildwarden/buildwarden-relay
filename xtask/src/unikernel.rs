@@ -149,11 +149,30 @@ fn relay(root: &Path, pins: &Pins, arch: Arch, kernel: &Path) -> Result<PathBuf>
         .args(["relay-hermit", "--target", &triple])
         .args(["-Zbuild-std=std,panic_abort", "--target-dir"])
         .args([&target_dir])
-        // Of the binary alone, whose undefined symbols, the system calls,
-        // the kernel defines; its `_start` is the image's entry.
-        .args(["--", &format!("-Clink-arg={}", kernel.display())])
+        // Of the binary alone.
+        .args(["--"])
+        .args(kernel_flags(kernel)?)
         .run()?;
     Ok(target_dir.join(triple).join("release/relay-hermit"))
+}
+
+/// The rustc flags that link the binary with `kernel`, which defines its
+/// undefined symbols, the system calls, and whose `_start` is the image's
+/// entry.
+///
+/// cargo compares a unit's flags to tell whether to build it again, and does
+/// not look at a file that a link argument names. The library is at the same
+/// path whatever commit it was built from, so the flags carry its content
+/// too, as metadata that only goes into symbol names: without it, a kernel
+/// that changed leaves the image linked with the previous one.
+fn kernel_flags(kernel: &Path) -> Result<[String; 2]> {
+    let path = kernel.display().to_string();
+    // git, which the checkouts need anyway: macOS may have no sha256sum.
+    let content = git(Path::new("."), &["hash-object", "--no-filters", &path])?;
+    Ok([
+        format!("-Clink-arg={path}"),
+        format!("-Cmetadata={}", content.trim()),
+    ])
 }
 
 /// `cmd` without what the caller's environment would build in: the kernel
@@ -294,6 +313,21 @@ mod tests {
         assert!(refused.contains("Cargo.lock"), "{refused}");
 
         std::fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    /// cargo links again only when a flag changes: a kernel built anew at the
+    /// same path has to change one, and the same kernel none.
+    #[test]
+    fn a_kernel_that_changed_is_linked_again() {
+        let kernel = std::env::temp_dir().join(format!("xtask-libhermit-{}", std::process::id()));
+        let flags = |content: &str| {
+            std::fs::write(&kernel, content).unwrap();
+            kernel_flags(&kernel).unwrap()
+        };
+        let first = flags("one");
+        assert_eq!(flags("one"), first);
+        assert_ne!(flags("two"), first);
+        std::fs::remove_file(&kernel).unwrap();
     }
 
     #[test]
