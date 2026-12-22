@@ -1,9 +1,9 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/buildwarden/buildwarden-specs/collector-inputs v0.1.1-0.20261222062054-b57018769a28 h1:j+NOz9I8aLpe132/wh6NsFRiMtjOWc2tgFIvoXFQMYQ=
-github.com/buildwarden/buildwarden-specs/collector-inputs v0.1.1-0.20261222062054-b57018769a28/go.mod h1:OXurgJYgzFyMNer+ADwWndp0DPe6/vWx/UuY0h8NIRA=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222062054-b57018769a28 h1:2LJmX7XidHcRKloZ/0geCYBFSm3IEoQy1B9VSpzLsSc=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222062054-b57018769a28/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
+github.com/buildwarden/buildwarden-specs/collector-inputs v0.1.1-0.20261222064515-f945ba0bc020 h1:1LXO/GTMxuTrTCPfnfiVVJxcqxVd3TZmx9wapkyQZuc=
+github.com/buildwarden/buildwarden-specs/collector-inputs v0.1.1-0.20261222064515-f945ba0bc020/go.mod h1:OXurgJYgzFyMNer+ADwWndp0DPe6/vWx/UuY0h8NIRA=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222064515-f945ba0bc020 h1:iS23AEzJ9U7Tj8xZDTLDqKM5wzJO7vqZID2BJHcxi5E=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222064515-f945ba0bc020/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
 github.com/dlclark/regexp2 v1.11.0 h1:G/nrcoOa7ZXlpoa/91N3X7mM3r8eIlMBBJZvsz/mxKI=
 github.com/dlclark/regexp2 v1.11.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=

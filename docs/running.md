@@ -263,8 +263,10 @@ snooping and its own IPv6 address off.
 **The build link's NIC** must share its interrupt line with no other device:
 Hermit takes a PCI line as edge-triggered, and when two devices overlap on
 one, the build link can stop being read for good. On `q35`, slots 2 and 3
-share a line; the conformance harness puts the NICs in slots 2 and 4
-(`addr=2`, `addr=4`).
+share a line, and slots 1 and 4. On aarch64's `virt`, a device past slot 3
+gets no interrupt from Hermit, and a NIC there never receives. The
+conformance harness puts the NICs in slots 1 and 3 (`addr=1`, `addr=3`),
+which suits both, and the entropy device in slot 2.
 
 **Kernel command line**, each value required:
 
