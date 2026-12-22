@@ -501,7 +501,7 @@ const INTERIM: [&str; 4] = [
     "3619a2caaa74",
     "b5e12a1f5e78",
     "a97e5c2c083e",
-    "3381faac61db",
+    "cf3a49504ae0",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own
