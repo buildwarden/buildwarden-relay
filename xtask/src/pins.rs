@@ -182,7 +182,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     }
     if problems.is_empty() {
         println!(
-            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires, and parity/'s modules name their pins"
+            "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires, and the modules of parity/ and bench/ name their pins"
         );
         return Ok(());
     }
