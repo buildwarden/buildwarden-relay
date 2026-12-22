@@ -189,8 +189,6 @@ jobs:
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
-      - if: "!cancelled() && matrix.unikernel"
-        run: sudo env "PATH=$PATH" bash .github/debug/run.sh
 
   # The differential run against the Go relay (parity/): every record's
   # metadata validates against buildwarden's schemas, and the two relays'

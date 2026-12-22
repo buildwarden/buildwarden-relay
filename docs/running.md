@@ -260,6 +260,12 @@ environment's own frames: the relay sends to the source MAC of the first
 frame it reads (GUEST-4), so a Linux bridge there needs its multicast
 snooping and its own IPv6 address off.
 
+**The build link's NIC** must share its interrupt line with no other device:
+Hermit takes a PCI line as edge-triggered, and when two devices overlap on
+one, the build link can stop being read for good. On `q35`, slots 2 and 3
+share a line; the conformance harness puts the NICs in slots 2 and 4
+(`addr=2`, `addr=4`).
+
 **Kernel command line**, each value required:
 
 | Word | Value |
