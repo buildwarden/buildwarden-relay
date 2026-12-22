@@ -7,11 +7,11 @@ that run against a relay, the same five buildwarden runs against its Go relay:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `ba5e6cd`, for `v0.2.0-dev.2` |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `ba5e6cd`, with GUEST-57 to GUEST-60 |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `ba5e6cd`, for `v0.2.0-dev.2` |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `ba5e6cd`, for `v0.2.0-dev.1` |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `ba5e6cd`, for `v0.2.0-dev.1` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `045cfbd`, for `v0.2.0-dev.2` |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `045cfbd`, with GUEST-57 to GUEST-60 |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `045cfbd`, for `v0.2.0-dev.2` |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `045cfbd`, for `v0.2.0-dev.1` |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `045cfbd`, for `v0.2.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -26,7 +26,7 @@ merges, with no tag; `b5e12a1`, buildwarden-specs#20
 (`m5-truststore-endpoints`), until its tags are made; `a97e5c2`,
 buildwarden-specs#19 (`m3-relay-host-mode`, the harness's darwin start for a
 frames-link relay, at its head after its merge of #20), until its tags are
-made; and now `ba5e6cd`, of `m3-relay-unikernel` (the harness's `qemu`
+made; and now `045cfbd`, of `m3-relay-unikernel` (the harness's `qemu`
 launcher with a frame link and on darwin), until its tags are made. Every module names the same commit, since each requires the one harness `parity/driver`
 and `bench` require (`check-pins`). So the new suites run in this repository's CI while the
 item is built and reviewed. Each specification is then required at the
@@ -35,9 +35,9 @@ pseudo-version of that commit, and the harness version the specification's
 line to the same harness at the pseudo-version of the same commit:
 
 ```
-require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261222180145-ba5e6cda2ce0
+require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261222192429-045cfbde400c
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222180145-ba5e6cda2ce0
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222192429-045cfbde400c
 ```
 
 `cargo xtask conformance` accepts a specifications module at a pseudo-version
