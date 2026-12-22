@@ -186,8 +186,9 @@ Its conformance targets:
 
 As an appliance's, a unikernel target runs only when named, or, for
 `relay-unikernel-x86_64`, with `-smoke`, and is refused when it is not built.
-Every suite passes under emulation too, the relay-guest-api one in about five
-minutes.
+Under emulation the suites pass on `relay-unikernel-x86_64`, but the case that
+sends more than 256 MiB of output (GUEST-38) needs a minute or more of its
+two there, and on `relay-unikernel-x86_64-frames` can run out of them.
 
 What a change to relay-hermit must keep in mind: Hermit runs on one CPU, and
 some of its socket calls block their thread though the socket is
