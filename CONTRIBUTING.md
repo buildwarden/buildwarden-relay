@@ -188,7 +188,8 @@ version. A run that failed is run again from the Actions page.
 
 The version is the tag's, without its `v`: the build has it in
 `RELAY_VERSION`, and the relay's start line and the manifest give it. A build
-without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`.
+without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`. The
+unikernel is built with it in the same way, and no release carries one yet.
 
 To try the workflow, label a pull request `release`: it runs everything but
 the tag's checks and the publishing, and again at each push, which cancels

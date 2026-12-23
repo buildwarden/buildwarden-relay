@@ -75,6 +75,10 @@ const FEATURES: &str = "acpi pci kernel-stack virtio-net net-packet virtio-rng t
 /// Builds the image for `arch`, by default the host's.
 pub fn build(root: &Path, arch: Option<Arch>) -> Result {
     let arch = arch.map_or_else(Arch::host, Ok)?;
+    // As the native build's (`relay::stage`): relay-core reads RELAY_VERSION
+    // as it compiles, and it is refused here first when it is no version.
+    let version = crate::release::version()?;
+    println!("unikernel: relay-hermit as version {version}");
     let pins = Pins::load(root)?;
     Channel {
         what: "Hermit channel",
@@ -178,7 +182,8 @@ fn kernel_flags(kernel: &Path) -> Result<[String; 2]> {
 /// `cmd` without what the caller's environment would build in: the kernel
 /// and the loader take their logging and, for want of a command line, the
 /// addresses (`HERMIT_IP` and its like) from the environment they are
-/// compiled in, and cargo its flags and directories.
+/// compiled in, and cargo its flags and directories. `RELAY_VERSION` stays:
+/// it is meant to be built in, as the version of the relay's start line.
 fn clean(cmd: Cmd) -> Cmd {
     cmd.without_env(builds_in)
 }
@@ -341,7 +346,15 @@ mod tests {
         ] {
             assert!(builds_in(name), "{name}");
         }
-        for name in ["PATH", "HTTPS_PROXY", "CARGO_HOME", "RUSTUP_TOOLCHAIN"] {
+        // RELAY_VERSION is the relay's version, which its start line gives:
+        // dropped, a unikernel built with one would call itself `dev`.
+        for name in [
+            "PATH",
+            "HTTPS_PROXY",
+            "CARGO_HOME",
+            "RUSTUP_TOOLCHAIN",
+            "RELAY_VERSION",
+        ] {
             assert!(!builds_in(name), "{name}");
         }
     }
