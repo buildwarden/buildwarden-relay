@@ -118,10 +118,11 @@ cargo xtask appliance check
 ```
 
 Building it there instead is optional, and only that needs `unsquashfs`. Two
-machines' builds of one commit differ in the relay and the init, which hold
-the path of the builder's cargo directory, so an image is identified by the
-sha256 of its `manifest.json`, which `check` prints, and not by building it
-again.
+machines' builds of one commit can differ in the relay and the init: both hold
+the path of the builder's cargo directory, and another architecture's are
+linked by another linker than the host's own. So an image is identified by the
+sha256 of its `manifest.json`, which `check` prints in the run's log and on
+the Mac alike, and not by building it again.
 
 Two checks hold what the conformance suites do not see:
 
