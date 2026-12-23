@@ -27,11 +27,14 @@
 #                            (static needs all three; there is no default)
 #   warden.claim_token=      the claim token, RFC 6750 b64token characters
 #                            (WARDEN_CLAIM_TOKEN; never printed)
+#   warden.announce=on|off   whether the relay's address is announced on the
+#                            build link once the claim gives it (default on)
 # warden.dns is refused: the relay's resolvers are the claim's upstream_dns.
 #
-# The relay is the init's one child. It is not respawned: a relay that
-# exits is never claimable again. When it exits, the init logs its status
-# and powers the VM off.
+# The relay is the init's one lasting child. It is not respawned: a relay
+# that exits is never claimable again. When it exits, the init logs its
+# status and powers the VM off. The announcer (below) is a second child,
+# which ends by itself 60 s after the claim.
 
 # Words from the command line are split, never glob-expanded.
 set -f
@@ -91,6 +94,7 @@ NAT_IP=""
 NAT_PREFIX=""
 NAT_GW=""
 CLAIM_TOKEN=""
+ANNOUNCE=on
 keys=""
 # shellcheck disable=SC2013 # words, not lines
 for kv in $(cat /proc/cmdline); do
@@ -113,6 +117,10 @@ for kv in $(cat /proc/cmdline); do
         warden.claim_token=*)
             is_token "$v" || stop "warden.claim_token is not made of RFC 6750 b64token characters"
             CLAIM_TOKEN="$v" ;;
+        warden.announce=*)
+            case "$v" in on|off) ;; *)
+                stop "warden.announce=$v: want on or off" ;; esac
+            ANNOUNCE="$v" ;;
         warden.dns=*)
             stop "warden.dns is not a boot key: send the relay's resolvers as upstream_dns in the claim" ;;
         warden.*)
@@ -229,7 +237,34 @@ if [ -n "$NAT_IF" ]; then
 fi
 say "firewall set"
 
-# The relay, the one child. Its log, on its standard error, is the console.
+# The announcer: the frame path's announcement (relay-guest-api GUEST-5,
+# relay-core frames.rs), which vm mode has none of. A macOS build guest holds
+# its link down until a frame arrives on it, and the kernel sends none of its
+# own. Once the claim has addressed the build link, the relay's address is
+# announced by gratuitous ARP reply, broadcast, every 500 ms for 60 s: the
+# frame path's settings, so that a guest sees the same on either.
+announce() {
+    while true; do
+        ip=$(ip -4 -o addr show dev "$BUILD_IF" | awk '{ split($4, a, "/"); print a[1]; exit }')
+        [ -n "$ip" ] && break
+        sleep 0.5
+    done
+    say "announcing $ip on $BUILD_IF: gratuitous ARP every 500 ms for 60 s"
+    n=0
+    while [ $n -lt 120 ]; do
+        arping -A -q -c 1 -I "$BUILD_IF" "$ip" >/dev/null 2>&1
+        n=$((n + 1))
+        sleep 0.5
+    done
+    say "announced $ip on $BUILD_IF $n times"
+}
+if [ "$ANNOUNCE" = on ]; then
+    announce &
+else
+    say "no announcement on $BUILD_IF (warden.announce=off)"
+fi
+
+# The relay. Its log, on its standard error, is the console.
 WARDEN_CLAIM_TOKEN="$CLAIM_TOKEN" /sbin/relay --mode=vm \
     --claim-addr="$NAT_IP:8301" --build-if="$BUILD_IF"
 say "relay exited ($?)"

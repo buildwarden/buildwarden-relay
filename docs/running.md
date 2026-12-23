@@ -192,11 +192,18 @@ missing or malformed one stops the boot.
 | `warden.nat_prefix` | static: its prefix length, 1 to 30 |
 | `warden.nat_gw` | static: its gateway, a dotted quad |
 | `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
+| `warden.announce` | `on` (default) or `off`: whether the relay's address is announced on the build link (spike/vzlinux) |
 
 `warden.net=static` needs all three of its keys. `warden.dns`, and any other
 `warden.` key, is refused: the relay's resolvers are the claim's
 `upstream_dns`. The token is on the command line, as the Go relay's: visible
 in the host's process list and the guest's `/proc/cmdline` (BOOT-06).
+
+**Announcement** (spike/vzlinux): once the claim has addressed `eth0`, the
+init announces the relay's address on it by gratuitous ARP reply, broadcast,
+every 500 ms for 60 s, as the frame path does (GUEST-5): a macOS build guest
+holds its link down until a frame arrives. The console says
+`init: announcing <address> on eth0: ...`, and 60 s later how often it did.
 
 **Firewall**: the Go relay's rules, unchanged. Forwarded traffic is dropped
 but established; the build side's TCP 80 and 443 and DNS 53 are redirected
@@ -219,7 +226,8 @@ path is untested until a kernel with legacy xtables boots it (Alpine 3.25's
 has none). No conformance case checks the rules themselves yet: no
 specification rule says them.
 
-**Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
+**Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64; `hvc0`, the virtio
+console, under Apple's Virtualization framework): `init: <step>`
 lines, then the relay's own log (Log, above); last,
 `init: relay exited (<status>)`. A boot that stops says
 `init: stopped: <reason>`. Either way the VM then powers off: a relay that

@@ -1,0 +1,100 @@
+#!/bin/sh
+# The Linux build guest's init for the spike's measurements: PID 1 of a VM
+# whose only NIC is the build link. It is laid over the appliance's
+# initramfs (build.sh), so the kernel, busybox and the modules are the
+# appliance's own.
+#
+# It takes its lease from the relay, as a build environment does, and then
+# does what the kernel command line asks:
+#   bench.mode=throughput   bench/'s workload (vzbench guest)
+#   bench.mode=probe        what the link reaches (vzbench probe), for
+#   bench.targets=          name=address:port, comma-separated
+# and powers the VM off. bench.shrink=N is a rehearsal's (bench/cases.go).
+set -f
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /tmp
+
+say() { echo "guest: $*"; }
+done_() {
+    say "$*"
+    poweroff -f
+    while true; do sleep 3600; done
+}
+up() { cut -d' ' -f1 /proc/uptime; }
+
+while read -r mod; do
+    [ -n "$mod" ] || continue
+    [ -e "/sys/module/${mod%.ko}" ] && continue
+    insmod "/lib/modules/$mod" || done_ "stopped: insmod $mod failed"
+done < /lib/modules/base.load-order
+
+MODE=throughput
+TARGETS=""
+# shellcheck disable=SC2013 # words, not lines
+for kv in $(cat /proc/cmdline); do
+    case "$kv" in
+        bench.mode=*) MODE="${kv#*=}" ;;
+        bench.targets=*) TARGETS="${kv#*=}" ;;
+        bench.shrink=*) export VZBENCH_SHRINK="${kv#*=}" ;;
+    esac
+done
+
+TRIES=0
+while [ ! -e /sys/class/net/eth0 ]; do
+    TRIES=$((TRIES + 1))
+    [ $TRIES -le 100 ] || done_ "stopped: no eth0 after 10 s"
+    sleep 0.1
+done
+[ -e /sys/class/net/eth1 ] && say "unexpected: a second NIC, eth1"
+ip link set lo up
+ip link set eth0 up || done_ "stopped: cannot bring eth0 up"
+say "eth0 up at $(up) s of uptime, carrier $(cat /sys/class/net/eth0/carrier 2>/dev/null), MAC $(cat /sys/class/net/eth0/address)"
+
+mkdir -p /usr/share/udhcpc
+cat > /usr/share/udhcpc/default.script << 'DHCP'
+#!/bin/sh
+case "$1" in
+    bound|renew)
+        ip addr flush dev "$interface"
+        ip addr add "$ip/${mask:-24}" dev "$interface"
+        [ -n "$router" ] && ip route add default via "$router"
+        echo "$router" > /tmp/router
+        echo "$dns" > /tmp/dns
+        ;;
+esac
+DHCP
+chmod 755 /usr/share/udhcpc/default.script
+T0=$(up)
+udhcpc -i eth0 -q -t 60 -T 1 -A 1 -n > /tmp/udhcpc.log 2>&1 || {
+    cat /tmp/udhcpc.log
+    done_ "stopped: no DHCP lease on eth0"
+}
+RELAY=$(cat /tmp/router)
+say "lease: $(ip -4 -o addr show dev eth0 | awk '{ print $4 }'), router $RELAY, dns $(cat /tmp/dns); udhcpc began at $T0 s and ended at $(up) s of uptime"
+say "driver: $(basename "$(readlink /sys/class/net/eth0/device/driver)"), mtu $(cat /sys/class/net/eth0/mtu)"
+
+case "$MODE" in
+    throughput)
+        /sbin/vzbench guest -relay "$RELAY" || say "FAILED: the workload"
+        ;;
+    probe)
+        for a in "$RELAY" 192.168.64.1 1.1.1.1; do
+            if ping -c 1 -W 2 "$a" > /dev/null 2>&1; then
+                echo "probe: ping | $a | answered"
+            else
+                echo "probe: ping | $a | no answer"
+            fi
+        done
+        old_ifs=$IFS; IFS=,
+        # shellcheck disable=SC2086 # split on the commas
+        set -- $TARGETS
+        IFS=$old_ifs
+        /sbin/vzbench probe -relay "$RELAY" "$@" || say "FAILED: the probe"
+        ;;
+    *) say "bench.mode=$MODE: want throughput or probe" ;;
+esac
+say "rx/tx on eth0: $(cat /sys/class/net/eth0/statistics/rx_packets)/$(cat /sys/class/net/eth0/statistics/tx_packets) packets, rx dropped $(cat /sys/class/net/eth0/statistics/rx_dropped), rx errors $(cat /sys/class/net/eth0/statistics/rx_errors)"
+done_ "done"

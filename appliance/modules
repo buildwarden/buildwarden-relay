@@ -9,6 +9,10 @@
 # init loads each set it has and runs the rules on nf_tables when it loaded,
 # on legacy iptables otherwise.
 
+# The console of a hypervisor that gives no serial port (Apple's
+# Virtualization framework: console=hvc0). First, so that the init's lines
+# from here on reach it.
+base virtio_console
 # The links: virtio-net-pci NICs, and udhcpc's raw socket.
 base virtio_net
 base af_packet
