@@ -100,7 +100,7 @@ async fn run(launch: Launch, packets: UdpSocket) -> ExitCode {
         Level::Info,
         &format!(
             "relay {} started: mode vm, claim address {claim_addr}, build link {}",
-            env!("CARGO_PKG_VERSION"),
+            relay_core::VERSION,
             launch.mac,
         ),
     );

@@ -22,6 +22,7 @@ mode, on macOS, and `relay-hermit` as a Hermit unikernel.
 | The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel, which `cargo xtask unikernel build` links with its kernel) |
 | The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
+| How a release is made: the tag, `release.yml`, `cargo xtask release` | [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing" |
 | The differential run against the Go relay, and the schema check of every record's metadata | [`parity/README.md`](parity/README.md); `cargo xtask parity` |
 | The throughput of the relay's forms, side by side | [`bench/README.md`](bench/README.md); `cargo xtask bench` |
 | The program: where it ends, the seams, the milestones (Track R, M1 to M6) | `docs/program/componentization.md` in [`buildwarden/buildwarden-ai-workflow`](https://github.com/buildwarden/buildwarden-ai-workflow) |

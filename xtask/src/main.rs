@@ -11,6 +11,7 @@ mod gate;
 mod parity;
 mod pins;
 mod relay;
+mod release;
 mod sources;
 mod unikernel;
 
@@ -62,6 +63,17 @@ const USAGE: &str = "usage: cargo xtask <command>
                         -smoke runs the smoke cases against the host
                         architecture's appliance and unikernel; one not
                         built is refused; with neither build nor run, both
+  release manifest <dir>
+                        write <dir>/relay-release.json, the manifest of the
+                        relay binaries <dir> holds as relay_linux_amd64,
+                        relay_linux_arm64 and relay_darwin_arm64, one or
+                        more; its version is RELAY_VERSION, which the relay
+                        is built with too, or dev
+  release check <dir>   run the relay-release-forms suite on the release
+                        <dir>, a directory or an https base location
+  release check-tag <tag>
+                        refuse a tag that may not make a release: its form,
+                        its branch, or a specification pinned at a commit
   parity [build|run]    build: the static relay, the Go relay from the
                         buildwarden commit pins.toml names, the parity
                         driver and the metadata schemas; run: the
@@ -94,6 +106,9 @@ fn main() -> ExitCode {
         ["appliance", "check-update", base, head, changed] => {
             appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))
         }
+        ["release", "manifest", dir] => release::write_manifest(&root, Path::new(dir)),
+        ["release", "check", source] => release::check(&root, source),
+        ["release", "check-tag", tag] => release::check_tag(&root, tag),
         ["unikernel", "build"] => unikernel::build(&root, None),
         ["unikernel", "build", "-arch", arch] => match unikernel::Arch::named(arch) {
             Some(arch) => unikernel::build(&root, Some(arch)),

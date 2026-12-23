@@ -32,9 +32,10 @@ check a change and send it.
   ```
 
 - **Go**, only for the conformance hook (`cargo xtask conformance`), the
-  parity run (`cargo xtask parity`) and the throughput table (`cargo xtask
-  bench`), at the version the `go` line of `conformance/*/go.mod`,
-  `parity/*/go.mod` and `bench/go.mod` names.
+  check of a release (`cargo xtask release check`), the parity run (`cargo
+  xtask parity`) and the throughput table (`cargo xtask bench`), at the
+  version the `go` line of `conformance/*/go.mod`, `parity/*/go.mod` and
+  `bench/go.mod` names.
 - **Docker**, only for the conformance hook's `oci` target, which runs the
   relay's image. The musl targets the hook builds for come with the
   toolchain: `rust-toolchain.toml` names them.
@@ -72,11 +73,13 @@ musl triple on Linux, `aarch64-apple-darwin` on macOS), stages it at
 `target/conformance/relay`, checks that it refuses each malformed launch
 (FORM-29) with exit status 2 before it listens, builds the image
 `buildwarden-relay:conformance` (`image/Dockerfile`) on Linux, and builds each
-pinned suite. `run` needs root: the harness makes network namespaces, binds the low
+pinned suite; it also checks that the relay's start line gives the version it
+was built as ("Releasing"). `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/` whose `os` is the host's and that needs no
 appliance or unikernel, with no cargo, rustup or Go build in it, and names each target it
-leaves out. `run -target <name>`, repeatable, runs every suite against the
+leaves out. It leaves out the relay-release-forms suite too, which checks a
+release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
 this host is refused.
 
@@ -163,6 +166,54 @@ the environment secrets `APPLIANCE_UPDATE_APP_ID` and
 on any pushed branch could read; and create the labels `appliance-update`,
 `needs-review` and `qualify`. Until then both workflows fail, naming what
 is missing.
+
+## Releasing
+
+A tag makes a release, and only a maintainer pushes one, one to a push:
+
+| Tag | On | Published as |
+|---|---|---|
+| `vX.Y.Z-dev.N`, `vX.Y.Z-rc.N`, N from 1 | `program/componentization` | a GitHub pre-release, never marked latest |
+| `vX.Y.Z` | `main` | a release |
+
+`release.yml` refuses any other tag, a tag on another branch, and one whose
+`conformance/*/go.mod` pins a specification at a commit, before it builds
+anything. Then it builds the static relay for Linux on amd64 and arm64 and
+the host-mode relay for macOS on arm64, each on a runner of its platform with
+no cache restored, runs every suite against each, writes
+`relay-release.json`, runs the relay-release-forms suite on the result, and
+publishes those same files. A platform that fails fails the release. A tag is
+never moved and a published release never replaced: a fault is fixed by a new
+version. A run that failed is run again from the Actions page.
+
+The version is the tag's, without its `v`: the build has it in
+`RELAY_VERSION`, and the relay's start line and the manifest give it. A build
+without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`. The
+unikernel is built with it in the same way, and no release carries one yet.
+
+To try the workflow, label a pull request `release`: it runs everything but
+the tag's checks and the publishing, and again at each push, which cancels
+the run of the older head.
+
+To release your own build of the relay, build it with a version of your own
+and put each platform's binary in a directory under its name, one or more of
+`relay_linux_amd64`, `relay_linux_arm64` and `relay_darwin_arm64`:
+
+```sh
+export RELAY_VERSION=0.1.0+internal.1
+cargo build --locked --release -p relay-native --target x86_64-unknown-linux-musl
+mkdir release
+cp target/x86_64-unknown-linux-musl/release/relay release/relay_linux_amd64
+cargo xtask release manifest release
+cargo xtask release check release
+```
+
+`manifest` writes `release/relay-release.json` from the files, `RELAY_VERSION`
+and the specifications pinned in `conformance/`. `check` needs Go, and runs
+the relay-release-forms suite on the directory, or on the https base location
+of a published release. On Linux it starts the host's binary in the
+harness's sandbox, which needs unprivileged user namespaces or root. The
+directory is then a release: serve it over https, or point a launcher at it.
 
 ## The unikernel
 

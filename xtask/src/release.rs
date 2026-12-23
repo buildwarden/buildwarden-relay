@@ -1,0 +1,676 @@
+//! `cargo xtask release`: a release of the relay as buildwarden-specs'
+//! relay-release-forms gives it, a directory with one binary for each
+//! platform and the manifest `relay-release.json` that describes them.
+//! `.github/workflows/release.yml` makes one from a tag; an operator makes
+//! one of their own build with the same commands.
+//!
+//! `release manifest <dir>` writes the manifest of the binaries in a
+//! directory. Nothing in it is written by hand: the sizes and digests are
+//! the files', the version is `RELAY_VERSION` ([`version`]), and the
+//! specifications are the pins of `conformance/*/go.mod`.
+//! `release check <dir>` runs the relay-release-forms suite on a release.
+//! `release check-tag <tag>`, the workflow's, refuses a tag that may not
+//! make one.
+
+use std::path::Path;
+
+use crate::Result;
+use crate::cmd::Cmd;
+use crate::conformance::{RELEASE_SUITE, SPECS, build_suite, pseudo_commit, suites};
+
+/// The manifest's file name (FORM-1).
+const MANIFEST: &str = "relay-release.json";
+
+/// The branch a release is tagged on, and the one a pre-release is.
+const MAIN: &str = "main";
+const PROGRAM: &str = "program/componentization";
+
+/// A platform the relay is released for, and the modes its binary runs.
+struct Platform {
+    os: &'static str,
+    arch: &'static str,
+    modes: &'static [&'static str],
+}
+
+/// Every platform of a release. No Windows: the relay refuses to run there.
+const PLATFORMS: [Platform; 3] = [
+    Platform {
+        os: "linux",
+        arch: "amd64",
+        modes: &["host", "container", "vm"],
+    },
+    Platform {
+        os: "linux",
+        arch: "arm64",
+        modes: &["host", "container", "vm"],
+    },
+    Platform {
+        os: "darwin",
+        arch: "arm64",
+        modes: &["host"],
+    },
+];
+
+impl Platform {
+    /// Its binary's file name in a release.
+    fn file(&self) -> String {
+        format!("relay_{}_{}", self.os, self.arch)
+    }
+}
+
+/// The version the relay is built as and a manifest gives: `RELAY_VERSION`,
+/// which relay-core reads when it is compiled (`relay_core::VERSION`), or
+/// `dev` for a build that is no release.
+pub fn version() -> Result<String> {
+    match std::env::var("RELAY_VERSION") {
+        Ok(version) => check_version(version),
+        Err(std::env::VarError::NotPresent) => Ok("dev".into()),
+        Err(e) => Err(format!("RELAY_VERSION: {e}")),
+    }
+}
+
+/// `version`, when it is one: it is a word of the relay's start line and a
+/// string of the manifest, and needs no quoting in either.
+fn check_version(version: String) -> Result<String> {
+    let fits = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_');
+    if version.is_empty() || version.len() > 255 || !version.chars().all(fits) {
+        return Err(format!(
+            "RELAY_VERSION={version:?} is not a version: give 1 to 255 ASCII letters, digits and .-+_, or unset it for a build that is no release"
+        ));
+    }
+    Ok(version)
+}
+
+/// The version a tag releases and the branch its commit must be on:
+/// `vX.Y.Z-dev.N` and `vX.Y.Z-rc.N`, N from 1, are pre-releases on the
+/// program trunk, and `vX.Y.Z` is a release on main.
+fn parse_tag(tag: &str) -> Result<(&str, &'static str)> {
+    let number = |s: &str| {
+        !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) && (s == "0" || !s.starts_with('0'))
+    };
+    let parsed = tag.strip_prefix('v').and_then(|version| {
+        let (release, branch) = match version.split_once('-') {
+            None => (version, MAIN),
+            Some((release, suffix)) => {
+                let n = suffix
+                    .strip_prefix("dev.")
+                    .or_else(|| suffix.strip_prefix("rc."))?;
+                if !number(n) || n == "0" {
+                    return None;
+                }
+                (release, PROGRAM)
+            }
+        };
+        let parts: Vec<&str> = release.split('.').collect();
+        (parts.len() == 3 && parts.iter().all(|p| number(p))).then_some((version, branch))
+    });
+    parsed.ok_or_else(|| {
+        format!("the tag {tag} makes no release: a release is vX.Y.Z on {MAIN}, and a pre-release vX.Y.Z-dev.N or vX.Y.Z-rc.N, N from 1, on {PROGRAM}")
+    })
+}
+
+/// Refuses a tag that may not make a release: one of another form, one
+/// whose commit is not on its branch, and one whose tree pins a
+/// specification at a commit, since a release names released specifications.
+pub fn check_tag(root: &Path, tag: &str) -> Result {
+    let (version, branch) = parse_tag(tag)?;
+    let commit = format!("refs/tags/{tag}^{{commit}}");
+    let on = format!("refs/remotes/origin/{branch}");
+    // Exit 1 says it is not an ancestor; any other failure says why itself.
+    let ancestor = Cmd::new("git", root)
+        .args(["merge-base", "--is-ancestor", &commit, &on])
+        .output()?;
+    match ancestor.status.code() {
+        Some(0) => {}
+        Some(1) => {
+            return Err(format!(
+                "the tag {tag} is not on {branch}: tag a commit of it"
+            ));
+        }
+        _ => {
+            return Err(format!(
+                "cannot tell whether the tag {tag} is on {branch}: {}",
+                String::from_utf8_lossy(&ancestor.stderr).trim()
+            ));
+        }
+    }
+    let pins = pins(root)?;
+    let interim: Vec<&str> = pins.iter().filter_map(|p| p.interim.as_deref()).collect();
+    if !interim.is_empty() {
+        return Err(format!(
+            "the tag {tag} names specifications that are not released; pin each at its tag first:\n  {}",
+            interim.join("\n  ")
+        ));
+    }
+    println!(
+        "release: {tag} is version {version}, on {branch}, with every specification at a release"
+    );
+    Ok(())
+}
+
+/// One specification the relay is held to, as its pin module gives it.
+#[derive(Debug, PartialEq, Eq)]
+struct Pin {
+    /// `<directory>/<version>`, the manifest's form.
+    spec: String,
+    /// What in the module names a commit and not a release, if anything.
+    interim: Option<String>,
+}
+
+/// The pin of each specification, in the directories' order.
+fn pins(root: &Path) -> Result<Vec<Pin>> {
+    let dir = root.join("conformance");
+    suites(&dir)?
+        .iter()
+        .map(|suite| {
+            let file = dir.join(suite).join("go.mod");
+            let text = std::fs::read_to_string(&file)
+                .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            pin(suite, &text)
+        })
+        .collect()
+}
+
+fn pin(suite: &str, go_mod: &str) -> Result<Pin> {
+    let mut own = None;
+    let mut interim = None;
+    for line in go_mod.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        // Every module of the specifications beside a version, on a require
+        // line or on either side of a replace line.
+        for pair in words.windows(2) {
+            let [module, version] = pair else { continue };
+            let Some(directory) = module
+                .strip_prefix(SPECS)
+                .and_then(|rest| rest.strip_prefix('/'))
+            else {
+                continue;
+            };
+            if !version.starts_with('v') {
+                continue;
+            }
+            if directory == suite {
+                own.get_or_insert_with(|| format!("{directory}/{version}"));
+            }
+            if let Some(commit) = pseudo_commit(version) {
+                interim.get_or_insert_with(|| {
+                    format!("conformance/{suite}/go.mod names {directory} at commit {commit}")
+                });
+            }
+        }
+    }
+    let spec = own.ok_or_else(|| {
+        format!("conformance/{suite}/go.mod does not require its specification, {SPECS}/{suite}")
+    })?;
+    Ok(Pin { spec, interim })
+}
+
+/// A binary of a release, as the manifest describes it.
+struct Binary {
+    platform: &'static Platform,
+    size: u64,
+    sha256: String,
+}
+
+/// Writes `dir/relay-release.json` from the binaries `dir` holds, each under
+/// its platform's file name. An operator's release may hold fewer than all
+/// of them (FORM-8); a file that is none of them is refused, since the
+/// manifest would not name it.
+pub fn write_manifest(root: &Path, dir: &Path) -> Result {
+    let version = version()?;
+    let specs: Vec<String> = pins(root)?.into_iter().map(|p| p.spec).collect();
+    let binaries = binaries(dir)?;
+    let file = dir.join(MANIFEST);
+    std::fs::write(&file, manifest(&version, &specs, &binaries))
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    println!(
+        "release: wrote {} for version {version}: {}",
+        file.display(),
+        binaries
+            .iter()
+            .map(|b| b.platform.file())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok(())
+}
+
+fn binaries(dir: &Path) -> Result<Vec<Binary>> {
+    let known = || {
+        PLATFORMS
+            .iter()
+            .map(Platform::file)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        let name = entry.file_name();
+        if name != MANIFEST && !PLATFORMS.iter().any(|p| name == p.file().as_str()) {
+            return Err(format!(
+                "{} is no file of a release: its binaries are {}",
+                entry.path().display(),
+                known()
+            ));
+        }
+    }
+    let mut binaries = Vec::new();
+    for platform in &PLATFORMS {
+        let path = dir.join(platform.file());
+        if !path.exists() {
+            continue;
+        }
+        let size = std::fs::metadata(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+            .len();
+        binaries.push(Binary {
+            platform,
+            size,
+            sha256: crate::appliance::sha256(&path)?,
+        });
+    }
+    if binaries.is_empty() {
+        return Err(format!(
+            "{} holds no binary: put the relay there as one or more of {}",
+            dir.display(),
+            known()
+        ));
+    }
+    Ok(binaries)
+}
+
+/// The manifest (FORM-3). No string in it needs escaping: [`version`] and
+/// go.mod's versions hold no quote, backslash or control character. It gives
+/// no `memory_mib`, which nothing has measured, and no `shapes`, of which
+/// version 1 defines none.
+fn manifest(version: &str, specs: &[String], binaries: &[Binary]) -> String {
+    let list =
+        |items: &mut dyn Iterator<Item = String>, sep: &str| items.collect::<Vec<_>>().join(sep);
+    let specs = list(&mut specs.iter().map(|s| format!("    \"{s}\"")), ",\n");
+    let binaries = list(
+        &mut binaries.iter().map(|b| {
+            let Platform { os, arch, modes } = b.platform;
+            let modes = list(&mut modes.iter().map(|m| format!("\"{m}\"")), ", ");
+            format!(
+                r#"    {{
+      "os": "{os}",
+      "arch": "{arch}",
+      "modes": [{modes}],
+      "file": {{
+        "name": "{}",
+        "size": {},
+        "sha256": "{}"
+      }}
+    }}"#,
+                b.platform.file(),
+                b.size,
+                b.sha256
+            )
+        }),
+        ",\n",
+    );
+    format!(
+        r#"{{
+  "manifest_version": 1,
+  "relay": "buildwarden-relay",
+  "version": "{version}",
+  "specs": [
+{specs}
+  ],
+  "binaries": [
+{binaries}
+  ]
+}}
+"#
+    )
+}
+
+/// Runs the relay-release-forms suite on the release at `source`, a
+/// directory or, for a published one, its https base location. The suite
+/// starts the binary of a Linux host in the harness's sandbox, which needs
+/// root or unprivileged user namespaces; elsewhere it reports the cases
+/// that start one not applicable.
+pub fn check(root: &Path, source: &str) -> Result {
+    let source = if source.starts_with("https://") {
+        source.to_owned()
+    } else {
+        std::fs::canonicalize(source)
+            .map_err(|e| format!("cannot read the release {source}: {e}"))?
+            .display()
+            .to_string()
+    };
+    let text = target(&source)?;
+    let suite = build_suite(root, RELEASE_SUITE)?;
+    let file = root.join("target/conformance/release.toml");
+    std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    Cmd::new(&suite.display().to_string(), root)
+        .args(["run", "-target"])
+        .args([file.as_os_str()])
+        .run()
+        .map_err(|e| format!("{e}: the release {source} does not pass {RELEASE_SUITE}"))
+}
+
+/// The harness's target file for a release: its source, as a TOML literal
+/// string, which has no escapes.
+fn target(source: &str) -> Result<String> {
+    if source.contains('\'') || source.chars().any(char::is_control) {
+        return Err(format!(
+            "the release {source:?} holds a quote or a control character: move it"
+        ));
+    }
+    Ok(format!(
+        "role = \"release\"\n\n[release]\nsource = '{source}'\n"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_tags_form_gives_its_version_and_branch() {
+        for (tag, version, branch) in [
+            ("v0.1.0-dev.2", "0.1.0-dev.2", PROGRAM),
+            ("v1.20.3-rc.10", "1.20.3-rc.10", PROGRAM),
+            ("v0.1.0", "0.1.0", MAIN),
+        ] {
+            assert_eq!(parse_tag(tag), Ok((version, branch)), "{tag}");
+        }
+        for tag in [
+            "0.1.0",
+            "v0.1",
+            "v0.1.0.0",
+            "v0.01.0",
+            "v0.1.x",
+            "v0.1.0-",
+            "v0.1.0-dev",
+            "v0.1.0-dev.0",
+            "v0.1.0-dev.01",
+            "v0.1.0-dev.1.2",
+            "v0.1.0-beta.1",
+            "v0.1.0+build",
+            "v",
+            "vm-image",
+        ] {
+            let err = parse_tag(tag).unwrap_err();
+            assert!(err.contains("makes no release"), "{tag}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_version_needs_no_quoting() {
+        for ok in ["dev", "0.1.0-dev.2", "0.4.0+internal.2"] {
+            assert_eq!(check_version(ok.into()), Ok(ok.into()));
+        }
+        // An empty RELAY_VERSION, a workflow's unset expression, is refused:
+        // the start line would give no version at all.
+        for bad in ["", "0.1 0", "0.1\"", "0.1\\", "0.1\n", &"1".repeat(256)] {
+            assert!(check_version(bad.into()).is_err(), "{bad:?}");
+        }
+    }
+
+    const RELEASED: &str = "module m
+
+tool github.com/buildwarden/buildwarden-specs/relay-claim/cmd/bw-conformance-relay-claim
+
+require (
+	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 // indirect
+	github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.2 // indirect
+	golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc // indirect
+)
+";
+
+    // A pin at a commit is written as it stands, for the dry run between
+    // specification tags, and is what a tag is refused for: whether it is
+    // the specification's own or only the harness's.
+    #[test]
+    fn a_pin_at_a_commit_is_written_and_reported() {
+        assert_eq!(
+            pin("relay-claim", RELEASED),
+            Ok(Pin {
+                spec: "relay-claim/v0.2.0-dev.2".into(),
+                interim: None
+            })
+        );
+        let commit = "v0.2.0-dev.1.0.20261221220154-a97e5c2c083e";
+        let own = RELEASED.replace("v0.2.0-dev.2", commit);
+        assert_eq!(
+            pin("relay-claim", &own),
+            Ok(Pin {
+                spec: format!("relay-claim/{commit}"),
+                interim: Some(
+                    "conformance/relay-claim/go.mod names relay-claim at commit a97e5c2c083e"
+                        .into()
+                )
+            })
+        );
+        let harness = format!(
+            "{RELEASED}\nreplace {SPECS}/conformance v0.3.0-dev.3 => {SPECS}/conformance {commit}\n"
+        );
+        assert_eq!(
+            pin("relay-claim", &harness),
+            Ok(Pin {
+                spec: "relay-claim/v0.2.0-dev.2".into(),
+                interim: Some(
+                    "conformance/relay-claim/go.mod names conformance at commit a97e5c2c083e"
+                        .into()
+                )
+            })
+        );
+        assert!(pin("relay-guest-api", RELEASED).is_err());
+    }
+
+    /// A directory of fixture files, removed when dropped.
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(name: &str, files: &[(&str, &str)]) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("xtask-release-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            for (file, content) in files {
+                let file = dir.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, content).unwrap();
+            }
+            Self(dir)
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The fixture's one pin module.
+    const PIN: &str = "conformance/relay-claim/go.mod";
+
+    /// A git repository as the workflow checks one out: `origin/main` and
+    /// `origin/program/componentization` each have a commit the other has
+    /// not, and each tag of `tags` is on the tip of the branch beside it.
+    /// Its tree holds one pin module, at a release.
+    fn tagged(name: &str, tags: &[(&str, &str)]) -> Dir {
+        let dir = Dir::new(name, &[(PIN, RELEASED)]);
+        // --git-dir, so that a GIT_DIR a git hook has set never sends the
+        // fixture's refs and tags to the repository under test. Plumbing,
+        // so that the machine's git configuration (signing, hooks) is not
+        // used.
+        let git = |args: &[&str]| {
+            Cmd::new("git", &dir.0)
+                .args(["--git-dir=.git", "-c", "user.name=xtask"])
+                .args(["-c", "user.email=xtask@invalid"])
+                .args(args)
+                .read()
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        git(&["init", "--quiet"]);
+        // Of an empty standard input: the empty tree.
+        let tree = git(&["mktree"]);
+        let base = git(&["commit-tree", &tree, "-m", "base"]);
+        for branch in [MAIN, PROGRAM] {
+            let tip = git(&["commit-tree", &tree, "-p", &base, "-m", branch]);
+            git(&["update-ref", &format!("refs/remotes/origin/{branch}"), &tip]);
+            for (tag, _) in tags.iter().filter(|(_, on)| *on == branch) {
+                git(&["update-ref", &format!("refs/tags/{tag}"), &tip]);
+            }
+        }
+        dir
+    }
+
+    // The next three hold check_tag itself, which only a real tag runs: the
+    // dry run skips it, so without them the first sign of a refusal lost
+    // would be a release published that should not be.
+    #[test]
+    fn a_tag_on_its_branch_with_released_pins_is_accepted() {
+        let repo = tagged("accepted", &[("v0.1.0-dev.2", PROGRAM), ("v0.1.0", MAIN)]);
+        assert_eq!(check_tag(&repo.0, "v0.1.0-dev.2"), Ok(()));
+        assert_eq!(check_tag(&repo.0, "v0.1.0"), Ok(()));
+    }
+
+    #[test]
+    fn a_tag_of_another_form_or_off_its_branch_is_refused() {
+        let repo = tagged(
+            "refused",
+            &[
+                // Each on a branch that makes releases: only its form is
+                // wrong.
+                ("v0.1.0-beta.1", PROGRAM),
+                ("v0.1", MAIN),
+                ("v0.1.0-dev.2", MAIN),
+                ("v0.1.0-rc.1", MAIN),
+                ("v0.1.0", PROGRAM),
+            ],
+        );
+        for (tag, why) in [
+            ("v0.1.0-beta.1", "makes no release"),
+            ("v0.1", "makes no release"),
+            ("v0.1.0-dev.2", "is not on program/componentization"),
+            ("v0.1.0-rc.1", "is not on program/componentization"),
+            ("v0.1.0", "is not on main"),
+            // No such tag: git cannot answer, which is not a yes.
+            ("v0.2.0", "cannot tell whether"),
+        ] {
+            let err = check_tag(&repo.0, tag).expect_err(tag);
+            assert!(err.contains(why), "{tag}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_tag_whose_tree_pins_a_commit_is_refused() {
+        let repo = tagged("interim", &[("v0.1.0-dev.2", PROGRAM), ("v0.1.0", MAIN)]);
+        let commit = "v0.2.0-dev.1.0.20261221220154-a97e5c2c083e";
+        let interim = RELEASED.replace("v0.2.0-dev.2", commit);
+        std::fs::write(repo.0.join(PIN), interim).unwrap();
+        for tag in ["v0.1.0-dev.2", "v0.1.0"] {
+            let err = check_tag(&repo.0, tag).expect_err(tag);
+            assert!(
+                err.contains("names relay-claim at commit a97e5c2c083e"),
+                "{tag}: {err}"
+            );
+        }
+    }
+
+    // Windows has neither sha256sum nor shasum, and makes no release.
+    #[cfg(unix)]
+    #[test]
+    fn the_manifest_is_the_binaries_and_the_pins() {
+        let dir = Dir::new(
+            "manifest",
+            &[
+                ("relay_darwin_arm64", "mac"),
+                ("relay_linux_amd64", "linux"),
+                // An earlier manifest is replaced, not refused.
+                (MANIFEST, "stale"),
+            ],
+        );
+        let binaries = binaries(&dir.0).unwrap();
+        let specs = [
+            "bootstrap-config/v0.2.0".into(),
+            "relay-claim/v0.2.0".into(),
+        ];
+        assert_eq!(
+            manifest("0.1.0-dev.2", &specs, &binaries),
+            r#"{
+  "manifest_version": 1,
+  "relay": "buildwarden-relay",
+  "version": "0.1.0-dev.2",
+  "specs": [
+    "bootstrap-config/v0.2.0",
+    "relay-claim/v0.2.0"
+  ],
+  "binaries": [
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "modes": ["host", "container", "vm"],
+      "file": {
+        "name": "relay_linux_amd64",
+        "size": 5,
+        "sha256": "caf90169eefa5f807d577486b9f795ab86ae2983c5c20806cff959117e90af18"
+      }
+    },
+    {
+      "os": "darwin",
+      "arch": "arm64",
+      "modes": ["host"],
+      "file": {
+        "name": "relay_darwin_arm64",
+        "size": 3,
+        "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+      }
+    }
+  ]
+}
+"#
+        );
+    }
+
+    #[test]
+    fn a_directory_that_is_no_release_is_refused() {
+        let empty = Dir::new("empty", &[(MANIFEST, "{}")]);
+        let err = binaries(&empty.0).err().unwrap();
+        assert!(err.contains("holds no binary"), "{err}");
+        let stray = Dir::new("stray", &[("relay_windows_amd64.exe", "MZ")]);
+        let err = binaries(&stray.0).err().unwrap();
+        assert!(err.contains("is no file of a release"), "{err}");
+    }
+
+    // This repository's own pins, the manifest's `specs`: all six
+    // specifications of a relay and of its release.
+    #[test]
+    fn this_repository_s_pins_are_the_specs() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let pins = pins(&root).unwrap();
+        let specs: Vec<&str> = pins
+            .iter()
+            .filter_map(|p| p.spec.split('/').next())
+            .collect();
+        assert_eq!(
+            specs,
+            [
+                "bootstrap-config",
+                "collector-inputs",
+                "collector-outputs",
+                "relay-claim",
+                "relay-guest-api",
+                RELEASE_SUITE
+            ]
+        );
+    }
+
+    #[test]
+    fn a_target_file_names_the_source() {
+        assert_eq!(
+            target("/tmp/release").unwrap(),
+            "role = \"release\"\n\n[release]\nsource = '/tmp/release'\n"
+        );
+        assert!(target("/tmp/it's").is_err());
+    }
+}

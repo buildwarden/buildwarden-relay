@@ -44,6 +44,8 @@ The following are in scope:
   itself upstream
 - Weaknesses in this repository's build and CI that would let a pull request
   change what a trunk builds or caches, or read a credential
+- Weaknesses in the release workflow that would let a release be published
+  without a maintainer's tag, or with files other than those it built and tested
 - Once the relay has behaviour: signature forgery or chain bypass in the
   ledger it writes, traffic that bypasses it, key material leaving its memory,
   and crafted input that crashes it or runs code in it

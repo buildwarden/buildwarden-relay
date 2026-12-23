@@ -34,7 +34,8 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
 `cargo xtask conformance build` stages the binary and builds the image;
 `cargo xtask appliance build` builds the host architecture's appliance, and
 `cargo xtask unikernel build` its unikernel;
-`cargo xtask conformance run`, as root, runs every pinned suite against each
+`cargo xtask conformance run`, as root, runs every pinned suite but
+relay-release-forms, which checks a release and no target here, against each
 target whose `os` is the host's and that needs neither, naming each
 target it leaves out. A target of either image runs only when asked for:
 `run -target <name>` (repeatable) runs every suite against the targets named,

@@ -20,10 +20,11 @@
 //! `conformance run -target <name>` runs every suite against each target
 //! named, and `conformance run -smoke` the smoke set ([`SMOKE`]) against
 //! the images of the host's architecture; either refuses an image that is
-//! not built. `conformance` alone does both
-//! `build` and `run`.
+//! not built. `conformance` alone does both `build` and `run`. The
+//! relay-release-forms suite checks a release, not a running relay: `build`
+//! builds it, and only `release check` runs it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use toml::Value;
 
@@ -32,6 +33,10 @@ use crate::cmd::Cmd;
 use crate::pins::read_toml;
 
 pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
+
+/// The one suite that checks a release and not a running relay: `release
+/// check` runs it (release.rs), and `conformance run` leaves it out.
+pub const RELEASE_SUITE: &str = "relay-release-forms";
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
@@ -46,26 +51,13 @@ pub fn build(root: &Path) -> Result {
         let mod_file = dir.join(suite).join("go.mod");
         let text = std::fs::read_to_string(&mod_file)
             .map_err(|e| format!("cannot read {}: {e}", mod_file.display()))?;
-        pin_problem(suite, &text).map_or(Ok(()), |problem| {
+        pin_problem(suite, &text, INTERIM).map_or(Ok(()), |problem| {
             Err(format!("conformance/{suite}/go.mod: {problem}"))
         })?;
     }
 
-    let exe = std::env::consts::EXE_SUFFIX;
-    let bin = root.join("target/conformance/bin");
     for suite in &suites {
-        let command = format!("{SPECS}/{suite}/cmd/bw-conformance-{suite}");
-        let out = bin.join(format!("bw-conformance-{suite}{exe}"));
-        Cmd::new("go", &dir.join(suite))
-            .env("GOWORK", "off")
-            .args(["build", "-buildvcs=false", "-o"])
-            .args([out.as_os_str()])
-            .args([&command])
-            .run()
-            .map_err(|e| {
-                format!("{e}: bw-conformance-{suite} does not build from its pin module conformance/{suite}")
-            })?;
-        println!("conformance: built bw-conformance-{suite}");
+        build_suite(root, suite)?;
     }
     let targets = targets(&dir.join("targets"))?;
     if !targets.is_empty() {
@@ -86,6 +78,27 @@ pub fn build(root: &Path) -> Result {
         crate::relay::image(root, IMAGE)?;
     }
     Ok(())
+}
+
+/// Builds one suite's command from its pin module, and returns where it is.
+pub fn build_suite(root: &Path, suite: &str) -> Result<PathBuf> {
+    let exe = std::env::consts::EXE_SUFFIX;
+    let out = root.join(format!(
+        "target/conformance/bin/bw-conformance-{suite}{exe}"
+    ));
+    Cmd::new("go", &root.join("conformance").join(suite))
+        .env("GOWORK", "off")
+        .args(["build", "-buildvcs=false", "-o"])
+        .args([out.as_os_str()])
+        .args([format!("{SPECS}/{suite}/cmd/bw-conformance-{suite}")])
+        .run()
+        .map_err(|e| {
+            format!(
+                "{e}: bw-conformance-{suite} does not build from its pin module conformance/{suite}"
+            )
+        })?;
+    println!("conformance: built bw-conformance-{suite}");
+    Ok(out)
 }
 
 /// The smoke set (CONTRIBUTING.md, "Test tiers"): the cases `run -smoke`
@@ -328,7 +341,7 @@ fn select(
 
 /// The target files at paths, as `conformance run` selects them. A qemu
 /// target whose image is of neither kind is refused.
-fn read_targets(paths: &[std::path::PathBuf]) -> Result<Vec<Target>> {
+fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
     let mut targets = Vec::new();
     for path in paths {
         let doc = read_toml(path)?;
@@ -373,7 +386,8 @@ fn read_targets(paths: &[std::path::PathBuf]) -> Result<Vec<Target>> {
 
 pub fn run(root: &Path, which: &Select) -> Result {
     let dir = root.join("conformance");
-    let suites = suites(&dir)?;
+    let mut suites = suites(&dir)?;
+    suites.retain(|suite| suite != RELEASE_SUITE);
     let exe = std::env::consts::EXE_SUFFIX;
     let bin = root.join("target/conformance/bin");
     let paths = targets(&dir.join("targets"))?;
@@ -396,6 +410,9 @@ pub fn run(root: &Path, which: &Select) -> Result {
     for line in lines {
         println!("conformance: {line}");
     }
+    println!(
+        "conformance: leaving out the suite {RELEASE_SUITE}: it checks a release, with `cargo xtask release check`"
+    );
     let smoke = *which == Select::Smoke;
     let mut failed = Vec::new();
     for &at in &chosen {
@@ -463,7 +480,7 @@ pub fn suites(dir: &Path) -> Result<Vec<String>> {
     Ok(suites)
 }
 
-fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
+fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
     let mut targets: Vec<_> = entries
@@ -476,52 +493,33 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 }
 
 /// The commits of the specifications a pin may name while no tag is made
-/// for them (Jeff's relaxed pinning, 2026-12-11), each the head of the
-/// specifications' pull request of an item that moves a pin:
+/// for them (Jeff's relaxed pinning, 2026-12-11): each the head of the
+/// specifications' pull request of an item that needs one here before its
+/// tags are pushed. With none listed, every commit and every replace line is
+/// refused, and each pin names a release.
 ///
-/// - buildwarden-specs#18 (relay-control-plane-build-link), kept once it
-///   merges, with no tag (Jeff, 2026-12-14);
-/// - buildwarden-specs#20 (m5-truststore-endpoints, q1: Jeff, 2026-12-20),
-///   so that the truststore cases, GUEST-58 to GUEST-60, run in CI while
-///   the item is reviewed, until their tags are made;
-/// - buildwarden-specs#19 (m3-relay-host-mode), the harness's darwin start
-///   for a frames-link relay, at its head after its merge of #20 (the
-///   darwin start's 12 alias addresses, its servers below port 1024 bound
-///   above it, where pf redirects them; and the darwin frame pair's
-///   buffers, sized for bursts of frames, a refusal of which stops the
-///   start), until its tags are made;
-/// - buildwarden-specs' feat/m3-relay-unikernel (m3-relay-unikernel), the
-///   harness's `qemu` launcher with a frame link and on darwin, and the
-///   placeholders a unikernel's command line takes, until its tags are made.
-///
-/// The commit that moves the pins to tags deletes the list, with the
-/// allowance in `pin_problem` and its tests, and restores the refusal of
-/// every commit and every replace line.
-const INTERIM: [&str; 4] = [
-    "3619a2caaa74",
-    "b5e12a1f5e78",
-    "a97e5c2c083e",
-    "6bffa3e02f69",
-];
+/// An item that needs one adds it here, saying which pull request it is the
+/// head of; the commit that moves the pins to the tags takes it out again.
+const INTERIM: &[&str] = &[];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
 ///
-/// Until m2-relay-core's tags exist, a pin may instead name one commit of
-/// [`INTERIM`]: a module of the specifications repository at a
-/// pseudo-version of it, and a replace line that maps a module of it at a
-/// version to the same module at a pseudo-version of it, which is how a
-/// harness version the branch requires but that has no tag yet is resolved.
+/// A pin may instead name one commit of `listed`, which is [`INTERIM`]: a
+/// module of the specifications repository at a pseudo-version of it, and a
+/// replace line that maps a module of it at a version to the same module at
+/// a pseudo-version of it, which is how a harness version the branch requires
+/// but that has no tag yet is resolved.
 /// Every pseudo-version in a module names the same commit, so that a
 /// specification is never run with a harness of another commit. Any other
 /// commit is refused, as a release is asked for.
-fn pin_problem(suite: &str, go_mod: &str) -> Option<String> {
+fn pin_problem(suite: &str, go_mod: &str, listed: &[&str]) -> Option<String> {
     let mut block = "";
     let mut own = false;
     // The interim commit the module's first pseudo-version named.
     let mut interim: Option<String> = None;
     let mut one_commit = |commit: &str| -> Option<String> {
-        if !INTERIM.contains(&commit) {
+        if !listed.contains(&commit) {
             return Some(format!("names commit {commit}"));
         }
         match &interim {
@@ -872,11 +870,17 @@ require (
 )
 ";
 
+    /// Two commits as [`INTERIM`] lists them while an item needs one, so that
+    /// what a listed commit may do stays tested while the list is empty.
+    const LISTED: &[&str] = &["6bffa3e02f69", "a97e5c2c083e"];
+
     #[test]
     fn a_release_pin_passes() {
-        assert_eq!(pin_problem("relay-claim", PIN), None);
+        assert_eq!(pin_problem("relay-claim", PIN, &[]), None);
     }
 
+    // With no commit listed, as between items that need one, every commit is
+    // refused, in a requirement and in a replace line; a listed one passes.
     #[test]
     fn a_pseudo_version_fails_but_of_an_interim_commit() {
         for version in [
@@ -888,19 +892,25 @@ require (
                 "buildwarden-specs/relay-claim v0.1.0",
                 &format!("buildwarden-specs/relay-claim {version}"),
             );
-            let problem = pin_problem("relay-claim", &pin).unwrap();
+            let problem = pin_problem("relay-claim", &pin, LISTED).unwrap();
             assert!(problem.contains("a commit"), "{version}: {problem}");
-            for commit in INTERIM {
+            for commit in LISTED {
                 let interim = pin.replace("abcdef012345", commit);
-                assert_eq!(pin_problem("relay-claim", &interim), None, "{version}");
+                assert_eq!(
+                    pin_problem("relay-claim", &interim, LISTED),
+                    None,
+                    "{version}"
+                );
+                let problem = pin_problem("relay-claim", &interim, &[]).unwrap();
+                assert!(problem.contains("a commit"), "{version}: {problem}");
             }
         }
         let harness = PIN.replace(
             "conformance v0.1.0",
             "conformance v0.0.0-20261201120000-abcdef012345",
         );
-        assert!(pin_problem("relay-claim", &harness).is_some());
-        for commit in INTERIM {
+        assert!(pin_problem("relay-claim", &harness, LISTED).is_some());
+        for commit in LISTED {
             let pin = format!(
                 "{}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{commit}\n",
                 PIN.replace(
@@ -908,7 +918,14 @@ require (
                     &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{commit}")
                 )
             );
-            assert_eq!(pin_problem("relay-claim", &pin), None, "{commit}");
+            assert_eq!(pin_problem("relay-claim", &pin, LISTED), None, "{commit}");
+            // The replace line alone, over a released specification.
+            let replaced = pin.replace(
+                &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{commit}"),
+                "relay-claim v0.2.0-dev.2",
+            );
+            let problem = pin_problem("relay-claim", &replaced, &[]).unwrap();
+            assert!(problem.contains("a replace line"), "{commit}: {problem}");
         }
     }
 
@@ -917,7 +934,9 @@ require (
     // the second commit is in a require or in the replace line.
     #[test]
     fn interim_commits_mixed_in_one_module_fail() {
-        let [first, second, ..] = INTERIM;
+        let [first, second] = LISTED else {
+            panic!("two commits")
+        };
         let pin = PIN.replace(
             "relay-claim v0.1.0",
             &format!("relay-claim v0.2.0-dev.1.0.20261201120000-{first}"),
@@ -925,20 +944,20 @@ require (
         let replaced = format!(
             "{pin}\nreplace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261201120000-{second}\n"
         );
-        let problem = pin_problem("relay-claim", &replaced).unwrap();
+        let problem = pin_problem("relay-claim", &replaced, LISTED).unwrap();
         assert!(problem.contains("one commit"), "{problem}");
         let required = pin.replace(
             "conformance v0.1.0",
             &format!("conformance v0.3.0-dev.2.0.20261201120000-{second}"),
         );
-        let problem = pin_problem("relay-claim", &required).unwrap();
+        let problem = pin_problem("relay-claim", &required, LISTED).unwrap();
         assert!(problem.contains("one commit"), "{problem}");
     }
 
     #[test]
     fn a_pre_release_passes() {
         let pin = PIN.replace("relay-claim v0.1.0", "relay-claim v0.2.0-dev.3");
-        assert_eq!(pin_problem("relay-claim", &pin), None);
+        assert_eq!(pin_problem("relay-claim", &pin, &[]), None);
     }
 
     #[test]
@@ -952,7 +971,7 @@ require (
             "replace golang.org/x/net v0.57.0 => golang.org/x/net v0.0.0-20261201120000-abcdef012345\n",
         ] {
             let pin = format!("{PIN}\n{replace}");
-            let problem = pin_problem("relay-claim", &pin).unwrap();
+            let problem = pin_problem("relay-claim", &pin, LISTED).unwrap();
             assert!(problem.contains("replace"), "{problem}");
         }
     }
@@ -962,14 +981,14 @@ require (
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
         for suite in suites(&dir).unwrap() {
             let go_mod = std::fs::read_to_string(dir.join(&suite).join("go.mod")).unwrap();
-            assert_eq!(pin_problem(&suite, &go_mod), None, "{suite}");
+            assert_eq!(pin_problem(&suite, &go_mod, INTERIM), None, "{suite}");
         }
     }
 
     #[test]
     fn a_module_for_another_specification_fails() {
         assert!(
-            pin_problem("relay-guest-api", PIN)
+            pin_problem("relay-guest-api", PIN, &[])
                 .unwrap()
                 .contains("does not require")
         );

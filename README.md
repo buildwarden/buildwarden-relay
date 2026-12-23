@@ -4,8 +4,8 @@ The relay of [BuildWarden](https://github.com/buildwarden/buildwarden),
 rewritten in Rust. BuildWarden runs a build in an isolated environment whose
 only network path is the relay: it records every byte the build receives to a
 signed, tamper-evident ledger, and streams all of its outputs to a host-side
-collector. This repository will ship it as a native binary for each supported
-operating system and as a Hermit unikernel.
+collector. This repository ships it as a native binary for each supported
+operating system, and will as a Hermit unikernel.
 
 **Status:** `relay-core` holds the relay's behaviour over the kernel's network
 path: the claim, the ledger, the proxy and its TLS interception, the reserved
@@ -18,6 +18,19 @@ work is a milestone of BuildWarden's componentization program, whose design is
 `docs/program/componentization.md` in
 [buildwarden/buildwarden-ai-workflow](https://github.com/buildwarden/buildwarden-ai-workflow)
 (Track R).
+
+## Releases
+
+[Releases](https://github.com/buildwarden/buildwarden-relay/releases) carry the
+relay as one file for each platform, `relay_linux_amd64` and
+`relay_linux_arm64` (static; host, container and vm mode) and
+`relay_darwin_arm64` (host mode), and `relay-release.json`, which gives their
+sizes and digests and the specifications they implement, in the form of
+buildwarden-specs' `relay-release-forms`. A release's base location is
+`https://github.com/buildwarden/buildwarden-relay/releases/download/<tag>/`.
+Until the program lands in `main`, each is a pre-release.
+[`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing", says how one is made, and how
+to make one of your own build.
 
 ## Running the relay
 
