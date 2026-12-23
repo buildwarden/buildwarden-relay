@@ -45,10 +45,11 @@ const USAGE: &str = "usage: cargo xtask <command>
                         one given, from the Alpine release pins.toml
                         [appliance] names, to target/appliance/<arch>/
                         {vmlinuz,initramfs,manifest.json}
-  appliance check       boot the host architecture's appliance in qemu: a
-                        DHCP lease and the claim port, the stops with no
-                        DHCP server and with no claim token, and the power
-                        off when the relay exits
+  appliance check       hold the host architecture's appliance to its
+                        manifest.json, whose sha256 it prints, and boot it
+                        in qemu: a DHCP lease and the claim port, the stops
+                        with no DHCP server and with no claim token, and the
+                        power off when the relay exits
   appliance check-firewall
                         the init's firewall against appliance/firewall.nft,
                         as the kernel compiles each, and what it lets

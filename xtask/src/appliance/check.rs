@@ -1,6 +1,7 @@
-//! `cargo xtask appliance check`: boots the host architecture's appliance in
-//! qemu, unprivileged, and requires what the conformance suites, whose
-//! upstream link is static and whose relay serves on, do not see:
+//! `cargo xtask appliance check`: holds the host architecture's appliance,
+//! built here or taken from CI, to its manifest, then boots it in qemu,
+//! unprivileged, and requires what the conformance suites, whose upstream
+//! link is static and whose relay serves on, do not see:
 //!
 //! - by DHCP, a lease on eth1, and an answer on the claim port through it;
 //! - a relay that exits 1 powers the VM off;
@@ -17,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{FILES, dir, host_arch};
+use super::{dir, host_arch, sha256, verify};
 use crate::Result;
 
 const TOKEN: &str = "appliance-check";
@@ -34,11 +35,10 @@ const FAILING_CLAIM: &str = r#"{"collector_url":"https://collector.invalid","ups
 pub fn run(root: &Path) -> Result {
     let arch = host_arch()?;
     let dir = dir(root, arch);
-    if let Some(missing) = FILES.iter().find(|f| !dir.join(f).exists()) {
-        return Err(format!(
-            "target/appliance/{arch}/{missing} is not there: run `cargo xtask appliance build` first"
-        ));
-    }
+    let sum = verify(&dir, arch, sha256)?;
+    println!(
+        "appliance check: ok: the files are the ones manifest.json describes; its sha256 is {sum}"
+    );
     let accel = accelerator();
     println!("appliance check: {arch}, by {}", accel.1);
     let machine = Machine {

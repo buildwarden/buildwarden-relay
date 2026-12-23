@@ -20,7 +20,8 @@
 //! needs: the image holds names that differ in case alone, which macOS's
 //! file system cannot.
 //!
-//! `appliance check` boots it ([`check`]), and `appliance check-firewall`
+//! `appliance check` holds the files to their manifest and boots them
+//! ([`check`]), wherever they were built, and `appliance check-firewall`
 //! holds the init's rules to appliance/firewall.nft ([`firewall`]).
 //!
 //! `appliance update` rewrites the `[appliance]` pins to Alpine's latest
@@ -656,6 +657,61 @@ struct Built<'a> {
     files: &'a [File],
 }
 
+/// The manifest's last words, without which it was cut short.
+const MANIFEST_END: &str = "  }\n}\n";
+
+/// The manifest's words for its architecture, which [`verify`] looks for.
+fn arch_entry(arch: &str) -> String {
+    format!(r#""arch": "{arch}""#)
+}
+
+/// The manifest's words for one of the two files, which [`verify`] looks for.
+fn file_entry(file: &str, size: u64, sha256: &str) -> String {
+    format!(
+        r#""file": "{file}",
+    "size": {size},
+    "sha256": "{sha256}""#
+    )
+}
+
+/// Holds the appliance of `arch` in `dir` to the manifest beside it, and
+/// returns the manifest's own sha256. The files may come from another
+/// machine's build, so a missing one, one of another build and one cut
+/// short are each refused by name. The manifest is this file's own writing
+/// ([`manifest`]), so its words are looked for and not parsed.
+fn verify(dir: &Path, arch: &str, sha256: impl Fn(&Path) -> Result<String>) -> Result<String> {
+    let at = |name: &str| format!("target/appliance/{arch}/{name}");
+    if let Some(missing) = FILES.iter().find(|f| !dir.join(f).is_file()) {
+        return Err(format!(
+            "{} is not there: take the three files of CI's artifact appliance-{arch} (CONTRIBUTING.md, \"The appliance\"), or run `cargo xtask appliance build`",
+            at(missing)
+        ));
+    }
+    let path = dir.join("manifest.json");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read {}: {e}", at("manifest.json")))?;
+    if !text.contains(&arch_entry(arch)) || !text.ends_with(MANIFEST_END) {
+        return Err(format!(
+            "{} is not the whole manifest of an {arch} appliance",
+            at("manifest.json")
+        ));
+    }
+    for name in ["vmlinuz", "initramfs"] {
+        let file = dir.join(name);
+        let size = std::fs::metadata(&file)
+            .map_err(|e| format!("cannot read {}: {e}", at(name)))?
+            .len();
+        let sum = sha256(&file)?;
+        if !text.contains(&file_entry(name, size, &sum)) {
+            return Err(format!(
+                "{} is not the file the manifest.json beside it describes: it has {size} bytes and the sha256 {sum}; the three files are of one build, so take or build all three again",
+                at(name)
+            ));
+        }
+    }
+    sha256(&path)
+}
+
 /// The appliance's manifest: every key always there. No string in it needs
 /// escaping: `release::version` and the pins hold no quote, backslash or
 /// control character, and the paths are the build's own.
@@ -676,12 +732,10 @@ fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<Strin
         .collect::<Result<_>>()?;
     Ok(format!(
         r#"{{
-  "arch": "{arch}",
+  {arch},
   "distribution": {{ "name": "Alpine Linux", "release": "{release}" }},
   "kernel": {{
-    "file": "vmlinuz",
-    "size": {kernel_size},
-    "sha256": "{kernel}",
+    {kernel},
     "package": "linux-virt",
     "version": "{linux}",
     "source": {{
@@ -693,27 +747,21 @@ fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<Strin
     "unpacked": {unpacked}
   }},
   "initramfs": {{
-    "file": "initramfs",
-    "size": {initramfs_size},
-    "sha256": "{initramfs}",
+    {initramfs},
     "directories": ["{directories}"],
     "files": [
 {files}
     ]
-  }}
-}}
-"#,
-        arch = b.pins.name,
+{MANIFEST_END}"#,
+        arch = arch_entry(&b.pins.name),
         release = b.pins.alpine,
-        kernel_size = b.kernel.len(),
-        kernel = digest(b.kernel)?,
+        kernel = file_entry("vmlinuz", b.kernel.len() as u64, &digest(b.kernel)?),
         linux = b.linux,
         url = b.pins.netboot.url,
         tarball = b.pins.netboot.sha256,
         shipped = digest(b.shipped)?,
         unpacked = b.unpacked,
-        initramfs_size = b.initramfs.len(),
-        initramfs = digest(b.initramfs)?,
+        initramfs = file_entry("initramfs", b.initramfs.len() as u64, &digest(b.initramfs)?),
         directories = DIRECTORIES.join(r#"", ""#),
         files = files.join(",\n"),
     ))
@@ -1321,6 +1369,86 @@ kernel/drivers/net/virtio_net.ko:
             sum(&archive).unwrap()
         )));
         assert!(text.contains(&format!("\"path_sha256\": \"{}\"", sum(b"zboot").unwrap())));
+    }
+
+    /// A file's sum for the tests of [`verify`], which needs no tool of the
+    /// host's: its bytes as text.
+    fn text_of(path: &Path) -> Result<String> {
+        std::fs::read_to_string(path).map_err(|e| e.to_string())
+    }
+
+    /// An appliance as `build` writes it, in a directory of its own.
+    fn written(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = manifest(
+            &Built {
+                pins: &arch("aarch64", "3.25.0", SHA_A),
+                linux: "6.18.1-0-virt",
+                shipped: b"zboot",
+                unpacked: true,
+                kernel: b"image",
+                initramfs: b"archive",
+                files: &files(),
+            },
+            |data| Ok(String::from_utf8_lossy(data).into_owned()),
+        )
+        .unwrap();
+        for (file, data) in FILES
+            .into_iter()
+            .zip([&b"image"[..], b"archive", text.as_bytes()])
+        {
+            std::fs::write(dir.join(file), data).unwrap();
+        }
+        dir
+    }
+
+    // An image built elsewhere is booted only as its build left it: a file
+    // gone, changed at the same size, cut short, or beside another
+    // architecture's manifest is refused, and the refusal names it.
+    #[test]
+    fn an_appliance_unlike_its_manifest_is_refused_by_name() {
+        let dir = written("appliance-verify");
+        assert_eq!(
+            verify(&dir, "aarch64", text_of),
+            text_of(&dir.join("manifest.json"))
+        );
+        for (file, good, bad) in [
+            ("vmlinuz", &b"image"[..], &b"imagf"[..]),
+            ("initramfs", b"archive", b"archiv"),
+        ] {
+            std::fs::write(dir.join(file), bad).unwrap();
+            let err = verify(&dir, "aarch64", text_of).unwrap_err();
+            assert!(
+                err.starts_with(&format!("target/appliance/aarch64/{file} is not the file")),
+                "{err}"
+            );
+            std::fs::write(dir.join(file), good).unwrap();
+        }
+        let err = verify(&dir, "x86_64", text_of).unwrap_err();
+        assert!(
+            err.contains("manifest.json is not the whole manifest of an x86_64 appliance"),
+            "{err}"
+        );
+        let whole = std::fs::read(dir.join("manifest.json")).unwrap();
+        std::fs::write(dir.join("manifest.json"), &whole[..whole.len() - 3]).unwrap();
+        let err = verify(&dir, "aarch64", text_of).unwrap_err();
+        assert!(
+            err.contains("manifest.json is not the whole manifest of an aarch64 appliance"),
+            "{err}"
+        );
+        std::fs::write(dir.join("manifest.json"), whole).unwrap();
+        for file in FILES {
+            let data = std::fs::read(dir.join(file)).unwrap();
+            std::fs::remove_file(dir.join(file)).unwrap();
+            let err = verify(&dir, "aarch64", text_of).unwrap_err();
+            assert!(
+                err.starts_with(&format!("target/appliance/aarch64/{file} is not there")),
+                "{err}"
+            );
+            std::fs::write(dir.join(file), data).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
