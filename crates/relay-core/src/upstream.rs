@@ -4,11 +4,13 @@
 //! 10 s to connect, and TLS under the claim's roots with 10 s for the
 //! handshake (O3).
 //!
-//! With a build link every address inside it is refused, the relay's own
-//! included; in host mode, which runs on the host's own network, every
-//! loopback, unspecified, private, link-local and cloud metadata address
-//! besides; in container mode nothing is (the driver's to bound). A claim with no upstream roots refuses every upstream TLS
-//! connection.
+//! With a build link (vm and host mode) every address inside it is refused,
+//! the relay's own included, and every loopback, unspecified, private,
+//! link-local and cloud metadata address besides, but one that the claim's
+//! `upstream_allow` lists; in container mode nothing is (the driver's to
+//! bound). The rule is of the build's connections: the relay's own, to its
+//! resolvers and to a `collector_url` ([`Resolving`]), are not held to it. A
+//! claim with no upstream roots refuses every upstream TLS connection.
 //!
 //! Each connection opened is logged: the host, the address and port, and
 //! over TLS the version, group and suite of a handshake whose certificate
@@ -35,44 +37,59 @@ pub const CONNECT_TIME: Duration = Duration::from_secs(10);
 /// How long a TLS handshake has, on either side (O3).
 pub const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 
-/// What the relay refuses to connect to.
+/// What the relay refuses to connect to on the build's behalf (GUEST-46).
 #[derive(Clone, Debug, Default)]
 pub struct Egress {
     /// The build link's network and prefix length, every address inside
-    /// which is refused.
+    /// which is refused whatever `allow` lists. With none (container mode)
+    /// no address is refused.
     pub link: Option<(Ipv4Addr, u8)>,
-    /// Whether the relay runs on the host's own network (host mode, on a
-    /// frame link): it then refuses the addresses of [`host_refused`]
-    /// besides (GUEST-46). False for a unikernel, whose frame link is a
-    /// VM's (vm mode).
-    pub frames: bool,
+    /// The claim's exceptions to the ranges (CLAIM-56), each a network and
+    /// its prefix length.
+    pub allow: Vec<(Ipv4Addr, u8)>,
+}
+
+/// Why an address is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It lies inside the build link.
+    Link,
+    /// It is in one of the ranges, and no exception lists it.
+    Range,
 }
 
 impl Egress {
-    /// Whether `addr` is refused.
+    /// Whether `addr` is refused, and why. An IPv4 address mapped into IPv6
+    /// is held to the IPv4 rule.
     #[must_use]
-    pub fn refuses(&self, addr: IpAddr) -> bool {
-        let in_link = match (addr, &self.link) {
-            (IpAddr::V4(v4), Some((network, len))) => crate::claim::inside(*network, *len, v4),
-            _ => false,
-        };
-        in_link || (self.frames && host_refused(addr))
+    pub fn refuses(&self, addr: IpAddr) -> Option<Refused> {
+        let (network, len) = self.link?;
+        let addr = addr.to_canonical();
+        if let IpAddr::V4(v4) = addr {
+            let holds = |&(network, len): &(Ipv4Addr, u8)| crate::claim::inside(network, len, v4);
+            if holds(&(network, len)) {
+                return Some(Refused::Link);
+            }
+            if self.allow.iter().any(holds) {
+                return None;
+            }
+        }
+        in_ranges(addr).then_some(Refused::Range)
     }
 }
 
-/// The cloud metadata addresses a frame link refuses besides the ranges
-/// (GUEST-46); 169.254.169.254 is link-local too.
+/// The cloud metadata addresses refused besides the ranges (GUEST-46);
+/// 169.254.169.254 is link-local too.
 const METADATA: [Ipv4Addr; 2] = [
     Ipv4Addr::new(169, 254, 169, 254),
     Ipv4Addr::new(100, 100, 100, 200),
 ];
 
-/// Whether a relay on a frame link refuses `addr` whatever its build link
-/// (GUEST-46): a loopback, unspecified, private (RFC 1918, RFC 4193),
-/// link-local unicast or link-local multicast address, or a cloud metadata
-/// address. An IPv4 address mapped into IPv6 is held to the IPv4 rule.
-#[must_use]
-pub fn host_refused(addr: IpAddr) -> bool {
+/// Whether `addr`, which is no IPv4 address mapped into IPv6, is one a relay
+/// with a build link refuses but for an exception (GUEST-46): a loopback,
+/// unspecified, private (RFC 1918, RFC 4193), link-local unicast or
+/// link-local multicast address, or a cloud metadata address.
+fn in_ranges(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(v4) => {
             v4.is_loopback()
@@ -82,16 +99,13 @@ pub fn host_refused(addr: IpAddr) -> bool {
                 || crate::claim::inside(Ipv4Addr::new(224, 0, 0, 0), 24, v4)
                 || METADATA.contains(&v4)
         }
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => host_refused(IpAddr::V4(v4)),
-            None => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_unique_local()
-                    || v6.is_unicast_link_local()
-                    || link_local_multicast(v6)
-            }
-        },
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || link_local_multicast(v6)
+        }
     }
 }
 
@@ -138,8 +152,15 @@ impl Connector {
             (true, None) => return Err("the claim gave no upstream roots".into()),
         };
         let addrs = self.resolver.lookup(host).await?;
-        if let Some(refused) = addrs.iter().find(|a| self.egress.refuses(**a)) {
-            return Err(format!("{host} resolves to {refused}, which is refused"));
+        for addr in &addrs {
+            let why = match self.egress.refuses(*addr) {
+                None => continue,
+                Some(Refused::Link) => "",
+                Some(Refused::Range) => {
+                    ": a private or local address that upstream_allow does not list"
+                }
+            };
+            return Err(format!("{host} resolves to {addr}, which is refused{why}"));
         }
         let mut stream = None;
         let mut why = format!("{host} has no address");

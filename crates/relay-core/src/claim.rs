@@ -1,5 +1,5 @@
 //! The claim's body, read and checked (`relay-claim` CLAIM-17 to CLAIM-33,
-//! CLAIM-52, CLAIM-53, CLAIM-55), as a pure function of the body, the
+//! CLAIM-52, CLAIM-53, CLAIM-55, CLAIM-56), as a pure function of the body, the
 //! relay's mode and whether its tunnel is open.
 //!
 //! The body is decoded strictly (N7): member names match case, no member is
@@ -48,7 +48,7 @@ pub enum Mode {
 pub enum Refusal {
     /// `400 invalid claim: ` (CLAIM-18 and the field rules).
     Invalid(String),
-    /// `400 claim refused: ` (CLAIM-32, CLAIM-40, CLAIM-49).
+    /// `400 claim refused: ` (CLAIM-32, CLAIM-40, CLAIM-49, CLAIM-56).
     Refused(String),
     /// `500 relay start failed: ` (CLAIM-50): the relay is then spent.
     StartFailed(String),
@@ -161,10 +161,14 @@ pub struct Claim {
     pub upstream_dns: Vec<Ipv4Addr>,
     /// How long the build may run, in seconds (CLAIM-55).
     pub build_timeout_seconds: Option<u64>,
+    /// The exceptions to the addresses the relay refuses upstream, each a
+    /// network and its prefix length, an address with 32 (CLAIM-56); empty
+    /// when the claim gives none.
+    pub upstream_allow: Vec<(Ipv4Addr, u8)>,
 }
 
 /// The members of the claim, in the order the rules look at them.
-const MEMBERS: [&str; 8] = [
+const MEMBERS: [&str; 9] = [
     "collector_url",
     "collector_token",
     "capture_mode",
@@ -173,6 +177,7 @@ const MEMBERS: [&str; 8] = [
     "build_link",
     "upstream_dns",
     "build_timeout_seconds",
+    "upstream_allow",
 ];
 
 /// Reads a claim's body, for a relay in `mode` whose tunnel is open or not.
@@ -233,6 +238,11 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
             invalid("build_timeout_seconds: not a positive integer of seconds".into())
         })?),
     };
+    let upstream_allow = match fields.get("upstream_allow") {
+        None => Vec::new(),
+        Some(v) => upstream_allow(v, build_link.as_ref())
+            .map_err(|why| invalid(format!("upstream_allow: {why}")))?,
+    };
 
     let refused = |why: &str| Refusal::Refused(why.into());
     let Some(upstream_dns) = upstream_dns else {
@@ -242,6 +252,9 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
     };
     if mode == Mode::Container && build_link.is_some() {
         return Err(refused("build_link: container mode does not take one"));
+    }
+    if mode == Mode::Container && !upstream_allow.is_empty() {
+        return Err(refused("upstream_allow: container mode does not take one"));
     }
     if mode == Mode::Host && build_link.is_none() {
         return Err(refused("build_link: host mode needs one"));
@@ -271,6 +284,7 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
         build_link,
         upstream_dns,
         build_timeout_seconds,
+        upstream_allow,
     })
 }
 
@@ -545,6 +559,17 @@ pub fn network(addr: Ipv4Addr, len: u8) -> Ipv4Addr {
     Ipv4Addr::from(u32::from(addr) & mask(len))
 }
 
+/// The IPv4 address and prefix length of a network in CIDR form, its host
+/// bits as given.
+fn cidr(text: &str) -> Option<(Ipv4Addr, u8)> {
+    let (addr, len) = text.split_once('/')?;
+    if len.len() > 2 || !len.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let len = len.parse().ok().filter(|&l| l <= 32)?;
+    Some((addr.parse().ok()?, len))
+}
+
 /// Whether `addr` lies inside `network`/`len`, `network` holding no host
 /// bits.
 #[must_use]
@@ -576,16 +601,7 @@ fn build_link(value: &Value) -> Result<BuildLink, String> {
             ));
         }
     };
-    let (network, len) = prefix
-        .split_once('/')
-        .and_then(|(a, l)| {
-            let len: u8 = if l.len() <= 2 && l.bytes().all(|b| b.is_ascii_digit()) {
-                l.parse().ok()?
-            } else {
-                return None;
-            };
-            Some((a.parse::<Ipv4Addr>().ok()?, len))
-        })
+    let (network, len) = cidr(&prefix)
         .ok_or_else(|| format!("prefix \"{prefix}\" is not an IPv4 network in CIDR form"))?;
     if !(8..=30).contains(&len) {
         return Err(format!(
@@ -647,6 +663,56 @@ fn upstream_dns(value: &Value, link: Option<&BuildLink>) -> Result<Vec<Ipv4Addr>
             return Err(format!("[{i}] {addr} is inside the build_link"));
         }
         out.push(addr);
+    }
+    Ok(out)
+}
+
+/// The networks an exception may lie in: the private and link-local ones, and
+/// the cloud metadata address outside them (CLAIM-56).
+const EXCEPTABLE: [(Ipv4Addr, u8); 5] = [
+    (Ipv4Addr::new(10, 0, 0, 0), 8),
+    (Ipv4Addr::new(172, 16, 0, 0), 12),
+    (Ipv4Addr::new(192, 168, 0, 0), 16),
+    (Ipv4Addr::new(169, 254, 0, 0), 16),
+    (Ipv4Addr::new(100, 100, 100, 200), 32),
+];
+
+/// The exceptions of `upstream_allow` (CLAIM-56), whatever the relay's mode.
+fn upstream_allow(value: &Value, link: Option<&BuildLink>) -> Result<Vec<(Ipv4Addr, u8)>, String> {
+    let Value::Array(entries) = value else {
+        return Err(format!("{} where a list is required", value.kind()));
+    };
+    if entries.is_empty() {
+        return Err("the list is empty".into());
+    }
+    let mut out = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let Value::String(text) = entry else {
+            return Err(format!(
+                "[{i}]: {} where a string is required",
+                entry.kind()
+            ));
+        };
+        let (addr, len) = text
+            .parse()
+            .ok()
+            .map(|addr| (addr, 32))
+            .or_else(|| cidr(text))
+            .ok_or_else(|| format!("[{i}] \"{text}\" is not an IPv4 address or network"))?;
+        if network(addr, len) != addr {
+            return Err(format!("[{i}] \"{text}\" is not its own network address"));
+        }
+        let within =
+            |outer: Ipv4Addr, outer_len: u8| len >= outer_len && inside(outer, outer_len, addr);
+        if !EXCEPTABLE.iter().any(|&(outer, l)| within(outer, l)) {
+            return Err(format!(
+                "[{i}] \"{text}\" is not a private or link-local address"
+            ));
+        }
+        if link.is_some_and(|l| within(l.network, l.len)) {
+            return Err(format!("[{i}] \"{text}\" is inside the build_link"));
+        }
+        out.push((addr, len));
     }
     Ok(out)
 }

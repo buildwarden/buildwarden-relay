@@ -89,8 +89,9 @@ What is logged:
   - the resolvers ("from the claim");
   - the upstream roots, as a count plus each root's SHA-256 fingerprint, or `upstream TLS off (upstream_ca_certs null)`;
   - the relay's address and build link;
+  - the addresses the claim excepts from what the relay refuses upstream, `upstream exceptions: <address or network>, ...`, or `upstream exceptions: none`;
   - the CA's algorithm, dates and fingerprint.
-- Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause.
+- Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause; for an address the relay refuses, `<host> resolves to <address>, which is refused`, followed, when it is outside the build link, by `: a private or local address that upstream_allow does not list`.
 - Each handshake refused on 443: no SNI, or past the CA's not-after (once).
 - Each resolver that times out or fails. Each collector failure, once per request; an input the collector answers 404 is absent, not failed. A failed ledger stream, as an error.
 - At completion: the exit code, and whether the ledger and the completion were delivered.
@@ -120,10 +121,24 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
   them is answered with a RST. A connection the relay has closed waits at
   most 60 s for its peer to finish. A frame the socket cannot take for the
   moment (`EAGAIN`, `ENOBUFS`) is dropped, as a lossy link drops it.
-  Upstream, the relay refuses loopback, unspecified, private (RFC 1918,
-  RFC 4193) and link-local addresses, and 169.254.169.254 and
-  100.100.100.200 (GUEST-46).
 - The environment gives the low ports, and `CAP_NET_ADMIN` in vm mode (FORM-36).
+
+## Upstream
+
+In vm and host mode, whatever form the relay takes (the binary, the
+appliance, the unikernel), it answers `502 upstream unreachable` to a request
+for an address inside its build link, and for a loopback, unspecified,
+private (RFC 1918, RFC 4193) or link-local address, 169.254.169.254 or
+100.100.100.200 (GUEST-46). A name is refused when any address it resolves to
+is. A build that needs one, such as a mirror on the host's LAN, is claimed
+with it in `upstream_allow` (CLAIM-56), which opens every port of the
+addresses it lists: list the mirror's own address, not its network, which can
+hold the host too. The build link is never opened. With no exception in the
+claim there is none: not for a resolver of `upstream_dns` or the host of a
+`collector_url`, which the relay itself reaches at any address.
+
+In container mode the relay refuses no address: what its container may reach
+is its launcher's to bound.
 
 ## Claim replies the relay words (the prefixes are the spec's)
 
@@ -136,7 +151,13 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 400 invalid claim: not a tunnel upgrade
 400 invalid claim: not received in time
 400 claim refused: upstream_dns is absent and the relay has no resolver configuration
+400 invalid claim: upstream_allow: the list is empty
+400 invalid claim: upstream_allow: [<i>] "<entry>" is not an IPv4 address or network
+400 invalid claim: upstream_allow: [<i>] "<entry>" is not its own network address
+400 invalid claim: upstream_allow: [<i>] "<entry>" is not a private or link-local address
+400 invalid claim: upstream_allow: [<i>] "<entry>" is inside the build_link
 400 claim refused: build_link: container mode does not take one
+400 claim refused: upstream_allow: container mode does not take one
 400 claim refused: build_link: host mode needs one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
 400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
@@ -251,8 +272,7 @@ stopped.
 
 It is a vm-mode relay on a frame link of its own. It takes a claim's
 `build_link` and refuses one without it (CLAIM-38), and serves the link as
-host mode does (Ports, above). Upstream it refuses the build link's prefix
-alone: private addresses are reachable, as from the appliance. It holds at
+host mode does (Ports, above). It holds at
 most 256 upstream connections, and 64 exchanges with resolvers, at once; past
 either, the next waits for its turn. An attempt to connect that nobody
 answers counts among the 256 until the relay gives it up, after 10 s.

@@ -1,9 +1,9 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 h1:OSitSqO0cY8HNqin9P2FXWJZKPCxA/xsfO0PmdR2d6Y=
-github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
-github.com/buildwarden/buildwarden-specs/relay-guest-api v0.2.0-dev.1 h1:fZiOMk0sJFlcjf/s4pNXTCFEDs0U2f3CxXAiXkqPevI=
-github.com/buildwarden/buildwarden-specs/relay-guest-api v0.2.0-dev.1/go.mod h1:58zyPRbZWY//csuFfhsgMgmBtNDJXJamXDnT/9MDYUc=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3.0.20261223205937-f6b57ed9b23b h1:0ErbGKL6TTCOBNNZ60vQIBMuFCpp4HYNWlR1qqK2ThQ=
+github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3.0.20261223205937-f6b57ed9b23b/go.mod h1:5TbwBNDV0DIr9sFOVtAJOEDcwq7XE9RI0hoI+kjXnVw=
+github.com/buildwarden/buildwarden-specs/relay-guest-api v0.2.0-dev.1.0.20261223205937-f6b57ed9b23b h1:hfmTuK8f61FtgJ/cbCGh0e1WlKee/+Xs+fF/rK/0Rmg=
+github.com/buildwarden/buildwarden-specs/relay-guest-api v0.2.0-dev.1.0.20261223205937-f6b57ed9b23b/go.mod h1:sQR/5/jRCZqwvOh3y4bh5atjZWLzVFrRFRotSbAglUI=
 github.com/dlclark/regexp2 v1.11.0 h1:G/nrcoOa7ZXlpoa/91N3X7mM3r8eIlMBBJZvsz/mxKI=
 github.com/dlclark/regexp2 v1.11.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=

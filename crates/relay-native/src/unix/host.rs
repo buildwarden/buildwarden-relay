@@ -43,7 +43,6 @@ impl Platform for Host {
             Ok(Segment {
                 relay: link.relay,
                 link: Some((link.network, link.len)),
-                frames: true,
             })
         })
     }

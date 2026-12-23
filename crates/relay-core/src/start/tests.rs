@@ -47,21 +47,21 @@ impl DatagramDialer for NoDatagrams {
 struct Fake {
     dialer: Arc<dyn Dialer>,
     refuse: bool,
+    link: Option<(Ipv4Addr, u8)>,
     services: Mutex<Option<Services>>,
     log: Arc<Lines>,
 }
 
 impl Platform for Fake {
     fn configure<'a>(&'a self, _: &'a Claim) -> BoxFuture<'a, Result<Segment, Refusal>> {
-        let refuse = self.refuse;
+        let (refuse, link) = (self.refuse, self.link);
         Box::pin(async move {
             if refuse {
                 Err(Refusal::Refused("build_link: in use".into()))
             } else {
                 Ok(Segment {
                     relay: Ipv4Addr::new(10, 0, 0, 1),
-                    link: None,
-                    frames: false,
+                    link,
                 })
             }
         })
@@ -107,6 +107,7 @@ fn claim() -> Claim {
         build_link: None,
         upstream_dns: vec![Ipv4Addr::new(192, 0, 2, 53)],
         build_timeout_seconds: None,
+        upstream_allow: Vec::new(),
     }
 }
 
@@ -151,6 +152,7 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         let platform = Arc::new(Fake {
             dialer: Arc::new(Memory(tx)),
             refuse: false,
+            link: None,
             services: Mutex::new(None),
             log: Arc::default(),
         });
@@ -171,20 +173,21 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         // The log says how the claim was read, and holds no token.
         let lines = platform.log.lines();
         assert_eq!(
-            lines[..4],
+            lines[..5],
             [
                 "Info claimed: collector 192.0.2.80:80, capture none",
                 "Info resolvers from the claim: 192.0.2.53",
                 "Info upstream TLS off (upstream_ca_certs null)",
                 "Info relay address 10.0.0.1, build link none",
+                "Info upstream exceptions: none",
             ]
         );
         assert!(
-            lines[4].starts_with("Info CA: ECDSA P-256, valid "),
+            lines[5].starts_with("Info CA: ECDSA P-256, valid "),
             "{}",
-            lines[4]
+            lines[5]
         );
-        assert_eq!(lines.len(), 5);
+        assert_eq!(lines.len(), 6);
 
         // The services answer: the control plane's health.
         let services = platform.services.lock().unwrap().take().unwrap();
@@ -201,6 +204,47 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
     });
 }
 
+/// The refused ranges are for the build's connections alone: a relay whose
+/// build link has it refuse 10.1.2.3 still reaches its collector there, with
+/// no exception for it. The log names the exceptions the claim gave.
+#[test]
+fn a_collector_url_at_a_private_address_needs_no_exception() {
+    runtime().block_on(async {
+        let (tx, streams) = mpsc::unbounded_channel();
+        let seen = collector(streams);
+        let platform = Arc::new(Fake {
+            dialer: Arc::new(Memory(tx)),
+            refuse: false,
+            link: Some((Ipv4Addr::new(10, 0, 0, 0), 30)),
+            services: Mutex::new(None),
+            log: Arc::default(),
+        });
+        let mut claim = claim();
+        claim.collector = Collector::Url(CollectorUrl {
+            host: "10.1.2.3".into(),
+            port: 80,
+            base_path: String::new(),
+        });
+        claim.upstream_allow = vec![
+            (Ipv4Addr::new(10, 20, 0, 80), 32),
+            (Ipv4Addr::new(192, 168, 7, 0), 24),
+        ];
+        Start::new(Arc::clone(&platform) as Arc<dyn Platform>)
+            .start(claim, None)
+            .await
+            .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        let lines = platform.log.lines();
+        assert_eq!(
+            lines[3..5],
+            [
+                "Info relay address 10.0.0.1, build link 10.0.0.0/30",
+                "Info upstream exceptions: 10.20.0.80, 192.168.7.0/24",
+            ]
+        );
+    });
+}
+
 #[test]
 fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
     runtime().block_on(async {
@@ -209,6 +253,7 @@ fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
         let platform = Arc::new(Fake {
             dialer: Arc::new(Memory(tx)),
             refuse: true,
+            link: None,
             services: Mutex::new(None),
             log: Arc::default(),
         });
@@ -223,6 +268,7 @@ fn a_platform_refusal_is_a_400_and_nothing_reaches_the_collector() {
         let platform = Arc::new(Fake {
             dialer: Arc::new(Memory(tx)),
             refuse: false,
+            link: None,
             services: Mutex::new(None),
             log: Arc::default(),
         });

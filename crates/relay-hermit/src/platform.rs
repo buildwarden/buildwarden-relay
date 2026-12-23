@@ -71,8 +71,6 @@ fn segment(link: Option<BuildLink>, upstream: Upstream) -> Result<(BuildLink, Se
         Segment {
             relay: link.relay,
             link: Some((link.network, link.len)),
-            // The upstream network is the VM's, not the host's (GUEST-46).
-            frames: false,
         },
     ))
 }
@@ -213,13 +211,12 @@ mod tests {
     }
 
     #[test]
-    fn any_other_prefix_is_the_segment_with_private_addresses_allowed_upstream() {
+    fn any_other_prefix_is_the_segment() {
         assert_eq!(
             claim(Some(&link("10.20.31", 24)), UPSTREAM).unwrap(),
             Segment {
                 relay: Ipv4Addr::new(10, 20, 31, 1),
                 link: Some((Ipv4Addr::new(10, 20, 31, 0), 24)),
-                frames: false,
             }
         );
     }

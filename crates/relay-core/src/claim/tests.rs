@@ -370,6 +370,80 @@ fn refuses_upstream_dns_that_breaks_a_rule() {
     );
 }
 
+/// CLAIM-56: every entry lies wholly inside a private or link-local network
+/// or is the metadata address outside them, and none inside the build link.
+#[test]
+fn reads_upstream_allow_and_refuses_an_entry_that_breaks_a_rule() {
+    for (entry, why) in [
+        ("mirror.example", "is not an IPv4 address or network"),
+        ("10.20.0.80:443", "is not an IPv4 address or network"),
+        ("fd00::1", "is not an IPv4 address or network"),
+        ("::ffff:10.20.0.80", "is not an IPv4 address or network"),
+        ("10.20.0.0/33", "is not an IPv4 address or network"),
+        ("10.20.0.0/", "is not an IPv4 address or network"),
+        ("10.20.0.1/24", "is not its own network address"),
+        ("203.0.113.1", "is not a private or link-local address"),
+        ("0.0.0.0/0", "is not a private or link-local address"),
+        ("10.0.0.0/7", "is not a private or link-local address"),
+        ("172.0.0.0/11", "is not a private or link-local address"),
+        ("192.168.0.0/15", "is not a private or link-local address"),
+        ("169.254.0.0/15", "is not a private or link-local address"),
+        ("100.100.100.0/24", "is not a private or link-local address"),
+        ("127.0.0.1", "is not a private or link-local address"),
+        ("0.0.0.0", "is not a private or link-local address"),
+        ("224.0.0.251", "is not a private or link-local address"),
+    ] {
+        invalid(
+            &with("upstream_allow", &format!(r#"["10.20.0.80","{entry}"]"#)),
+            &format!(r#"upstream_allow: [1] "{entry}" {why}"#),
+        );
+    }
+    invalid(&with("upstream_allow", "[]"), "upstream_allow: the list is");
+    invalid(
+        &with("upstream_allow", r#""10.20.0.80""#),
+        "upstream_allow: a string where a list is required",
+    );
+    invalid(
+        &with("upstream_allow", "[7]"),
+        "upstream_allow: [0]: a number where a string is required",
+    );
+
+    let linked = |list: &str| {
+        let mut m = base();
+        m.push((
+            "build_link",
+            r#"{"prefix":"10.100.0.0/29","relay":"10.100.0.1","guest":"10.100.0.2"}"#.into(),
+        ));
+        m.push(("upstream_allow", list.into()));
+        body(&m)
+    };
+    for inside in ["10.100.0.2", "10.100.0.0/29", "10.100.0.4/30"] {
+        invalid(
+            &linked(&format!(r#"["{inside}"]"#)),
+            &format!(r#"upstream_allow: [0] "{inside}" is inside the build_link"#),
+        );
+    }
+    // An entry that contains the build link is taken: the link stays refused
+    // where the relay dials (Egress).
+    let claim = read(
+        &linked(r#"["10.0.0.0/8","192.168.7.0/24","169.254.169.254","100.100.100.200/32"]"#),
+        Mode::Vm,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        claim.upstream_allow,
+        [
+            (Ipv4Addr::new(10, 0, 0, 0), 8),
+            (Ipv4Addr::new(192, 168, 7, 0), 24),
+            (Ipv4Addr::new(169, 254, 169, 254), 32),
+            (Ipv4Addr::new(100, 100, 100, 200), 32),
+        ]
+    );
+    let none = read(&body(&base()), Mode::Vm, true).unwrap();
+    assert_eq!(none.upstream_allow, []);
+}
+
 #[test]
 fn refuses_a_build_timeout_that_is_not_a_positive_integer() {
     for value in ["0", "-1", "1.5", "1e3", "\"60\"", "18446744073709551616"] {
@@ -400,6 +474,28 @@ fn refuses_what_the_mode_cannot_apply() {
         "claim refused: build_link: container mode does not take one"
     );
     assert!(read(&link, Mode::Host, true).is_ok());
+    // A container-mode relay refuses no address, so an exception would have
+    // no effect there; a broken one is invalid in that mode too.
+    assert_eq!(
+        read(
+            &with("upstream_allow", r#"["10.20.0.80"]"#),
+            Mode::Container,
+            true
+        )
+        .unwrap_err()
+        .to_string(),
+        "claim refused: upstream_allow: container mode does not take one"
+    );
+    assert!(
+        read(
+            &with("upstream_allow", r#"["8.8.8.8"]"#),
+            Mode::Container,
+            true
+        )
+        .unwrap_err()
+        .to_string()
+        .starts_with("invalid claim: upstream_allow: ")
+    );
 }
 
 #[test]
