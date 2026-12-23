@@ -3,6 +3,7 @@
 //! gate and CI's `gate` job run it, and a contributor runs it before pushing.
 
 mod appliance;
+mod bench;
 mod cmd;
 mod conformance;
 mod fixtures;
@@ -12,6 +13,7 @@ mod pins;
 mod relay;
 mod release;
 mod sources;
+mod unikernel;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -30,7 +32,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
                         dependencies, the toolchain, clippy and cargo
-                        configuration, and parity/'s pins;
+                        configuration, and parity/'s and bench/'s
+                        pins;
                         --online also checks the forks' tags and the Hermit
                         channel against hermit-rs
   lint-sources          scan crates/*/src for filesystem, process and unsafe
@@ -46,16 +49,20 @@ const USAGE: &str = "usage: cargo xtask <command>
                         point release of one stable branch, in
                         pins.toml [appliance] alone; <changed files> lists
                         the changed paths, one to a line
+  unikernel build [-arch x86_64|aarch64]
+                        the unikernel for the host's architecture, or the
+                        one given, from the forks pins.toml names, to
+                        target/unikernel/<arch>/{loader,relay}
   conformance [build|run [-smoke | -target <name>...]]
                         build: the static relay for the host's musl triple,
                         its image when a target needs one, and the pinned
                         suites; run: each suite against every target in
-                        conformance/targets that needs no appliance, as
-                        root; -target <name>, repeatable, runs every suite
-                        against the targets named instead; -smoke runs the
-                        smoke cases against the host architecture's
-                        appliance; an appliance not built is refused; with
-                        neither build nor run, both
+                        conformance/targets that needs no appliance or
+                        unikernel, as root; -target <name>, repeatable, runs
+                        every suite against the targets named instead;
+                        -smoke runs the smoke cases against the host
+                        architecture's appliance and unikernel; one not
+                        built is refused; with neither build nor run, both
   release manifest <dir>
                         write <dir>/relay-release.json, the manifest of the
                         relay binaries <dir> holds as relay_linux_amd64,
@@ -71,7 +78,11 @@ const USAGE: &str = "usage: cargo xtask <command>
                         buildwarden commit pins.toml names, the parity
                         driver and the metadata schemas; run: the
                         differential run of the two relays, as root; with
-                        neither, both";
+                        neither, both
+  bench [build|run]     build: every form of the relay and the throughput
+                        driver; run: the table of the forms' throughput, as
+                        root, on Linux on x86_64 with /dev/kvm, to stdout
+                        and target/bench/; with neither, both";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -98,9 +109,17 @@ fn main() -> ExitCode {
         ["release", "manifest", dir] => release::write_manifest(&root, Path::new(dir)),
         ["release", "check", source] => release::check(&root, source),
         ["release", "check-tag", tag] => release::check_tag(&root, tag),
+        ["unikernel", "build"] => unikernel::build(&root, None),
+        ["unikernel", "build", "-arch", arch] => match unikernel::Arch::named(arch) {
+            Some(arch) => unikernel::build(&root, Some(arch)),
+            None => Err(USAGE.to_string()),
+        },
         ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
         ["parity", "build"] => parity::build(&root),
         ["parity", "run"] => parity::run(&root),
+        ["bench"] => bench::build(&root).and_then(|()| bench::run(&root)),
+        ["bench", "build"] => bench::build(&root),
+        ["bench", "run"] => bench::run(&root),
         _ => Err(USAGE.to_string()),
     };
     match result {

@@ -2,16 +2,10 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::time::Duration;
 
 use nix::errno::Errno;
 use relay_core::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer, Listener};
-use relay_core::log::{Level, Log};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-
-/// How long a socket rests after a transient error before it is tried
-/// again, so that running out of descriptors does not spin.
-pub const PAUSE: Duration = Duration::from_millis(100);
 
 /// Whether an accept or a receive failed for the moment, not for good: the
 /// process or the system out of descriptors or memory, or an error the
@@ -51,25 +45,6 @@ pub fn transient(e: &io::Error) -> bool {
                 | Errno::EPERM
         )
     })
-}
-
-/// Runs `op` until it succeeds or fails with an error that is not
-/// [`transient`], which it returns; each transient one is logged, naming
-/// `what`, and followed by a [`PAUSE`].
-pub async fn retrying<'a, T>(
-    what: &str,
-    log: &dyn Log,
-    mut op: impl FnMut() -> BoxFuture<'a, io::Result<T>>,
-) -> io::Result<T> {
-    loop {
-        match op().await {
-            Err(e) if transient(&e) => {
-                log.event(Level::Warn, &format!("{what}: {e}: trying again"));
-                tokio::time::sleep(PAUSE).await;
-            }
-            done => return done,
-        }
-    }
 }
 
 /// Opens TCP connections through the kernel; a name goes through the

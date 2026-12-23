@@ -5,24 +5,41 @@ mod frames;
 mod host;
 #[cfg(target_os = "linux")]
 mod kernel;
-mod log;
 mod net;
 #[cfg(target_os = "linux")]
 mod netlink;
-mod platform;
 #[cfg(target_os = "linux")]
 mod vm;
 
 use std::io::Write as _;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use relay_core::claim::Mode;
 use relay_core::claim::endpoint::{Ended, Endpoint, Starter};
-use relay_core::start::{Platform, Start};
+use relay_core::log::{Level, Log as _, Stderr};
+use relay_core::serve::Server;
+use relay_core::session::Completion;
+use relay_core::start::{Platform, Services, Start};
 
 use crate::args;
-use log::Level;
+
+/// The build's completion once the relay is claimed, for a stop to read
+/// how it ended.
+static COMPLETION: OnceLock<Arc<Completion>> = OnceLock::new();
+
+/// The build-facing ports' servers, on this system's sockets.
+fn server() -> Server {
+    Server {
+        log: Arc::new(Stderr),
+        transient: net::transient,
+    }
+}
+
+/// Keeps `services`' completion for a stop to read.
+fn keep_completion(services: &Services) {
+    let _ = COMPLETION.set(Arc::clone(&services.completion));
+}
 
 /// Serves the claim, then the build, until SIGTERM or SIGINT.
 pub fn serve(launch: args::Launch) -> ExitCode {
@@ -51,7 +68,7 @@ pub fn serve(launch: args::Launch) -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(e) => {
-            log::event(Level::Error, &format!("the runtime: {e}"));
+            Stderr.event(Level::Error, &format!("the runtime: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -68,7 +85,7 @@ fn stop_on_signal() {
     if set.thread_block().is_ok() {
         std::thread::spawn(move || {
             let _ = set.wait();
-            let ended = match platform::COMPLETION.get() {
+            let ended = match COMPLETION.get() {
                 None => Err("the relay was not claimed".to_owned()),
                 Some(completion) => completion
                     .ended()
@@ -84,11 +101,11 @@ fn stop_on_signal() {
 fn stop_status(ended: Result<(), String>) -> i32 {
     match ended {
         Ok(()) => {
-            log::event(Level::Info, "stopped after the build's completion");
+            Stderr.event(Level::Info, "stopped after the build's completion");
             0
         }
         Err(why) => {
-            log::event(Level::Error, &format!("stopped: {why}"));
+            Stderr.event(Level::Error, &format!("stopped: {why}"));
             1
         }
     }
@@ -99,7 +116,7 @@ async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagr
         args::BuildLink::Interface(name) => format!("build interface {name}"),
         args::BuildLink::Fd(fd) => format!("fd {fd}"),
     };
-    log::event(
+    Stderr.event(
         Level::Info,
         &format!(
             "relay {} started: mode {}, claim address {}, {link}",
@@ -119,11 +136,11 @@ async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagr
     let listener = match net::listen(launch.claim_addr).await {
         Ok(listener) => listener,
         Err(e) => {
-            log::event(Level::Error, &format!("binding {}: {e}", launch.claim_addr));
+            Stderr.event(Level::Error, &format!("binding {}: {e}", launch.claim_addr));
             return ExitCode::FAILURE;
         }
     };
-    let endpoint = Endpoint::new(mode, launch.token, Arc::new(log::Stderr));
+    let endpoint = Endpoint::new(mode, launch.token, Arc::new(Stderr));
     // The endpoint takes the listener and closes it when it returns, so
     // that no connection is accepted after the 200 (CLAIM-47).
     match endpoint.serve(listener, starter).await {
@@ -135,7 +152,7 @@ async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagr
         // The endpoint has logged the 500 and why.
         Ok(Ended::Spent(_)) => ExitCode::FAILURE,
         Err(e) => {
-            log::event(Level::Error, &format!("the claim endpoint: {e}"));
+            Stderr.event(Level::Error, &format!("the claim endpoint: {e}"));
             ExitCode::FAILURE
         }
     }
@@ -151,11 +168,10 @@ fn platform_of(
         (args::Mode::Host, args::BuildLink::Fd(fd), Some(socket)) => {
             let socket =
                 frames::Socket::new(socket).map_err(|e| format!("the frame socket: {e}"))?;
-            let (link, running) =
-                relay_core::frames::Link::new(Arc::new(socket), Arc::new(log::Stderr));
+            let (link, running) = relay_core::frames::Link::new(Arc::new(socket), Arc::new(Stderr));
             // Read from now on, and dropped until the claim; a failure of
             // the descriptor ends the relay (decision 11).
-            platform::keep_serving(format!("the frame socket fd {fd}"), running);
+            server().keep_serving(format!("the frame socket fd {fd}"), running);
             Ok((Mode::Host, Arc::new(host::Host::new(link))))
         }
         #[cfg(target_os = "linux")]

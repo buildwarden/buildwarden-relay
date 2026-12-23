@@ -5,10 +5,9 @@
 //! handshake (O3).
 //!
 //! With a build link every address inside it is refused, the relay's own
-//! included; on a frame link (host mode), which runs on the host's own
-//! network, every loopback, unspecified, private, link-local and cloud
-//! metadata address besides; in container mode nothing is (the driver's to
-//! bound). A claim with no upstream roots refuses every upstream TLS
+//! included; in host mode, which runs on the host's own network, every
+//! loopback, unspecified, private, link-local and cloud metadata address
+//! besides; in container mode nothing is (the driver's to bound). A claim with no upstream roots refuses every upstream TLS
 //! connection.
 //!
 //! Each connection opened is logged: the host, the address and port, and
@@ -26,7 +25,7 @@ use rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
 use crate::dns::resolver::Resolver;
-use crate::io::{BoxFuture, BoxStream, Dialer};
+use crate::io::{BoxFuture, BoxStream, Dialer, Through};
 use crate::log::{Level, Log};
 use crate::proxy::Upstream;
 
@@ -42,9 +41,10 @@ pub struct Egress {
     /// The build link's network and prefix length, every address inside
     /// which is refused.
     pub link: Option<(Ipv4Addr, u8)>,
-    /// Whether the build link is a frame link (host mode): the relay then
-    /// runs on the host's network, and refuses the addresses of
-    /// [`host_refused`] besides (GUEST-46).
+    /// Whether the relay runs on the host's own network (host mode, on a
+    /// frame link): it then refuses the addresses of [`host_refused`]
+    /// besides (GUEST-46). False for a unikernel, whose frame link is a
+    /// VM's (vm mode).
     pub frames: bool,
 }
 
@@ -189,7 +189,7 @@ impl Connector {
                         "upstream {host}:{port} at {at}: {version}, group {group}, suite {suite}, certificate verified"
                     ),
                 );
-                Ok(Box::new(tls))
+                Ok(Box::new(Through::new(tls)))
             }
             Ok(Err(e)) => Err(format!("{host}: TLS: {e}")),
             Err(_) => Err(format!("{host}: no TLS handshake within 10 s")),

@@ -10,6 +10,8 @@
 use std::ffi::OsString;
 use std::net::SocketAddr;
 
+use relay_core::claim::token;
+
 /// The usage block written after the refusals: the modes of the system the
 /// binary runs on.
 #[cfg(not(target_os = "macos"))]
@@ -32,9 +34,6 @@ const MODES: &[Mode] = &[Mode::Container, Mode::Host, Mode::Vm];
 /// The modes the binary runs on this system, as `--mode` takes them.
 #[cfg(target_os = "macos")]
 const MODES: &[Mode] = &[Mode::Host];
-
-/// The variable that holds the claim token (FORM-28).
-pub const TOKEN_VAR: &str = "WARDEN_CLAIM_TOKEN";
 
 /// The lowest descriptor `--fd` takes: 0, 1 and 2 are the launcher's
 /// streams and the relay's log.
@@ -173,7 +172,9 @@ where
         }
         read_build_if(build_if, mode, &mut problems).map(BuildLink::Interface)
     };
-    let token = read_token(token, &mut problems);
+    let token = token::read(token)
+        .map_err(|why| problems.push(format!("relay: {why}")))
+        .ok();
 
     match (mode, claim_addr, link, token) {
         (Some(mode), Some(claim_addr), Some(link), Some(token)) if problems.is_empty() => {
@@ -326,38 +327,6 @@ fn interface_name(value: &str) -> bool {
         && !value
             .chars()
             .any(|c| c == '/' || c == '\0' || c.is_whitespace())
-}
-
-fn read_token(value: Option<OsString>, problems: &mut Vec<String>) -> Option<String> {
-    let Some(value) = value else {
-        problems.push(format!(
-            "relay: {TOKEN_VAR} is not set: the launcher gives the claim token in it"
-        ));
-        return None;
-    };
-    if value.is_empty() {
-        problems.push(format!("relay: {TOKEN_VAR} is empty"));
-        return None;
-    }
-    match value.into_string() {
-        Ok(token) if b64token(&token) => Some(token),
-        _ => {
-            problems.push(format!(
-                "relay: {TOKEN_VAR} holds characters a bearer token may not"
-            ));
-            None
-        }
-    }
-}
-
-/// RFC 6750's `b64token`: one or more of `A-Z a-z 0-9 - . _ ~ + /`, then
-/// any number of `=`.
-fn b64token(token: &str) -> bool {
-    let body = token.trim_end_matches('=');
-    !body.is_empty()
-        && body
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/".contains(&b))
 }
 
 #[cfg(test)]

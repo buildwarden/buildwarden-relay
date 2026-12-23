@@ -16,6 +16,15 @@ check a change and send it.
   rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy
   ```
 
+- **The unikernel's toolchains**, only for `cargo xtask unikernel build`:
+  Hermit's nightly with `llvm-tools` as well, and the loader's nightly,
+  `pins.toml`'s `toolchains.hermit-loader`:
+
+  ```sh
+  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
+  rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
+  ```
+
 - **cargo-deny**, at the version `pins.toml`'s `tools` names:
 
   ```sh
@@ -23,9 +32,10 @@ check a change and send it.
   ```
 
 - **Go**, only for the conformance hook (`cargo xtask conformance`), the
-  check of a release (`cargo xtask release check`) and the parity run
-  (`cargo xtask parity`), at the version the `go` line of
-  `conformance/*/go.mod` and `parity/*/go.mod` names.
+  check of a release (`cargo xtask release check`), the parity run (`cargo
+  xtask parity`) and the throughput table (`cargo xtask bench`), at the
+  version the `go` line of `conformance/*/go.mod`, `parity/*/go.mod` and
+  `bench/go.mod` names.
 - **Docker**, only for the conformance hook's `oci` target, which runs the
   relay's image. The musl targets the hook builds for come with the
   toolchain: `rust-toolchain.toml` names them.
@@ -48,7 +58,8 @@ relay-hermit, then relay-core's tests; then relay-native's debug build for
 both Linux musl targets, linked by rust-lld. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
 same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, the
-conformance hook, the appliance's smoke tier and the parity run.
+conformance hook, the smoke tier of the appliance and the unikernel, and the
+parity run.
 
 ## Running the conformance suites
 
@@ -66,7 +77,7 @@ pinned suite; it also checks that the relay's start line gives the version it
 was built as ("Releasing"). `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/` whose `os` is the host's and that needs no
-appliance, with no cargo, rustup or Go build in it, and names each target it
+appliance or unikernel, with no cargo, rustup or Go build in it, and names each target it
 leaves out. It leaves out the relay-release-forms suite too, which checks a
 release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
@@ -74,8 +85,11 @@ this host is refused.
 
 ## The appliance
 
+On x86_64, `-smoke` runs against the unikernel too (below), so build both.
+
 ```sh
 cargo xtask appliance build
+cargo xtask unikernel build        # on x86_64
 cargo xtask conformance build
 sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
 ```
@@ -100,11 +114,12 @@ appliance that is not built: run `cargo xtask appliance build` first.
 
 ### Test tiers
 
-- **Smoke**, CI's `appliance` job on every pull request and trunk push,
-  inside `ci-ok`: both appliances are built; x86_64, under KVM, runs a claim
+- **Smoke**, CI's `images` job on every pull request and trunk push,
+  inside `ci-ok`: both appliances and both unikernels are built; x86_64,
+  under KVM, runs against its appliance and its unikernel a claim
   with a `build_link` and its lease (CLAIM-37), the claim without one refused
   (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
-  under emulation, runs one claim to completion. `conformance run -smoke`
+  under emulation, runs one claim to completion against its appliance. `conformance run -smoke`
   runs exactly these, with the harness's `-case`. No case checks the
   firewall's rules themselves (the build side's 80, 443 and 53 redirected to
   the relay, 8301 dropped from it; the upstream side's new flows dropped but
@@ -113,7 +128,8 @@ appliance that is not built: run `cargo xtask appliance build` first.
   runs, checks that the relay serves none of 53, 80, 443 and 8300 at its
   claim endpoint's address, not that the firewall drops them there.
 - **Qualification**, `qualification.yml`, outside `ci-ok`: every suite in
-  full against the appliance of both architectures, on a pull request
+  full against the appliance of both architectures and the x86_64
+  unikernel on both its links, on a pull request
   labelled `qualify`, on a release or pre-release tag, and, from the
   default branch, weekly and on demand.
 
@@ -198,6 +214,53 @@ of a published release. On Linux it starts the host's binary in the
 harness's sandbox, which needs unprivileged user namespaces or root. The
 directory is then a release: serve it over https, or point a launcher at it.
 
+## The unikernel
+
+```sh
+cargo xtask unikernel build
+cargo xtask conformance build
+sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-unikernel-x86_64 -target relay-unikernel-x86_64-frames
+```
+
+`unikernel build [-arch x86_64|aarch64]` (Linux and macOS, with network and
+`git`) fetches the kernel's and the loader's forks at the commits `pins.toml`
+names, builds each, links relay-hermit with the kernel, and writes
+`target/unikernel/<arch>/{loader,relay}` (docs/running.md, "The unikernel").
+Its conformance targets:
+
+| Target | Host | Build link |
+|---|---|---|
+| `relay-unikernel-x86_64` | Linux, as root | a kernel interface |
+| `relay-unikernel-x86_64-frames` | Linux, as root | a frame link to the harness's own stack |
+| `relay-unikernel-aarch64` | macOS on Apple silicon, unprivileged, under HVF | the same |
+
+As an appliance's, a unikernel target runs only when named, or, for
+`relay-unikernel-x86_64`, with `-smoke`, and is refused when it is not built.
+Under emulation the suites pass on `relay-unikernel-x86_64`, but the case that
+sends more than 256 MiB of output (GUEST-38) needs a minute or more of its
+two there, and on `relay-unikernel-x86_64-frames` can run out of them.
+
+What a change to relay-hermit must keep in mind: Hermit runs on one CPU, and
+some of its socket calls block their thread though the socket is
+non-blocking (closing a connection, receiving from an empty UDP socket). One
+thread, a reactor on mio, waits for every socket's events; the blocking
+calls are made on threads of their own, or only after an event; and every
+deadline is tokio's (`crates/relay-hermit/src/net.rs` says how). It needs the
+kernel fork at `v0.13.2-bw.3` or later: before it, connecting blocks too, and
+the fork's `CARRIED.md` says what else failed.
+
+## The throughput table
+
+```sh
+cargo xtask bench build
+sudo env "PATH=$PATH" target/debug/xtask bench run
+```
+
+On Linux on x86_64 with `/dev/kvm`. It times one workload through every form
+of the relay, and prints a table that it also writes to `target/bench/`;
+[`bench/README.md`](bench/README.md) says what is timed and what may be
+compared. No number passes or fails anything, and CI does not run it.
+
 ## Running the parity run
 
 ```sh
@@ -212,7 +275,7 @@ compares, and how to move the Go relay's pin.
 
 ## The invariants
 
-Relay code uses no `unsafe`, no filesystem, no spawned process, no build
+Relay code uses no `unsafe` but at two named sites, no filesystem, no spawned process, no build
 script, no API or syntax newer than Hermit's nightly compiles, and only
 dependencies from crates.io that are locked, licensed and not banned.
 [`docs/invariants.md`](docs/invariants.md) lists each invariant and the check

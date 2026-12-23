@@ -1,6 +1,7 @@
 # Running the relay
 
-What a user of the `relay` binary and its image sees: how it is launched,
+What a user of the `relay` binary, its image, its appliance and its unikernel
+sees: how it is launched,
 what it refuses, how it exits, what it logs, the ports it serves, and the
 replies it words itself. The seam specifications it is held to are
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)'
@@ -224,6 +225,100 @@ lines, then the relay's own log (Log, above); last,
 `init: stopped: <reason>`. Either way the VM then powers off: a relay that
 exits is not started again, and is never claimable again.
 
+## The unikernel
+
+The relay as a Hermit unikernel (`crates/relay-hermit`): one program in one
+address space, with no Linux, no init and no firewall. `cargo xtask unikernel
+build [-arch x86_64|aarch64]` builds it, by default for the host's
+architecture, to two files, `target/unikernel/<arch>/loader` and `relay`.
+It is not released, and it is not reproducible: the kernel embeds the time
+it was built, so two builds of the same source differ.
+
+qemu boots the loader as its kernel, and the loader starts `relay`:
+
+- x86_64 (`q35`): `-kernel loader -initrd relay`;
+- aarch64 (`virt,gic-version=3`): `-kernel loader -device
+  guest-loader,addr=0x48000000,initrd=relay`, since qemu ignores `-initrd`
+  for a kernel that is not Linux's.
+
+It needs two virtio network devices, modern ones (`disable-legacy=on`), in
+any order; one CPU; and an entropy source: the processor's `RDSEED`, or a
+virtio entropy device (`virtio-rng-pci`), which aarch64 always needs. With
+neither, the kernel prints `No entropy source: the processor has none and
+there is no virtio entropy device` and the relay never starts: there is no
+start line and no claim endpoint, and the VM stays up, idle, until it is
+stopped.
+
+It is a vm-mode relay on a frame link of its own. It takes a claim's
+`build_link` and refuses one without it (CLAIM-38), and serves the link as
+host mode does (Ports, above). Upstream it refuses the build link's prefix
+alone: private addresses are reachable, as from the appliance. It holds at
+most 256 upstream connections, and 64 exchanges with resolvers, at once; past
+either, the next waits for its turn. An attempt to connect that nobody
+answers counts among the 256 until the relay gives it up, after 10 s.
+
+**The build link's segment** must carry nothing before the build
+environment's own frames: the relay sends to the source MAC of the first
+frame it reads (GUEST-4), so a Linux bridge there needs its multicast
+snooping and its own IPv6 address off.
+
+**Kernel command line**, each value required:
+
+| Word | Value |
+|---|---|
+| `env=HERMIT_RAW_MAC=` | the MAC address of the build link's NIC |
+| `env=HERMIT_IP=` | the upstream address, a dotted quad |
+| `env=HERMIT_MASK=` | its netmask, a dotted quad |
+| `env=HERMIT_GATEWAY=` | its gateway, a dotted quad |
+| `env=WARDEN_CLAIM_TOKEN=` | the claim token, RFC 6750 b64token characters |
+
+The claim address is `<HERMIT_IP>:8301`. The upstream address is always
+static; there is no DHCP. The token is visible in the host's process list, as
+the appliance's is, and is not printed on the console.
+
+**Refusals**, on the console, every problem on its own line, then
+exit status 2:
+
+```
+relay: <NAME> is not set: the launcher gives <what> in it
+relay: HERMIT_RAW_MAC=<v> is not a MAC address
+relay: <NAME>=<v> is not an IPv4 address
+relay: HERMIT_MASK=<v> is not a netmask
+relay: WARDEN_CLAIM_TOKEN is empty
+relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
+relay: unknown argument "<arg>"
+```
+
+The kernel reads the addresses before the relay does: on a malformed one it
+may panic first, and the relay's line is then not printed. Exit status 1, at
+start:
+
+```
+relay: no build link: no network device has the MAC address <mac>
+relay: no upstream link: no network device but the build link's
+```
+
+Later, it is a frame link or a listener that dies, or `500 relay start
+failed: `, as in the other forms.
+
+**Claim refusals** of its own:
+
+```
+400 claim refused: the build link holds no IPv4 address and the claim has no build_link
+400 claim refused: build_link <prefix> is in use: the upstream link holds <address>/<len>
+```
+
+**Console** (the serial port: `ttyS0` on x86_64, the PL011 on aarch64): the
+relay's log (Log, above), and the kernel's and the loader's lines from `warn`
+up. The start line is `relay <version> started: mode vm, claim address
+<address>:8301, build link <mac>`. When the relay exits, the kernel prints
+`exit status <n>` and the VM powers off. There is no signal: a relay that has
+completed serves until its VM is stopped.
+
+**What differs inside.** Hermit reports no ICMP error to a UDP socket, so a
+resolver whose port is closed is waited for as a silent one is, 5 s, where on
+Linux it fails at once.
+
 ## Target files (relay `conformance/targets/`)
 
 ```toml
@@ -265,5 +360,14 @@ build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0
 pre_claim_address = false
 no_resolver_config = true
 token_required = true
-```
 
+# relay-unikernel-x86_64.toml: as the appliance's, but
+[qemu]
+kernel = "../../target/unikernel/x86_64/loader"
+initrd = "../../target/unikernel/x86_64/relay"
+append = "env=HERMIT_RAW_MAC={build_mac} env=HERMIT_IP={upstream_addr} env=HERMIT_MASK={upstream_mask} env=HERMIT_GATEWAY={upstream_gw} env=WARDEN_CLAIM_TOKEN={token}"
+
+# relay-unikernel-x86_64-frames.toml: the same with link = "frames"
+# relay-unikernel-aarch64.toml: os = ["darwin"], qemu-system-aarch64,
+#   machine = "virt,gic-version=3", initrd_addr = 0x48000000, link = "frames"
+```

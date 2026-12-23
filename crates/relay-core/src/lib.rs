@@ -14,7 +14,8 @@
 //!   names, context paths, exit codes and capture names;
 //! - [`http`]: HTTP/1.1 heads, kept as the bytes received, and framing;
 //! - [`ledger`]: the ledger's bytes, hashed and signed (build-ledger v1);
-//! - [`log`]: the relay's log, which the platform writes;
+//! - [`log`]: the relay's log, which the platform writes, on the standard
+//!   error;
 //! - [`dns`] and [`dhcp`]: the build link's DNS messages and address lease,
 //!   and their servers over the datagram traits;
 //! - [`tls`]: the build's certificate authority, its leaves and CRL, and the
@@ -31,6 +32,7 @@
 //!   fail-closed gates;
 //! - [`control`]: the control plane on 8300, the console's budget among it;
 //! - [`session`]: the heartbeat and the completion;
+//! - [`serve`]: the servers of the build-facing ports, over any listeners;
 //! - [`start`]: the start with a claim, over the entry point's platform;
 //! - [`upstream`]: the proxy's way upstream, under the egress rule and the
 //!   claim's roots;
@@ -65,6 +67,7 @@ pub mod json;
 pub mod ledger;
 pub mod log;
 pub mod proxy;
+pub mod serve;
 pub mod session;
 pub mod start;
 pub mod tls;

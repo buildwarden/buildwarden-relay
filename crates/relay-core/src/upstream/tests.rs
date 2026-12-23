@@ -153,6 +153,22 @@ fn a_frame_link_refuses_the_host_s_own_ranges_and_the_metadata_addresses() {
     }
 }
 
+/// The unikernel's case: its build link carries frames, but its upstream
+/// network is a VM's own, where a private address is an ordinary one.
+#[test]
+fn a_vm_mode_relay_on_frames_refuses_the_build_link_s_prefix_and_no_private_address() {
+    let unikernel = Egress {
+        link: Some((Ipv4Addr::new(10, 100, 0, 0), 24)),
+        frames: false,
+    };
+    for refused in ["10.100.0.1", "10.100.0.255"] {
+        assert!(unikernel.refuses(refused.parse().unwrap()), "{refused}");
+    }
+    for allowed in ["10.100.1.1", "10.1.2.3", "172.16.0.1", "192.168.1.1"] {
+        assert!(!unikernel.refuses(allowed.parse().unwrap()), "{allowed}");
+    }
+}
+
 #[test]
 fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_one() {
     runtime().block_on(async {

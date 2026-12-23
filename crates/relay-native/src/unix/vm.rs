@@ -10,13 +10,13 @@ use std::sync::{Arc, OnceLock};
 use relay_core::claim::{BuildLink, Claim, Refusal, inside, network};
 use relay_core::clock::{Clock, SystemClock};
 use relay_core::io::{BoxFuture, DatagramDialer, Dialer};
-use relay_core::log::Log;
+use relay_core::log::{Log, Stderr};
 use relay_core::start::{Platform, Segment, Services};
 use tokio::net::UdpSocket;
 
+use super::kernel;
 use super::net::{Tcp, UdpDialer};
 use super::netlink::{Address, Netlink, Route};
-use super::{kernel, platform};
 
 /// The DHCP server's port.
 const DHCP: u16 = 67;
@@ -166,7 +166,7 @@ impl Platform for Vm {
                 let socket = lease_socket(&self.build_if).await?;
                 let name = format!("the lease's socket on {}, port {DHCP}", self.build_if);
                 let socket = kernel::serving_udp(socket, name.clone());
-                platform::keep_serving(name, relay_core::dhcp::serve(socket, link));
+                super::server().keep_serving(name, relay_core::dhcp::serve(socket, link));
             }
             kernel::serve(services).await
         })
@@ -185,7 +185,7 @@ impl Platform for Vm {
     }
 
     fn log(&self) -> Arc<dyn Log> {
-        Arc::new(super::log::Stderr)
+        Arc::new(Stderr)
     }
 }
 

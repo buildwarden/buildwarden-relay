@@ -106,9 +106,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The seam specifications' suites against each target in
-  # conformance/targets/ that needs no appliance: relay-native in vm, container
-  # and host mode, and its image, on both architectures. The appliance's
-  # targets are the appliance job's and qualification.yml's.
+  # conformance/targets/ that needs no appliance or unikernel: relay-native in
+  # vm, container and host mode, and its image, on both architectures. The
+  # others are the images job's and qualification.yml's.
   conformance:
     strategy:
       fail-fast: false
@@ -137,14 +137,18 @@ jobs:
   # The appliance (appliance/, docs/running.md "The appliance") of each
   # architecture, built from pins.toml [appliance] and booted by qemu: the
   # smoke set (CONTRIBUTING.md, "Test tiers"), x86_64 under KVM, aarch64
-  # under emulation. The full suites against it are qualification.yml's.
-  appliance:
+  # under emulation. On x86_64 also the unikernel (docs/running.md "The
+  # unikernel"): both architectures' are built, and x86_64's runs the smoke
+  # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
+  # The full suites against them are qualification.yml's.
+  images:
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
             qemu: qemu-system-x86
+            unikernel: true
           - runner: ubuntu-24.04-arm
             qemu: qemu-system-arm
     runs-on: ${{ matrix.runner }}
@@ -159,6 +163,11 @@ jobs:
           cache: false
       # rust-toolchain.toml names the musl targets.
       - run: rustup toolchain install
+      # The unikernel's: its kernel's nightly and its loader's.
+      - if: matrix.unikernel
+        run: |
+          rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
+          rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
       # KVM for the launcher, where the runner has it; it falls back to TCG
       # and logs which.
@@ -170,8 +179,13 @@ jobs:
           fi
       # conformance build builds the oci target's image too.
       - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
-      # Unprivileged: the appliance, the static relay in it, and the suites.
+      # Unprivileged: the appliance, the static relay in it, the unikernels
+      # and the suites.
       - run: cargo xtask appliance build
+      - if: matrix.unikernel
+        run: |
+          cargo xtask unikernel build -arch x86_64
+          cargo xtask unikernel build -arch aarch64
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
@@ -195,6 +209,12 @@ jobs:
       # Unprivileged: the static relay, the Go relay, the driver and the
       # schemas.
       - run: cargo xtask parity build
+      # The throughput driver's own tests: CI times nothing, and `xtask bench
+      # build`, which runs them too, is not run here.
+      - run: go vet ./... && go test ./...
+        working-directory: bench
+        env:
+          GOWORK: "off"
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask parity run
 
@@ -212,7 +232,7 @@ jobs:
       - run: cargo xtask check-pins --online
 
   ci-ok:
-    needs: [gate, test, conformance, appliance, parity, pins-online]
+    needs: [gate, test, conformance, images, parity, pins-online]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

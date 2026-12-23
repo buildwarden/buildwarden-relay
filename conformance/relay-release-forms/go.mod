@@ -7,12 +7,16 @@ tool github.com/buildwarden/buildwarden-specs/relay-release-forms/cmd/bw-conform
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 // indirect
-	github.com/buildwarden/buildwarden-specs/relay-release-forms v0.1.0-dev.1.0.20261221220154-a97e5c2c083e // indirect
+	github.com/buildwarden/buildwarden-specs/relay-release-forms v0.1.0-dev.1.0.20261222204443-6bffa3e02f69 // indirect
+	github.com/google/btree v1.1.2 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
+	golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc // indirect
 	golang.org/x/net v0.57.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/time v0.15.0 // indirect
+	gvisor.dev/gvisor v0.0.0-20260907062237-d1e35511e5a4 // indirect
 )
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261221220154-a97e5c2c083e
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222204443-6bffa3e02f69
