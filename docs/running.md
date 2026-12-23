@@ -210,9 +210,15 @@ missing or malformed one stops the boot.
 | `warden.nat_gw` | static: its gateway, a dotted quad |
 | `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
 
-`warden.net=dhcp` takes the address, the netmask and the router of a lease,
-asking up to 10 times, 2 s apart, and does not renew it. A lease without a
-netmask or a router stops the boot.
+`warden.net=dhcp` takes the address, the netmask and the router of a lease and
+does not renew it. It sends up to 10 DISCOVERs, 2 s apart, then up to 3
+REQUESTs, 2 s apart, of the first offer; when that server refuses or gives no
+answer, it goes on with the DISCOVERs. All are one transaction, so a server
+slower than 2 s is still heard. The boot stops after 20 s with no server, and
+after 80 s at most with one that offers and never leases. A lease without a
+netmask or a router stops it too. The server must send its replies to the
+broadcast address, as the messages' broadcast flag asks: one sent to the
+offered address is not received.
 
 `warden.net=static` needs all three of its keys. `warden.dns`, and any other
 `warden.` key, is refused: the relay's resolvers are the claim's
@@ -249,7 +255,7 @@ claimable again. The reasons that are not a boot key's:
 | `loading <module>: <error>` | a kernel module does not load |
 | `no eth0 and eth1 after 10 s: ...` | the VM has fewer than two NICs |
 | `<what>: <error>` | a mount, a link, an address, a route or a kernel setting |
-| `no DHCP lease on eth1 (warden.net=dhcp)` | no server gives a lease in 10 tries |
+| `no DHCP lease on eth1 (warden.net=dhcp)` | no server gives a lease in 10 DISCOVERs |
 | `the DHCP lease on eth1 has no netmask`, `... no router` | the lease lacks one |
 | `firewall: <rule or chain>: <error>` | the kernel refuses the rules |
 | `cannot run /sbin/relay: <error>` | the relay does not start |
