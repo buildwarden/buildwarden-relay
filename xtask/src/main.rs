@@ -37,13 +37,16 @@ const USAGE: &str = "usage: cargo xtask <command>
                         --online also checks the forks' tags and the Hermit
                         channel against hermit-rs
   lint-sources          scan crates/*/src for filesystem, process and unsafe
-                        use and for lint suppressions
+                        use and for lint suppressions, and the appliance's
+                        init's source for the last two
   lint-fixtures         require each lint fixture to fail with its own lint
-  appliance build       the host architecture's appliance for qemu, from
-                        the inputs pins.toml [appliance] names, to
-                        target/appliance/<arch>/{vmlinuz,initramfs}
+  appliance build [-arch x86_64|aarch64]
+                        the appliance for the host's architecture, or the
+                        one given, from the Alpine release pins.toml
+                        [appliance] names, to target/appliance/<arch>/
+                        {vmlinuz,initramfs,manifest.json}
   appliance update      move pins.toml [appliance] to Alpine's latest
-                        stable release and its packages' versions
+                        stable release
   appliance check-update <base pins.toml> <head pins.toml> <changed files>
                         whether an update's whole diff is simple: a higher
                         point release of one stable branch, in
@@ -101,7 +104,10 @@ fn main() -> ExitCode {
             Some(select) => conformance::run(&root, &select),
             None => Err(USAGE.to_string()),
         },
-        ["appliance", "build"] => appliance::build(&root),
+        ["appliance", "build"] => appliance::build(&root, None),
+        ["appliance", "build", "-arch", arch] if appliance::ARCHES.contains(arch) => {
+            appliance::build(&root, Some(arch))
+        }
         ["appliance", "update"] => appliance::update(&root),
         ["appliance", "check-update", base, head, changed] => {
             appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))

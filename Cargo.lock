@@ -524,6 +524,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relay-init"
+version = "0.0.0"
+dependencies = [
+ "netlink-sys",
+ "nix",
+]
+
+[[package]]
 name = "relay-native"
 version = "0.0.0"
 dependencies = [

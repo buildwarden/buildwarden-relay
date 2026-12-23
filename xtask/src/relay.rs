@@ -29,12 +29,43 @@ fn triple() -> Result<String> {
     }
 }
 
+/// The bytes of `package`'s static binary for Linux on `arch`, built for its
+/// musl triple in `profile`: relay-native in `release` is what a release
+/// publishes. For the host's own triple it is linked as cargo links it, and
+/// for another, and on macOS, by the toolchain's rust-lld, so no
+/// cross-linker is needed.
+pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> Result<Vec<u8>> {
+    let triple = format!("{arch}-unknown-linux-musl");
+    // relay-core reads RELAY_VERSION as it compiles: refused here first when
+    // it is no version.
+    crate::release::version()?;
+    let mut build = Cmd::cargo(root);
+    if self::triple().ok().as_deref() != Some(&triple) {
+        build = build.env(&crate::gate::linker_variable(&triple), "rust-lld");
+    }
+    build
+        .args(["build", "--locked", "--profile", profile, "-p", package])
+        .args(["--target", &triple])
+        .run()
+        .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
+    let name = if package == "relay-native" {
+        "relay"
+    } else {
+        package
+    };
+    let binary = root.join("target").join(&triple).join(profile).join(name);
+    let bytes =
+        std::fs::read(&binary).map_err(|e| format!("cannot read {}: {e}", binary.display()))?;
+    match not_static(&bytes) {
+        Some(problem) => Err(format!("{}: {problem}", binary.display())),
+        None => Ok(bytes),
+    }
+}
+
 /// Builds relay-native for the host's triple, checks on Linux that it is
 /// static, and stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
-    // relay-core reads RELAY_VERSION as it compiles: refused here first when
-    // it is no version.
     let version = crate::release::version()?;
     Cmd::cargo(root)
         .args([

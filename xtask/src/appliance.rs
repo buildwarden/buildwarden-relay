@@ -2,24 +2,30 @@
 //! architecture, a kernel and one initramfs that qemu boots directly
 //! (appliance/, docs/running.md "The appliance").
 //!
-//! `appliance build` (Linux, network) fetches the inputs pins.toml's
-//! `[appliance.<arch>]` names for the host's architecture into
-//! `target/appliance/cache`, checks each against its sha256 before use,
-//! takes the kernel and its modules from Alpine's netboot tarball and the
-//! base from its minirootfs, layers the pinned packages, adds the init, the
-//! modules the init loads (appliance/modules and what they need) and the
-//! static relay-native that `conformance build` stages, and writes
-//! `target/appliance/<arch>/{vmlinuz,initramfs}`. An aarch64 kernel that is
-//! an EFI zboot image is unpacked to a plain `Image`, so that direct boot
-//! does not depend on the qemu version.
+//! `appliance build` (Linux and macOS, with network) fetches the Alpine
+//! netboot tarball pins.toml's `[appliance.<arch>]` names into
+//! `target/appliance/cache`, checks it against its sha256 before use, and
+//! writes `target/appliance/<arch>/`:
+//!
+//! - `vmlinuz`, Alpine's linux-virt kernel, unchanged. An EFI zboot image
+//!   (aarch64's) is unpacked to the plain `Image` in it, so that direct boot
+//!   does not depend on the qemu version;
+//! - `initramfs`, all the rest: the init (appliance/init), the static
+//!   relay-native, the modules appliance/modules names with those they need,
+//!   and their load order;
+//! - `manifest.json`, every file of both with its size, sha256 and origin.
+//!
+//! It uses nothing of tar, gzip and unsquashfs that GNU's or Linux's has
+//! and macOS's has not, and takes out of the module image only the files it
+//! needs: the image holds names that differ in case alone, which macOS's
+//! file system cannot.
 //!
 //! `appliance update` rewrites the `[appliance]` pins to Alpine's latest
-//! stable release and each package's version in that release's index,
-//! checking each new sha256 by download. `appliance check-update` says
-//! whether an update's whole diff is simple: a version increase within one
-//! Alpine stable branch, in `pins.toml`'s `[appliance]` alone.
+//! stable release, checking each new sha256 by download. `appliance
+//! check-update` says whether an update's whole diff is simple: a version
+//! increase within one Alpine stable branch, in `pins.toml`'s `[appliance]`
+//! alone.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -32,7 +38,7 @@ use crate::cmd::Cmd;
 /// The architectures an appliance is built for, as Alpine names them.
 pub const ARCHES: [&str; 2] = ["x86_64", "aarch64"];
 
-/// Where Alpine's releases and packages are fetched from.
+/// Where Alpine's releases are fetched from.
 const MIRROR: &str = "https://dl-cdn.alpinelinux.org/alpine";
 
 /// The appliance's pins for one architecture.
@@ -42,9 +48,8 @@ pub struct Arch {
     pub name: String,
     /// The Alpine point release, `X.Y.Z`.
     pub alpine: String,
+    /// Its netboot tarball: the kernel and its modules.
     pub netboot: Download,
-    pub minirootfs: Download,
-    pub packages: Vec<Package>,
 }
 
 /// One pinned download: where it is, and its sha256.
@@ -52,14 +57,6 @@ pub struct Arch {
 pub struct Download {
     pub url: String,
     pub sha256: String,
-}
-
-/// One pinned Alpine package.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Package {
-    pub name: String,
-    pub version: String,
-    pub download: Download,
 }
 
 /// The `[appliance]` pins, one entry per architecture of [`ARCHES`], read
@@ -89,7 +86,7 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is missing"))?;
     let keys: BTreeSet<&str> = t.keys().map(String::as_str).collect();
-    let want = BTreeSet::from(["alpine", "netboot", "minirootfs", "packages"]);
+    let want = BTreeSet::from(["alpine", "netboot"]);
     if keys != want {
         return Err(format!(
             "{at} has the keys {keys:?}; it has exactly {want:?}"
@@ -102,45 +99,19 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .ok_or_else(|| format!("{at} alpine is not a point release X.Y.Z"))?
         .to_string();
     let netboot = download(t.get("netboot"), &format!("{at} netboot"))?;
-    let minirootfs = download(t.get("minirootfs"), &format!("{at} minirootfs"))?;
-    let mut packages = Vec::new();
-    let list = t
-        .get("packages")
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{at} packages is not an array"))?;
-    for (i, p) in list.iter().enumerate() {
-        let where_ = format!("{at} packages[{i}]");
-        let p = p
-            .as_table()
-            .ok_or_else(|| format!("{where_} is not a table"))?;
-        let name = p
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{where_} has no name"))?;
-        let version = p
-            .get("version")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{where_} has no version"))?;
-        let mut rest = p.clone();
-        rest.remove("name");
-        rest.remove("version");
-        packages.push(Package {
-            name: name.to_string(),
-            version: version.to_string(),
-            download: download(Some(&Value::Table(rest)), &where_)?,
-        });
+    // The one URL Alpine's layout gives the release and the architecture.
+    let want = netboot_url(&alpine, arch);
+    if netboot.url != want {
+        return Err(format!(
+            "{at}: the url {:?} is not {want:?}, which Alpine's layout gives it",
+            netboot.url
+        ));
     }
-    let pins = Arch {
+    Ok(Arch {
         name: arch.to_string(),
         alpine,
         netboot,
-        minirootfs,
-        packages,
-    };
-    if let Some(problem) = form_problem(&pins) {
-        return Err(format!("{at}: {problem}"));
-    }
-    Ok(pins)
+    })
 }
 
 fn download(value: Option<&Value>, at: &str) -> Result<Download> {
@@ -169,45 +140,12 @@ fn download(value: Option<&Value>, at: &str) -> Result<Download> {
     })
 }
 
-/// What is wrong with an architecture's pins' form, if anything: each URL
-/// is the one Alpine's layout gives its name, version and architecture.
-fn form_problem(p: &Arch) -> Option<String> {
-    let want = urls(p);
-    let got = std::iter::once(&p.netboot.url)
-        .chain(std::iter::once(&p.minirootfs.url))
-        .chain(p.packages.iter().map(|k| &k.download.url));
-    for (got, want) in got.zip(want) {
-        if *got != want {
-            return Some(format!(
-                "the url {got:?} is not {want:?}, which Alpine's layout gives it"
-            ));
-        }
-    }
-    let mut names = BTreeSet::new();
-    for k in &p.packages {
-        if !names.insert(&k.name) {
-            return Some(format!("names the package {} twice", k.name));
-        }
-    }
-    None
-}
-
-/// The URLs Alpine's layout gives an architecture's pins: the netboot and
-/// minirootfs tarballs, then each package, in order.
-fn urls(p: &Arch) -> Vec<String> {
-    let branch = branch(&p.alpine);
-    let release = format!("{MIRROR}/v{branch}/releases/{}", p.name);
-    let mut out = vec![
-        format!("{release}/alpine-netboot-{}-{}.tar.gz", p.alpine, p.name),
-        format!("{release}/alpine-minirootfs-{}-{}.tar.gz", p.alpine, p.name),
-    ];
-    for k in &p.packages {
-        out.push(format!(
-            "{MIRROR}/v{branch}/main/{}/{}-{}.apk",
-            p.name, k.name, k.version
-        ));
-    }
-    out
+/// Where Alpine has the netboot tarball of a release for an architecture.
+fn netboot_url(release: &str, arch: &str) -> String {
+    format!(
+        "{MIRROR}/v{}/releases/{arch}/alpine-netboot-{release}-{arch}.tar.gz",
+        branch(release)
+    )
 }
 
 /// `X.Y` of a point release `X.Y.Z`.
@@ -233,19 +171,6 @@ fn point_release(v: &str) -> Option<(u32, u32, u32)> {
     }
 }
 
-/// Orders two Alpine package versions (`1.8.13-r0`) by their numbers in
-/// turn: the dotted version, then the release; a suffix such as `_rc1`
-/// orders by its numbers after the base's.
-pub fn compare_versions(a: &str, b: &str) -> Ordering {
-    fn numbers(v: &str) -> Vec<u64> {
-        v.split(|c: char| !c.is_ascii_digit())
-            .filter(|p| !p.is_empty())
-            .map(|p| p.parse().unwrap_or(u64::MAX))
-            .collect()
-    }
-    numbers(a).cmp(&numbers(b))
-}
-
 /// The `[appliance]` tables' text, as `update` writes them at the end of
 /// pins.toml.
 pub fn render(pins: &[Arch]) -> String {
@@ -253,37 +178,21 @@ pub fn render(pins: &[Arch]) -> String {
     for p in pins {
         let _ = write!(
             out,
-            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {}\nminirootfs = {}\npackages = [\n",
-            p.name,
-            p.alpine,
-            inline(&p.netboot),
-            inline(&p.minirootfs)
+            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {{ url = \"{}\", sha256 = \"{}\" }}\n",
+            p.name, p.alpine, p.netboot.url, p.netboot.sha256
         );
-        for k in &p.packages {
-            let _ = writeln!(
-                out,
-                "  {{ name = \"{}\", version = \"{}\", url = \"{}\", sha256 = \"{}\" }},",
-                k.name, k.version, k.download.url, k.download.sha256
-            );
-        }
-        out.push_str("]\n");
     }
     out
-}
-
-fn inline(d: &Download) -> String {
-    format!("{{ url = \"{}\", sha256 = \"{}\" }}", d.url, d.sha256)
 }
 
 /// The comment that opens the `[appliance]` tables, the last of pins.toml.
 const APPLIANCE_HEADER: &str =
     "# The appliance's inputs (appliance/, `cargo xtask appliance build`), per
-# architecture: one Alpine point release of its latest stable branch, its
-# netboot tarball (the kernel and its modules) and minirootfs (the base), and
-# the packages the appliance layers on it, each by URL and sha256. Pinned
-# only so that a release known to carry a critical CVE can be moved past
-# surgically; `cargo xtask appliance update` rewrites these tables, which
-# stay the last of this file.
+# architecture: one Alpine point release of its latest stable branch and its
+# netboot tarball, by URL and sha256, which the kernel and its modules are
+# taken from. Pinned only so that a release known to carry a critical CVE
+# can be moved past surgically; `cargo xtask appliance update` rewrites these
+# tables, which stay the last of this file.
 [appliance]
 ";
 
@@ -296,91 +205,152 @@ pub fn replace_appliance(text: &str, pins: &[Arch]) -> Result<String> {
     Ok(format!("{}{}", &text[..start], render(pins)))
 }
 
-/// Builds the host architecture's appliance.
-pub fn build(root: &Path) -> Result {
-    if std::env::consts::OS != "linux" {
+/// One file of the initramfs.
+struct File {
+    path: String,
+    mode: u32,
+    data: Vec<u8>,
+    /// Where it comes from, as the manifest says.
+    origin: String,
+}
+
+/// The initramfs's directories, each empty but for the files under it: the
+/// init mounts the kernel's file systems on `dev`, `proc` and `sys`.
+const DIRECTORIES: [&str; 6] = ["dev", "lib", "lib/modules", "proc", "sbin", "sys"];
+
+/// The kernel's file and its modules' image in the netboot tarball.
+const KERNEL: &str = "boot/vmlinuz-virt";
+const MODLOOP: &str = "boot/modloop-virt";
+
+/// The files an appliance is.
+pub const FILES: [&str; 3] = ["vmlinuz", "initramfs", "manifest.json"];
+
+/// Where the appliance of `arch` is written.
+pub fn dir(root: &Path, arch: &str) -> PathBuf {
+    root.join("target/appliance").join(arch)
+}
+
+/// Builds the appliance of `arch`, by default the host's.
+pub fn build(root: &Path, arch: Option<&str>) -> Result {
+    let os = std::env::consts::OS;
+    if !matches!(os, "linux" | "macos") {
         return Err(format!(
-            "the appliance is built on Linux, and this host is {}",
-            std::env::consts::OS
+            "the appliance is built on Linux and macOS, and this host is {os}"
         ));
     }
-    let arch = host_arch()?;
+    let arch = match arch {
+        Some(arch) => arch,
+        None => host_arch()?,
+    };
+    require_unsquashfs(root)?;
     let doc = crate::pins::read_toml(&root.join("pins.toml"))?;
-    let all = pins(&doc)?;
-    let p = all
-        .iter()
+    let p = pins(&doc)?
+        .into_iter()
         .find(|p| p.name == arch)
         .ok_or_else(|| format!("pins.toml has no [appliance.{arch}]"))?;
-    crate::relay::stage(root)?;
+    let version = crate::release::version()?;
+    let list = std::fs::read_to_string(root.join("appliance/modules"))
+        .map_err(|e| format!("cannot read appliance/modules: {e}"))?;
+
+    let init = crate::relay::static_binary(root, arch, "relay-init", "init")?;
+    let relay = crate::relay::static_binary(root, arch, "relay-native", "release")?;
     let cache = root.join("target/appliance/cache");
     let work = root.join("target/appliance/work").join(arch);
-    let out = root.join("target/appliance").join(arch);
-    for dir in [&cache, &out] {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    }
+    let out = dir(root, arch);
     if work.exists() {
         std::fs::remove_dir_all(&work)
             .map_err(|e| format!("cannot remove {}: {e}", work.display()))?;
     }
-    let rootfs = work.join("rootfs");
-    std::fs::create_dir_all(&rootfs)
-        .map_err(|e| format!("cannot create {}: {e}", rootfs.display()))?;
+    for dir in [&cache, &work, &out] {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
 
     let netboot = fetch(&cache, &p.netboot)?;
-    let minirootfs = fetch(&cache, &p.minirootfs)?;
-    let packages: Vec<PathBuf> = p
-        .packages
-        .iter()
-        .map(|k| fetch(&cache, &k.download))
-        .collect::<Result<_>>()?;
-
-    // The kernel and its modules, from the netboot tarball.
     Cmd::new("tar", &work)
         .args(["-xzf"])
         .args([netboot.as_os_str()])
-        .args(["boot/vmlinuz-virt", "boot/modloop-virt"])
+        .args([KERNEL, MODLOOP])
         .run()?;
-    Cmd::new("unsquashfs", &work)
-        .args(["-q", "-no-progress", "-d", "modloop", "boot/modloop-virt"])
-        .run()
-        .map_err(|e| format!("{e}: unsquashfs is squashfs-tools'"))?;
-    // The base, then each package over it, as apk would lay them out.
-    untar(&minirootfs, &rootfs)?;
-    for apk in &packages {
-        untar(apk, &rootfs)?;
-        for meta in [".PKGINFO", ".pre-install", ".post-install", ".trigger"] {
-            let _ = std::fs::remove_file(rootfs.join(meta));
-        }
-        remove_signatures(&rootfs)?;
-    }
-    install_modules(root, &work.join("modloop/modules"), &rootfs)?;
-    copy(&root.join("appliance/init"), &rootfs.join("init"), 0o755)?;
-    copy(
-        &root.join("target/conformance/relay"),
-        &rootfs.join("sbin/relay"),
-        0o755,
-    )?;
+    let (linux, modules) = modules(&work, &module_names(&list))?;
 
-    let cpio = work.join("initramfs.cpio");
-    write_cpio(&rootfs, &cpio)?;
-    Cmd::new("gzip", &work)
-        .args(["-9nf"])
-        .args([cpio.as_os_str()])
-        .run()?;
-    std::fs::rename(work.join("initramfs.cpio.gz"), out.join("initramfs"))
-        .map_err(|e| format!("cannot write {}: {e}", out.join("initramfs").display()))?;
-    let kernel = std::fs::read(work.join("boot/vmlinuz-virt"))
+    let ours = |path: &str| format!("buildwarden-relay {version}, {path}");
+    let mut files = vec![
+        File {
+            path: "init".into(),
+            mode: 0o100_755,
+            data: init,
+            origin: ours("appliance/init"),
+        },
+        File {
+            path: "sbin/relay".into(),
+            mode: 0o100_755,
+            data: relay,
+            origin: ours("crates/relay-native"),
+        },
+        File {
+            path: "lib/modules/load-order".into(),
+            mode: 0o100_644,
+            data: modules
+                .iter()
+                .flat_map(|(file, _)| [file, "\n"])
+                .collect::<String>()
+                .into_bytes(),
+            origin: "written by the build".into(),
+        },
+    ];
+    files.extend(modules.into_iter().map(|(file, data)| File {
+        path: format!("lib/modules/{file}"),
+        mode: 0o100_644,
+        data,
+        origin: format!("linux-virt {linux}, {MODLOOP}"),
+    }));
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+
+    let shipped = std::fs::read(work.join(KERNEL))
         .map_err(|e| format!("cannot read the netboot kernel: {e}"))?;
-    let kernel = plain_kernel(&work, kernel)?;
-    std::fs::write(out.join("vmlinuz"), kernel)
-        .map_err(|e| format!("cannot write {}: {e}", out.join("vmlinuz").display()))?;
-    std::fs::remove_dir_all(&work).map_err(|e| format!("cannot remove {}: {e}", work.display()))?;
+    let unpacked = unpack_kernel(&work, &shipped)?;
+    let built = Built {
+        pins: &p,
+        linux: &linux,
+        shipped: &shipped,
+        unpacked: unpacked.is_some(),
+        kernel: unpacked.as_deref().unwrap_or(&shipped),
+        initramfs: &gzip(&work, &cpio(&files))?,
+        files: &files,
+    };
+    let manifest = manifest(&built, |data| digest(&work, data))?;
+    for (name, data) in FILES
+        .into_iter()
+        .zip([built.kernel, built.initramfs, manifest.as_bytes()])
+    {
+        let to = out.join(name);
+        std::fs::write(&to, data).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+    }
     println!(
-        "appliance: built target/appliance/{arch}/vmlinuz and initramfs from Alpine {}",
-        p.alpine
+        "appliance: built target/appliance/{arch}/{{{}}}: Alpine {}'s linux-virt {linux}, {} bytes, and an initramfs of {} files, {} bytes",
+        FILES.join(","),
+        p.alpine,
+        built.kernel.len(),
+        files.len(),
+        built.initramfs.len()
     );
-    Ok(())
+    std::fs::remove_dir_all(&work).map_err(|e| format!("cannot remove {}: {e}", work.display()))
+}
+
+/// Refuses, naming the command that installs it, a host with no
+/// `unsquashfs`, which neither system has of its own.
+fn require_unsquashfs(root: &Path) -> Result {
+    let install = if cfg!(target_os = "macos") {
+        "brew install squashfs"
+    } else {
+        "sudo apt-get install squashfs-tools"
+    };
+    Cmd::new("unsquashfs", root)
+        .args(["-version"])
+        .output()
+        .map(drop)
+        .map_err(|e| format!("{e}: the appliance's kernel modules are in a squashfs image; install unsquashfs with `{install}`"))
 }
 
 /// The host's architecture, as Alpine names it.
@@ -395,8 +365,6 @@ pub fn host_arch() -> Result<&'static str> {
 /// The cached file of d, fetched if it is not there, and checked against
 /// its sha256 either way.
 fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
-    // Named by its sha256 too: the packages of two architectures share
-    // their file names.
     let name = format!(
         "{}-{}",
         d.sha256.get(..16).unwrap_or_default(),
@@ -443,211 +411,109 @@ pub fn sha256(path: &Path) -> Result<String> {
         .to_string())
 }
 
-fn untar(archive: &Path, into: &Path) -> Result {
-    Cmd::new("tar", into)
-        .args(["-xzf"])
-        .args([archive.as_os_str()])
-        .args(["--no-same-owner", "--warning=no-unknown-keyword"])
-        .run()
+/// The sha256 of `data`, which it writes to a file of `work` for the tool.
+fn digest(work: &Path, data: &[u8]) -> Result<String> {
+    let file = work.join("digest");
+    std::fs::write(&file, data).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    sha256(&file)
 }
 
-/// Removes the signature files an apk leaves at the root (`.SIGN.*`).
-fn remove_signatures(rootfs: &Path) -> Result {
-    let entries =
-        std::fs::read_dir(rootfs).map_err(|e| format!("cannot read {}: {e}", rootfs.display()))?;
-    for e in entries.filter_map(std::result::Result::ok) {
-        if e.file_name().to_string_lossy().starts_with(".SIGN.") {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
-    Ok(())
+/// The module names of appliance/modules: one to a line, blank lines and
+/// comments aside.
+fn module_names(list: &str) -> Vec<String> {
+    list.lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
-fn copy(from: &Path, to: &Path, mode: u32) -> Result {
-    if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    }
-    std::fs::copy(from, to)
-        .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
-    set_mode(to, mode)
-}
+/// A module: its file's name in the image, and its bytes.
+type Module = (String, Vec<u8>);
 
-/// Sets a file's Unix mode. The appliance is built on Linux; elsewhere
-/// there is no mode to set, and `build` refuses first.
-#[cfg(unix)]
-fn set_mode(path: &Path, mode: u32) -> Result {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-        .map_err(|e| format!("cannot set the mode of {}: {e}", path.display()))
-}
-
-#[cfg(not(unix))]
-fn set_mode(path: &Path, _mode: u32) -> Result {
-    Err(format!(
-        "cannot set the mode of {}: the appliance is built on Linux",
-        path.display()
-    ))
-}
-
-/// A file's Unix mode, type bits included, as a cpio entry holds it.
-#[cfg(unix)]
-fn file_mode(meta: &std::fs::Metadata) -> u32 {
-    use std::os::unix::fs::MetadataExt as _;
-    meta.mode()
-}
-
-#[cfg(not(unix))]
-fn file_mode(meta: &std::fs::Metadata) -> u32 {
-    if meta.is_dir() { 0o040_755 } else { 0o100_644 }
-}
-
-/// The sets of appliance/modules: `base`, which the appliance needs, and the
-/// firewall's two backends, of which the init uses the first it loads.
-pub const MODULE_SETS: [&str; 3] = ["base", "nf_tables", "legacy"];
-
-/// Copies the modules of each set appliance/modules names that the kernel
-/// has, and each module they need, from the modloop's tree to
-/// `/lib/modules/<name>.ko`, and writes `/lib/modules/<set>.load-order`:
-/// each module after the ones it needs. A firewall set the kernel lacks a
-/// module of is left out, with a line; `base` lacking one, or the kernel
-/// having neither firewall set, is an error.
-fn install_modules(root: &Path, modloop: &Path, rootfs: &Path) -> Result {
-    let list = std::fs::read_to_string(root.join("appliance/modules"))
-        .map_err(|e| format!("cannot read appliance/modules: {e}"))?;
-    let kdir = std::fs::read_dir(modloop)
-        .map_err(|e| format!("cannot read {}: {e}", modloop.display()))?
+/// The kernel's version, and each module of `wanted` and all they need, out
+/// of the module image under `work`, in load order.
+fn modules(work: &Path, wanted: &[String]) -> Result<(String, Vec<Module>)> {
+    let extract = |what: &[String]| {
+        // -f: the second run writes into the first one's directory.
+        Cmd::new("unsquashfs", work)
+            .args(["-q", "-no-progress", "-f", "-d", "modloop", MODLOOP])
+            .args(what)
+            .run()
+    };
+    extract(&[
+        "modules/*/modules.dep".into(),
+        "modules/*/modules.builtin".into(),
+    ])?;
+    let tree = work.join("modloop/modules");
+    let versions: Vec<String> = std::fs::read_dir(&tree)
+        .map_err(|e| format!("cannot read {}: {e}", tree.display()))?
         .filter_map(std::result::Result::ok)
-        .map(|e| e.path())
-        .find(|p| p.join("modules.dep").exists())
-        .ok_or_else(|| format!("{} holds no kernel's modules.dep", modloop.display()))?;
-    let dep = std::fs::read_to_string(kdir.join("modules.dep"))
-        .map_err(|e| format!("cannot read modules.dep: {e}"))?;
-    let builtin = std::fs::read_to_string(kdir.join("modules.builtin")).unwrap_or_default();
-    let plan = module_plan(&module_sets(&list)?, &dep, &builtin)?;
-    for (set, missing) in &plan.left_out {
-        println!("appliance: the kernel has no {missing:?}, so the {set} firewall is left out");
-    }
-    let dest = rootfs.join("lib/modules");
-    std::fs::create_dir_all(&dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
-    let mut installed = BTreeSet::new();
-    for (set, order) in &plan.kept {
-        let mut lines = String::new();
-        for path in order {
-            let file = module_file(path);
-            if installed.insert(file.clone()) {
-                install_module(&kdir, path, &dest.join(&file))?;
-            }
-            lines.push_str(&file);
-            lines.push('\n');
-        }
-        std::fs::write(dest.join(format!("{set}.load-order")), lines)
-            .map_err(|e| format!("cannot write the {set} modules' load order: {e}"))?;
-    }
-    let firewalls: Vec<&str> = plan
-        .kept
-        .iter()
-        .map(|(set, _)| set.as_str())
-        .filter(|set| *set != "base")
+        .filter(|e| e.path().join("modules.dep").exists())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    println!(
-        "appliance: the firewall's backends: {}",
-        firewalls.join(", ")
-    );
-    Ok(())
-}
-
-/// Writes the module at path, under the kernel's tree, to `to`, unpacked.
-fn install_module(kdir: &Path, path: &str, to: &Path) -> Result {
-    if Path::new(path).extension().is_some_and(|x| x == "ko") {
-        return copy(&kdir.join(path), to, 0o644);
-    }
-    let tool = match path.rsplit('.').next() {
-        Some("gz") => "gzip",
-        Some("xz") => "xz",
-        Some("zst") => "zstd",
-        _ => {
-            return Err(format!(
-                "{path}: a module compressed in a way this build does not know"
-            ));
-        }
+    let [version] = &versions[..] else {
+        return Err(format!(
+            "{MODLOOP} holds the modules of {versions:?}, not of one kernel"
+        ));
     };
-    let out = Cmd::new(tool, kdir).args(["-dc", path]).output()?;
-    if !out.status.success() {
-        return Err(format!("{tool} -dc {path} failed"));
-    }
-    std::fs::write(to, out.stdout).map_err(|e| format!("cannot write {}: {e}", to.display()))
-}
-
-/// The sets of appliance/modules and their module names, in the order of
-/// [`MODULE_SETS`]: one module to a line, its set and its name; blank lines
-/// and those that start with `#` name none. Every set has a module.
-pub fn module_sets(list: &str) -> Result<Vec<(String, Vec<String>)>> {
-    let mut sets: Vec<(String, Vec<String>)> = MODULE_SETS
+    let read = |file: &str| {
+        let path = tree.join(version).join(file);
+        std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    };
+    let text = |file: &str| read(file).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let order = load_order(wanted, &text("modules.dep")?, &text("modules.builtin")?).map_err(
+        |missing| {
+            format!("appliance/modules names {missing:?}, which kernel {version} neither has as a module nor builds in")
+        },
+    )?;
+    extract(
+        &order
+            .iter()
+            .map(|path| format!("modules/{version}/{path}"))
+            .collect::<Vec<_>>(),
+    )?;
+    let modules = order
         .iter()
-        .map(|s| ((*s).to_string(), Vec::new()))
-        .collect();
-    for (i, line) in list.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let [set, name] = words[..] else {
-            return Err(format!(
-                "appliance/modules line {}: {line:?} is not a set and a module name",
-                i + 1
-            ));
-        };
-        let Some((_, names)) = sets.iter_mut().find(|(s, _)| s == set) else {
-            return Err(format!(
-                "appliance/modules line {}: {set:?} is none of the sets {MODULE_SETS:?}",
-                i + 1
-            ));
-        };
-        names.push(name.to_string());
-    }
-    if let Some((set, _)) = sets.iter().find(|(_, names)| names.is_empty()) {
-        return Err(format!(
-            "appliance/modules names no module of the set {set}"
-        ));
-    }
-    Ok(sets)
+        .map(|path| Ok((module_file(path), unpack_module(path, read(path)?, work)?)))
+        .collect::<Result<_>>()?;
+    Ok((version.clone(), modules))
 }
 
-/// What the build installs of the module sets: each set the kernel has, with
-/// its load order, and each firewall set it lacks, with the names missing.
-#[derive(Debug, PartialEq, Eq)]
-pub struct ModulePlan {
-    pub kept: Vec<(String, Vec<String>)>,
-    pub left_out: Vec<(String, Vec<String>)>,
+/// A module as the kernel loads it: gunzipped when Alpine ships it gzipped.
+fn unpack_module(path: &str, data: Vec<u8>, work: &Path) -> Result<Vec<u8>> {
+    match path.rsplit('.').next() {
+        Some("ko") => Ok(data),
+        Some("gz") => gunzip(work, &data),
+        _ => Err(format!(
+            "{path}: a module compressed in a way this build does not unpack"
+        )),
+    }
 }
 
-/// The plan for sets over the kernel's modules.dep and modules.builtin:
-/// `base` must be whole, and one firewall set at least.
-pub fn module_plan(sets: &[(String, Vec<String>)], dep: &str, builtin: &str) -> Result<ModulePlan> {
-    let mut plan = ModulePlan {
-        kept: Vec::new(),
-        left_out: Vec::new(),
-    };
-    for (set, names) in sets {
-        match load_order(names, dep, builtin) {
-            Ok(order) => plan.kept.push((set.clone(), order)),
-            Err(missing) if set == "base" => {
-                return Err(format!(
-                    "appliance/modules names {missing:?} in the set base, which the kernel neither has as a module nor builds in"
-                ));
-            }
-            Err(missing) => plan.left_out.push((set.clone(), missing)),
-        }
+/// What `gzip` with `flags` makes of `data`, in a file of `name`: GNU's
+/// and macOS's each refuse some names, though not these.
+fn gzip_with(work: &Path, flags: &str, name: &str, data: &[u8]) -> Result<Vec<u8>> {
+    let file = work.join(name);
+    std::fs::write(&file, data).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    let out = Cmd::new("gzip", work).args([flags, name]).output()?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(format!(
+            "`gzip {flags}` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
     }
-    if plan.kept.len() < 2 {
-        return Err(format!(
-            "the kernel has neither firewall backend: it lacks {:?}",
-            plan.left_out
-        ));
-    }
-    Ok(plan)
+}
+
+/// `-n`: no name and no time, so that the same bytes give the same.
+fn gzip(work: &Path, data: &[u8]) -> Result<Vec<u8>> {
+    gzip_with(work, "-9nc", "plain", data)
+}
+
+fn gunzip(work: &Path, data: &[u8]) -> Result<Vec<u8>> {
+    gzip_with(work, "-dc", "packed.gz", data)
 }
 
 /// A module's name, as modprobe spells it, from its path: `_` for `-`.
@@ -713,62 +579,30 @@ pub fn load_order(
     }
 }
 
-/// Writes the tree at `dir` as a newc cpio archive, its entries in sorted
-/// order, owned by root, with no time: the same tree gives the same bytes.
-fn write_cpio(dir: &Path, out: &Path) -> Result {
-    let mut entries = Vec::new();
-    walk(dir, dir, &mut entries)?;
-    entries.sort();
+/// The initramfs's directories and `files`, sorted by path, as a newc cpio
+/// archive, owned by root, with no time: the same files give the same bytes.
+fn cpio(files: &[File]) -> Vec<u8> {
+    let mut entries: Vec<(&str, u32, &[u8])> = DIRECTORIES
+        .iter()
+        .map(|dir| (*dir, 0o040_755, &[][..]))
+        .chain(files.iter().map(|f| (&f.path[..], f.mode, &f.data[..])))
+        .collect();
+    entries.sort_unstable();
     let mut buf = Vec::new();
-    for (ino, rel) in entries.iter().enumerate() {
-        let path = dir.join(rel);
-        let meta = std::fs::symlink_metadata(&path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let data = if meta.file_type().is_symlink() {
-            std::fs::read_link(&path)
-                .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-                .to_string_lossy()
-                .into_owned()
-                .into_bytes()
-        } else if meta.is_file() {
-            std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?
-        } else {
-            Vec::new()
-        };
-        cpio_entry(&mut buf, ino + 1, file_mode(&meta), 1, rel, &data);
+    for (i, (path, mode, data)) in entries.into_iter().enumerate() {
+        cpio_entry(&mut buf, i + 1, mode, path, data);
     }
-    cpio_entry(&mut buf, 0, 0, 1, "TRAILER!!!", &[]);
-    std::fs::write(out, buf).map_err(|e| format!("cannot write {}: {e}", out.display()))
-}
-
-fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) -> Result {
-    let entries =
-        std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    for e in entries.filter_map(std::result::Result::ok) {
-        let path = e.path();
-        let rel = path
-            .strip_prefix(base)
-            .map_err(|e| format!("{}: {e}", path.display()))?
-            .to_string_lossy()
-            .into_owned();
-        out.push(rel);
-        let ft = e
-            .file_type()
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        if ft.is_dir() {
-            walk(base, &path, out)?;
-        }
-    }
-    Ok(())
+    cpio_entry(&mut buf, 0, 0, "TRAILER!!!", &[]);
+    buf
 }
 
 /// One newc entry: its header, its name and its data, each padded to four
 /// bytes.
-fn cpio_entry(buf: &mut Vec<u8>, ino: usize, mode: u32, nlink: u32, name: &str, data: &[u8]) {
+fn cpio_entry(buf: &mut Vec<u8>, ino: usize, mode: u32, name: &str, data: &[u8]) {
     let namesize = name.len() + 1;
     let _ = write!(
         Hex(buf),
-        "070701{ino:08x}{mode:08x}{:08x}{:08x}{nlink:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{namesize:08x}{:08x}",
+        "070701{ino:08x}{mode:08x}{:08x}{:08x}00000001{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{namesize:08x}{:08x}",
         0,
         0,
         0,
@@ -802,25 +636,96 @@ impl std::fmt::Write for Hex<'_> {
     }
 }
 
-/// The kernel as qemu boots it directly: an EFI zboot image (aarch64's
-/// `vmlinuz`) unpacked to its plain `Image`, any other as it is.
-fn plain_kernel(work: &Path, kernel: Vec<u8>) -> Result<Vec<u8>> {
-    let Some((payload, compression)) = zboot_payload(&kernel)? else {
-        return Ok(kernel);
+/// What an appliance is made of, for its manifest.
+struct Built<'a> {
+    pins: &'a Arch,
+    /// The kernel's version, as its modules' directory names it.
+    linux: &'a str,
+    /// The kernel as Alpine ships it.
+    shipped: &'a [u8],
+    /// Whether `kernel` was unpacked from it.
+    unpacked: bool,
+    kernel: &'a [u8],
+    initramfs: &'a [u8],
+    files: &'a [File],
+}
+
+/// The appliance's manifest: every key always there. No string in it needs
+/// escaping: `release::version` and the pins hold no quote, backslash or
+/// control character, and the paths are the build's own.
+fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<String> {
+    let files: Vec<String> = b
+        .files
+        .iter()
+        .map(|f| {
+            Ok(format!(
+                r#"      {{ "path": "{}", "size": {}, "sha256": "{}",
+        "origin": "{}" }}"#,
+                f.path,
+                f.data.len(),
+                digest(&f.data)?,
+                f.origin
+            ))
+        })
+        .collect::<Result<_>>()?;
+    Ok(format!(
+        r#"{{
+  "arch": "{arch}",
+  "distribution": {{ "name": "Alpine Linux", "release": "{release}" }},
+  "kernel": {{
+    "file": "vmlinuz",
+    "size": {kernel_size},
+    "sha256": "{kernel}",
+    "package": "linux-virt",
+    "version": "{linux}",
+    "source": {{
+      "url": "{url}",
+      "sha256": "{tarball}",
+      "path": "{KERNEL}",
+      "path_sha256": "{shipped}"
+    }},
+    "unpacked": {unpacked}
+  }},
+  "initramfs": {{
+    "file": "initramfs",
+    "size": {initramfs_size},
+    "sha256": "{initramfs}",
+    "directories": ["{directories}"],
+    "files": [
+{files}
+    ]
+  }}
+}}
+"#,
+        arch = b.pins.name,
+        release = b.pins.alpine,
+        kernel_size = b.kernel.len(),
+        kernel = digest(b.kernel)?,
+        linux = b.linux,
+        url = b.pins.netboot.url,
+        tarball = b.pins.netboot.sha256,
+        shipped = digest(b.shipped)?,
+        unpacked = b.unpacked,
+        initramfs_size = b.initramfs.len(),
+        initramfs = digest(b.initramfs)?,
+        directories = DIRECTORIES.join(r#"", ""#),
+        files = files.join(",\n"),
+    ))
+}
+
+/// The plain `Image` in a kernel that is an EFI zboot image (aarch64's
+/// `vmlinuz`), which qemu boots directly; `None` for any other, which it
+/// boots as it is.
+fn unpack_kernel(work: &Path, kernel: &[u8]) -> Result<Option<Vec<u8>>> {
+    let Some((payload, compression)) = zboot_payload(kernel)? else {
+        return Ok(None);
     };
     if compression != "gzip" {
         return Err(format!(
             "the kernel is an EFI zboot image compressed with {compression}, which this build does not unpack"
         ));
     }
-    let packed = work.join("Image.gz");
-    std::fs::write(&packed, payload)
-        .map_err(|e| format!("cannot write {}: {e}", packed.display()))?;
-    let out = Cmd::new("gzip", work).args(["-dc", "Image.gz"]).output()?;
-    if !out.status.success() {
-        return Err("gzip -dc of the zboot image's payload failed".into());
-    }
-    Ok(out.stdout)
+    gunzip(work, payload).map(Some)
 }
 
 /// The payload and its compression of an EFI zboot image (Linux's
@@ -849,8 +754,7 @@ pub fn zboot_payload(kernel: &[u8]) -> Result<Option<(&[u8], String)>> {
 }
 
 /// `appliance update`: rewrites pins.toml's `[appliance]` tables to
-/// Alpine's latest stable release and the newest version of each pinned
-/// package in that branch's index, checking each new sha256 by download.
+/// Alpine's latest stable release, checking each new sha256 by download.
 pub fn update(root: &Path) -> Result {
     let path = root.join("pins.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read pins.toml: {e}"))?;
@@ -871,28 +775,10 @@ pub fn update(root: &Path) -> Result {
             )])
             .read()?;
         let release = latest_release(&releases)?;
-        let index = apk_index(root, &cache, &branch(&release.version), &p.name)?;
-        let mut next = updated(p, &release, &index)?;
-        // Each new tarball, checked against the sha256 the release file gives.
-        for (new, old) in [
-            (&next.netboot, &p.netboot),
-            (&next.minirootfs, &p.minirootfs),
-        ] {
-            if new != old {
-                fetch(&cache, new)?;
-            }
-        }
-        for k in &mut next.packages {
-            if !k.download.sha256.is_empty() {
-                continue;
-            }
-            let file = cache.join(format!("{}-{}-{}.apk", p.name, k.name, k.version));
-            Cmd::new("curl", root)
-                .args(["-sSfL", "--retry", "3", "-o"])
-                .args([file.as_os_str()])
-                .args([&k.download.url])
-                .run()?;
-            k.download.sha256 = sha256(&file)?;
+        let next = updated(p, &release)?;
+        // Checked against the sha256 the release file gives.
+        if next.netboot != p.netboot {
+            fetch(&cache, &next.netboot)?;
         }
         new.push(next);
     }
@@ -908,32 +794,16 @@ pub fn update(root: &Path) -> Result {
     Ok(())
 }
 
-/// The APKINDEX text of a branch's main repository for arch.
-fn apk_index(root: &Path, cache: &Path, branch: &str, arch: &str) -> Result<String> {
-    let file = cache.join(format!("APKINDEX-{branch}-{arch}.tar.gz"));
-    Cmd::new("curl", root)
-        .args(["-sSfL", "--retry", "3", "-o"])
-        .args([file.as_os_str()])
-        .args([format!("{MIRROR}/v{branch}/main/{arch}/APKINDEX.tar.gz")])
-        .run()?;
-    Cmd::new("tar", cache)
-        .args(["-xzOf"])
-        .args([file.as_os_str()])
-        .args(["APKINDEX"])
-        .read()
-}
-
 /// A release as Alpine's latest-releases.yaml gives it: the version, and
-/// the netboot and minirootfs tarballs' file names and sha256s.
+/// the netboot tarball's sha256.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
     pub netboot_sha256: String,
-    pub minirootfs_sha256: String,
 }
 
-/// The release latest-releases.yaml describes: its entries of the flavors
-/// alpine-netboot and alpine-minirootfs, which name one version.
+/// The release latest-releases.yaml describes: its entry of the flavor
+/// alpine-netboot.
 pub fn latest_release(yaml: &str) -> Result<Release> {
     let mut entries: Vec<std::collections::BTreeMap<String, String>> = Vec::new();
     for line in yaml.lines() {
@@ -948,57 +818,25 @@ pub fn latest_release(yaml: &str) -> Result<Release> {
             entry.insert(k.to_string(), v.trim().to_string());
         }
     }
-    let find = |flavor: &str| {
-        entries
-            .iter()
-            .find(|e| e.get("flavor").map(String::as_str) == Some(flavor))
-            .ok_or_else(|| format!("latest-releases.yaml has no {flavor} entry"))
-    };
-    let (netboot, mini) = (find("alpine-netboot")?, find("alpine-minirootfs")?);
+    let netboot = entries
+        .iter()
+        .find(|e| e.get("flavor").map(String::as_str) == Some("alpine-netboot"))
+        .ok_or("latest-releases.yaml has no alpine-netboot entry")?;
     let version = netboot.get("version").cloned().unwrap_or_default();
-    if point_release(&version).is_none() || mini.get("version") != Some(&version) {
+    if point_release(&version).is_none() {
         return Err(format!(
-            "latest-releases.yaml names the netboot {version:?} and the minirootfs {:?}: one point release X.Y.Z is wanted",
-            mini.get("version")
+            "latest-releases.yaml names the netboot {version:?}: a point release X.Y.Z is wanted"
         ));
     }
     Ok(Release {
         version,
         netboot_sha256: netboot.get("sha256").cloned().unwrap_or_default(),
-        minirootfs_sha256: mini.get("sha256").cloned().unwrap_or_default(),
     })
 }
 
-/// The newest version of each package an APKINDEX names.
-fn index_versions(index: &str) -> std::collections::BTreeMap<String, String> {
-    let mut out = std::collections::BTreeMap::new();
-    let (mut name, mut version) = (None::<String>, None::<String>);
-    for line in index.lines().chain(std::iter::once("")) {
-        if line.is_empty() {
-            if let (Some(n), Some(v)) = (name.take(), version.take()) {
-                let newer = out
-                    .get(&n)
-                    .is_none_or(|old: &String| compare_versions(&v, old) == Ordering::Greater);
-                if newer {
-                    out.insert(n, v);
-                }
-            }
-            continue;
-        }
-        if let Some(n) = line.strip_prefix("P:") {
-            name = Some(n.to_string());
-        } else if let Some(v) = line.strip_prefix("V:") {
-            version = Some(v.to_string());
-        }
-    }
-    out
-}
-
-/// An architecture's pins moved to release, with each package at its
-/// version in index; a package's sha256 is the old one when its version did
-/// not move, and empty, for `update` to fill by download, when it did. A
-/// release older than the pinned one is an error.
-pub fn updated(p: &Arch, release: &Release, index: &str) -> Result<Arch> {
+/// An architecture's pins moved to release. A release older than the pinned
+/// one is an error.
+pub fn updated(p: &Arch, release: &Release) -> Result<Arch> {
     let (old, new) = (point_release(&p.alpine), point_release(&release.version));
     if new < old {
         return Err(format!(
@@ -1006,48 +844,14 @@ pub fn updated(p: &Arch, release: &Release, index: &str) -> Result<Arch> {
             release.version, p.alpine
         ));
     }
-    let versions = index_versions(index);
-    let mut next = Arch {
+    Ok(Arch {
         name: p.name.clone(),
         alpine: release.version.clone(),
         netboot: Download {
-            url: String::new(),
+            url: netboot_url(&release.version, &p.name),
             sha256: release.netboot_sha256.clone(),
         },
-        minirootfs: Download {
-            url: String::new(),
-            sha256: release.minirootfs_sha256.clone(),
-        },
-        packages: Vec::new(),
-    };
-    for k in &p.packages {
-        let version = versions.get(&k.name).ok_or_else(|| {
-            format!(
-                "Alpine {}'s main index for {} has no package {}",
-                release.version, p.name, k.name
-            )
-        })?;
-        let sha256 = if *version == k.version && branch(&p.alpine) == branch(&release.version) {
-            k.download.sha256.clone()
-        } else {
-            String::new()
-        };
-        next.packages.push(Package {
-            name: k.name.clone(),
-            version: version.clone(),
-            download: Download {
-                url: String::new(),
-                sha256,
-            },
-        });
-    }
-    let urls = urls(&next);
-    next.netboot.url.clone_from(&urls[0]);
-    next.minirootfs.url.clone_from(&urls[1]);
-    for (k, url) in next.packages.iter_mut().zip(&urls[2..]) {
-        k.download.url.clone_from(url);
-    }
-    Ok(next)
+    })
 }
 
 /// `appliance check-update`: whether an update PR's whole diff is simple.
@@ -1055,9 +859,8 @@ pub fn updated(p: &Arch, release: &Release, index: &str) -> Result<Arch> {
 /// `changed` every file the PR changes. It is simple when pins.toml is the
 /// only file changed, only its `[appliance]` tables differ, and in each
 /// architecture Alpine moves to a higher point release of the same stable
-/// branch, each package to a higher version, the same packages in the same
-/// order, and every URL changes only in those versions. Otherwise it says
-/// why not, each reason on its own line.
+/// branch, and its URL changes only in that version. Otherwise it says why
+/// not, each reason on its own line.
 pub fn check_update(
     base: &str,
     head: &str,
@@ -1123,46 +926,8 @@ fn arch_update(b: &Arch, h: &Arch) -> Vec<String> {
             b.alpine, h.alpine
         )),
     }
-    let names = |p: &Arch| {
-        p.packages
-            .iter()
-            .map(|k| k.name.clone())
-            .collect::<Vec<_>>()
-    };
-    if names(b) != names(h) {
-        why.push(format!(
-            "the packages change from {:?} to {:?}",
-            names(b),
-            names(h)
-        ));
-        return why;
-    }
-    for (bk, hk) in b.packages.iter().zip(&h.packages) {
-        match compare_versions(&hk.version, &bk.version) {
-            Ordering::Greater => {}
-            Ordering::Equal if hk.version == bk.version => {
-                if hk.download.sha256 != bk.download.sha256 {
-                    why.push(format!(
-                        "{} {} changes its sha256 with no version change",
-                        hk.name, hk.version
-                    ));
-                }
-            }
-            _ => why.push(format!(
-                "{} {} to {} is not a higher version",
-                hk.name, bk.version, hk.version
-            )),
-        }
-    }
-    if b.alpine == h.alpine {
-        for (what, bd, hd) in [
-            ("the netboot tarball", &b.netboot, &h.netboot),
-            ("the minirootfs", &b.minirootfs, &h.minirootfs),
-        ] {
-            if bd.sha256 != hd.sha256 {
-                why.push(format!("{what} changes its sha256 with no version change"));
-            }
-        }
+    if b.alpine == h.alpine && b.netboot.sha256 != h.netboot.sha256 {
+        why.push("the netboot tarball changes its sha256 with no version change".into());
     }
     // pins() holds every URL to the one Alpine's layout gives its name and
     // version, so a URL that changes in more than its version (a host, a
@@ -1206,41 +971,21 @@ mod tests {
     const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    fn arch(arch: &str, alpine: &str, pkg_version: &str, sha: &str) -> Arch {
-        let mut p = Arch {
+    fn arch(arch: &str, alpine: &str, sha: &str) -> Arch {
+        Arch {
             name: arch.into(),
             alpine: alpine.into(),
             netboot: Download {
-                url: String::new(),
+                url: netboot_url(alpine, arch),
                 sha256: sha.into(),
             },
-            minirootfs: Download {
-                url: String::new(),
-                sha256: sha.into(),
-            },
-            packages: vec![Package {
-                name: "iptables".into(),
-                version: pkg_version.into(),
-                download: Download {
-                    url: String::new(),
-                    sha256: sha.into(),
-                },
-            }],
-        };
-        let urls = urls(&p);
-        p.netboot.url.clone_from(&urls[0]);
-        p.minirootfs.url.clone_from(&urls[1]);
-        p.packages[0].download.url.clone_from(&urls[2]);
-        p
+        }
     }
 
-    fn file(alpine: &str, pkg_version: &str, sha: &str) -> String {
+    fn file(alpine: &str, sha: &str) -> String {
         let text = format!(
             "[toolchains]\nhost = \"1.100.1\"\n\n{}",
-            render(&[
-                arch("x86_64", alpine, pkg_version, sha),
-                arch("aarch64", alpine, pkg_version, sha),
-            ])
+            render(&[arch("x86_64", alpine, sha), arch("aarch64", alpine, sha),])
         );
         text
     }
@@ -1252,30 +997,46 @@ mod tests {
 
     #[test]
     fn rendered_pins_read_back() {
-        let doc: Table = file("3.25.0", "1.8.13-r0", SHA_A).parse().unwrap();
+        let doc: Table = file("3.25.0", SHA_A).parse().unwrap();
         let p = pins(&doc).unwrap();
-        assert_eq!(p[0], arch("x86_64", "3.25.0", "1.8.13-r0", SHA_A));
+        assert_eq!(p[0], arch("x86_64", "3.25.0", SHA_A));
         assert_eq!(
             p[0].netboot.url,
             "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-netboot-3.25.0-x86_64.tar.gz"
         );
-        assert_eq!(
-            p[1].packages[0].download.url,
-            "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/aarch64/iptables-1.8.13-r0.apk"
-        );
+        assert_eq!(p[1], arch("aarch64", "3.25.0", SHA_A));
+    }
+
+    // The keys of an image made of Alpine's userland: nothing of it is
+    // fetched any more, and a pin nothing reads would say otherwise.
+    #[test]
+    fn the_pins_of_a_userland_are_refused() {
+        for key in ["minirootfs = \"x\"", "packages = []"] {
+            let text = file("3.25.0", SHA_A).replacen(
+                "alpine = \"3.25.0\"\n",
+                &format!("alpine = \"3.25.0\"\n{key}\n"),
+                1,
+            );
+            let err = pins(&text.parse().unwrap()).unwrap_err();
+            assert!(
+                err.contains("[appliance.x86_64] has the keys")
+                    && err.contains("it has exactly {\"alpine\", \"netboot\"}"),
+                "{err}"
+            );
+        }
     }
 
     #[test]
     fn a_point_release_is_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let head = file("3.25.1", "1.8.13-r1", SHA_B);
+        let base = file("3.25.0", SHA_A);
+        let head = file("3.25.1", SHA_B);
         assert_eq!(check(&base, &head, &["pins.toml"]), Vec::<String>::new());
     }
 
     #[test]
     fn a_new_stable_branch_is_not_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let head = file("3.26.0", "1.8.14-r0", SHA_B);
+        let base = file("3.25.0", SHA_A);
+        let head = file("3.26.0", SHA_B);
         let why = check(&base, &head, &["pins.toml"]);
         assert!(
             why.iter()
@@ -1286,27 +1047,22 @@ mod tests {
 
     #[test]
     fn a_lower_version_is_not_simple() {
-        let base = file("3.25.1", "1.8.13-r1", SHA_A);
-        let head = file("3.25.0", "1.8.13-r0", SHA_B);
+        let base = file("3.25.1", SHA_A);
+        let head = file("3.25.0", SHA_B);
         let why = check(&base, &head, &["pins.toml"]);
         assert!(
             why.iter()
                 .any(|w| w.contains("3.25.1 to 3.25.0 is not a higher point release")),
             "{why:?}"
         );
-        assert!(
-            why.iter()
-                .any(|w| w.contains("iptables 1.8.13-r1 to 1.8.13-r0 is not a higher version")),
-            "{why:?}"
-        );
     }
 
     #[test]
     fn a_changed_host_is_not_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let head = file("3.25.1", "1.8.13-r1", SHA_B).replace(
-            "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/",
-            "https://mirror.example/alpine/v3.25/main/x86_64/",
+        let base = file("3.25.0", SHA_A);
+        let head = file("3.25.1", SHA_B).replace(
+            "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/",
+            "https://mirror.example/alpine/v3.25/releases/x86_64/",
         );
         let why = check(&base, &head, &["pins.toml"]);
         assert!(
@@ -1318,21 +1074,8 @@ mod tests {
 
     #[test]
     fn a_changed_sha256_with_no_version_change_is_not_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let mut head_pins = [
-            arch("x86_64", "3.25.1", "1.8.13-r0", SHA_A),
-            arch("aarch64", "3.25.1", "1.8.13-r0", SHA_A),
-        ];
-        head_pins[0].packages[0].download.sha256 = SHA_B.into();
-        let head = format!("[toolchains]\nhost = \"1.100.1\"\n\n{}", render(&head_pins));
-        let why = check(&base, &head, &["pins.toml"]);
-        assert_eq!(
-            why,
-            vec![
-                "x86_64: iptables 1.8.13-r0 changes its sha256 with no version change".to_string()
-            ]
-        );
-        let same = file("3.25.0", "1.8.13-r0", SHA_B);
+        let base = file("3.25.0", SHA_A);
+        let same = file("3.25.0", SHA_B);
         let why = check(&base, &same, &["pins.toml"]);
         assert!(
             why.iter().any(
@@ -1340,12 +1083,25 @@ mod tests {
             ),
             "{why:?}"
         );
+        // One architecture's alone, beside a real update of the other's.
+        let half = format!(
+            "[toolchains]\nhost = \"1.100.1\"\n\n{}",
+            render(&[
+                arch("x86_64", "3.25.1", SHA_B),
+                arch("aarch64", "3.25.0", SHA_B),
+            ])
+        );
+        let why = check(&base, &half, &["pins.toml"]);
+        assert!(
+            why.iter().all(|w| w.starts_with("aarch64: ")) && why.len() == 2,
+            "{why:?}"
+        );
     }
 
     #[test]
     fn a_second_changed_file_is_not_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let head = file("3.25.1", "1.8.13-r1", SHA_B);
+        let base = file("3.25.0", SHA_A);
+        let head = file("3.25.1", SHA_B);
         assert_eq!(
             check(&base, &head, &["pins.toml", "appliance/init"]),
             vec![
@@ -1357,8 +1113,8 @@ mod tests {
 
     #[test]
     fn a_change_outside_the_appliance_tables_is_not_simple() {
-        let base = file("3.25.0", "1.8.13-r0", SHA_A);
-        let head = file("3.25.1", "1.8.13-r1", SHA_B).replace("1.100.1", "1.100.2");
+        let base = file("3.25.0", SHA_A);
+        let head = file("3.25.1", SHA_B).replace("1.100.1", "1.100.2");
         assert_eq!(
             check(&base, &head, &["pins.toml"]),
             vec!["it changes pins.toml outside [appliance]".to_string()]
@@ -1384,94 +1140,35 @@ mod tests {
   sha256: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 ";
 
-    const INDEX: &str = "C:Q1abc=
-P:iptables
-V:1.8.13-r0
-A:x86_64
-
-C:Q1def=
-P:iptables
-V:1.8.13-r2
-A:x86_64
-
-C:Q1ghi=
-P:libmnl
-V:1.0.5-r2
-";
-
     #[test]
-    fn update_moves_to_the_latest_release_and_each_packages_newest_version() {
+    fn update_moves_to_the_latest_release() {
         let release = latest_release(RELEASES).unwrap();
         assert_eq!(release.version, "3.25.1");
-        let old = arch("x86_64", "3.25.0", "1.8.13-r0", SHA_A);
-        let new = updated(&old, &release, INDEX).unwrap();
-        assert_eq!(new.alpine, "3.25.1");
-        assert_eq!(new.netboot.sha256, "c".repeat(64));
-        assert_eq!(new.minirootfs.sha256, "d".repeat(64));
-        assert_eq!(
-            new.netboot.url,
-            "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-netboot-3.25.1-x86_64.tar.gz"
-        );
-        assert_eq!(new.packages[0].version, "1.8.13-r2");
-        assert_eq!(
-            new.packages[0].download.url,
-            "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/iptables-1.8.13-r2.apk"
-        );
-        // A moved package's sha256 is left for update to fill by download.
-        assert_eq!(new.packages[0].download.sha256, "");
+        let new = updated(&arch("x86_64", "3.25.0", SHA_A), &release).unwrap();
+        assert_eq!(new, arch("x86_64", "3.25.1", &"c".repeat(64)));
     }
 
     #[test]
-    fn update_keeps_an_unmoved_packages_sha256_and_refuses_an_older_release() {
+    fn update_refuses_an_older_release() {
         let release = latest_release(RELEASES).unwrap();
-        let old = arch("x86_64", "3.25.0", "1.8.13-r2", SHA_A);
         assert_eq!(
-            updated(&old, &release, INDEX).unwrap().packages[0]
-                .download
-                .sha256,
-            SHA_A
-        );
-        let newer = arch("x86_64", "3.25.2", "1.8.13-r2", SHA_A);
-        assert_eq!(
-            updated(&newer, &release, INDEX).unwrap_err(),
+            updated(&arch("x86_64", "3.25.2", SHA_A), &release).unwrap_err(),
             "Alpine's latest stable is 3.25.1, older than the pinned 3.25.2"
-        );
-        let missing = Arch {
-            packages: vec![Package {
-                name: "nftables".into(),
-                ..old.packages[0].clone()
-            }],
-            ..old
-        };
-        assert!(
-            updated(&missing, &release, INDEX)
-                .unwrap_err()
-                .contains("has no package nftables")
         );
     }
 
     #[test]
     fn update_rewrites_only_the_appliance_tables() {
-        let text = file("3.25.0", "1.8.13-r0", SHA_A);
+        let text = file("3.25.0", SHA_A);
         let new = [
-            arch("x86_64", "3.25.1", "1.8.13-r2", SHA_B),
-            arch("aarch64", "3.25.1", "1.8.13-r2", SHA_B),
+            arch("x86_64", "3.25.1", SHA_B),
+            arch("aarch64", "3.25.1", SHA_B),
         ];
         let out = replace_appliance(&text, &new).unwrap();
         assert!(out.starts_with("[toolchains]\nhost = \"1.100.1\"\n\n# The appliance's inputs"));
         let doc: Table = out.parse().unwrap();
         assert_eq!(pins(&doc).unwrap(), new);
         assert!(replace_appliance("[toolchains]\n", &new).is_err());
-    }
-
-    #[test]
-    fn versions_order_by_their_numbers() {
-        assert_eq!(
-            compare_versions("1.8.13-r1", "1.8.13-r0"),
-            Ordering::Greater
-        );
-        assert_eq!(compare_versions("1.8.9-r0", "1.8.13-r0"), Ordering::Less);
-        assert_eq!(compare_versions("1.10.0-r0", "1.9.9-r9"), Ordering::Greater);
     }
 
     #[test]
@@ -1508,111 +1205,116 @@ kernel/drivers/net/virtio_net.ko:
         );
     }
 
-    const SETS: &str = "# a comment
-base virtio_net
-
-nf_tables nft_compat
-legacy ip_tables
-legacy xt_state
-";
-
     #[test]
-    fn the_module_sets_are_read_by_set_and_name() {
+    fn the_modules_are_one_list_with_comments() {
         assert_eq!(
-            module_sets(SETS).unwrap(),
-            vec![
-                ("base".to_string(), vec!["virtio_net".to_string()]),
-                ("nf_tables".to_string(), vec!["nft_compat".to_string()]),
-                (
-                    "legacy".to_string(),
-                    vec!["ip_tables".to_string(), "xt_state".to_string()]
-                ),
-            ]
+            module_names("# why\nvirtio_net\n\nnf_tables # the tables\n"),
+            ["virtio_net", "nf_tables"]
         );
-        let err = module_sets("virtio_net\n").unwrap_err();
-        assert!(
-            err.contains("line 1") && err.contains("not a set and a module name"),
-            "{err}"
-        );
-        let err = module_sets("firewall nft_compat\n").unwrap_err();
-        assert!(err.contains("is none of the sets"), "{err}");
-        let err = module_sets("base virtio_net\nnf_tables nft_compat\n").unwrap_err();
-        assert_eq!(err, "appliance/modules names no module of the set legacy");
     }
 
-    const DEP: &str = "kernel/net/netfilter/nf_tables.ko: kernel/net/netfilter/nfnetlink.ko
-kernel/net/netfilter/nfnetlink.ko:
-kernel/net/netfilter/nft-compat.ko: kernel/net/netfilter/nf_tables.ko kernel/net/netfilter/nfnetlink.ko
-kernel/net/netfilter/xt_state.ko:
-kernel/drivers/net/virtio_net.ko:
-";
+    fn files() -> Vec<File> {
+        [
+            ("init", 0o100_755, &b"\x7fELF init"[..]),
+            ("lib/modules/load-order", 0o100_644, b"virtio_net.ko\n"),
+            ("lib/modules/virtio_net.ko", 0o100_644, b"\x7fELF"),
+            ("sbin/relay", 0o100_755, b"\x7fELF relay, longer"),
+        ]
+        .map(|(path, mode, data)| File {
+            path: path.into(),
+            mode,
+            data: data.into(),
+            origin: format!("the origin of {path}"),
+        })
+        .into()
+    }
 
+    /// The entries of a newc archive, in order: each one's path, mode and
+    /// data. It holds each header to root's, with no time, and each number
+    /// it reads.
+    fn read_cpio(mut archive: &[u8]) -> Vec<(String, u32, Vec<u8>)> {
+        let mut entries = Vec::new();
+        loop {
+            assert_eq!(&archive[..6], b"070701");
+            let field = |i: usize| {
+                let hex = std::str::from_utf8(&archive[6 + 8 * i..14 + 8 * i]).unwrap();
+                u32::from_str_radix(hex, 16).unwrap()
+            };
+            let (mode, size, name) = (field(1), field(6) as usize, field(11) as usize);
+            assert_eq!([field(2), field(3), field(5)], [0, 0, 0], "uid, gid, time");
+            let path = String::from_utf8(archive[110..109 + name].to_vec()).unwrap();
+            assert_eq!(archive[109 + name], 0);
+            let data = (110 + name).next_multiple_of(4);
+            if path == "TRAILER!!!" {
+                assert_eq!(archive.len(), data);
+                return entries;
+            }
+            entries.push((path, mode, archive[data..data + size].to_vec()));
+            archive = &archive[(data + size).next_multiple_of(4)..];
+        }
+    }
+
+    // What the manifest says of the initramfs is what is in it: read back,
+    // the archive has the manifest's directories and files, no other, with
+    // the sizes and sums it gives them.
     #[test]
-    fn a_firewall_set_the_kernel_lacks_is_left_out() {
-        let plan = module_plan(&module_sets(SETS).unwrap(), DEP, "").unwrap();
-        assert_eq!(
-            plan.kept,
-            vec![
-                (
-                    "base".to_string(),
-                    vec!["kernel/drivers/net/virtio_net.ko".to_string()]
-                ),
-                (
-                    "nf_tables".to_string(),
-                    vec![
-                        "kernel/net/netfilter/nfnetlink.ko".to_string(),
-                        "kernel/net/netfilter/nf_tables.ko".to_string(),
-                        "kernel/net/netfilter/nft-compat.ko".to_string(),
-                    ]
-                ),
-            ]
-        );
-        assert_eq!(
-            plan.left_out,
-            vec![("legacy".to_string(), vec!["ip_tables".to_string()])]
-        );
-        // A set the kernel builds in whole is kept, with nothing to load.
-        let plan = module_plan(
-            &module_sets(SETS).unwrap(),
-            DEP,
-            "kernel/net/ipv4/netfilter/ip_tables.ko\n",
+    fn the_manifest_is_the_initramfs_read_back() {
+        // Any function of the bytes alone tells whether the sums agree.
+        let sum = |data: &[u8]| {
+            let sum = data
+                .iter()
+                .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(*b)));
+            Ok(format!("{sum:064x}"))
+        };
+        let files = files();
+        let archive = cpio(&files);
+        let pins = arch("aarch64", "3.25.0", SHA_A);
+        let text = manifest(
+            &Built {
+                pins: &pins,
+                linux: "6.18.1-0-virt",
+                shipped: b"zboot",
+                unpacked: true,
+                kernel: b"image",
+                initramfs: &archive,
+                files: &files,
+            },
+            sum,
         )
         .unwrap();
-        assert_eq!(
-            plan.kept[2],
-            (
-                "legacy".to_string(),
-                vec!["kernel/net/netfilter/xt_state.ko".to_string()]
-            )
-        );
-        assert_eq!(plan.left_out, Vec::<(String, Vec<String>)>::new());
-    }
 
-    #[test]
-    fn a_kernel_without_base_or_either_firewall_fails() {
-        let no_nft = DEP.replace("nft-compat", "nft-other");
-        let err = module_plan(&module_sets(SETS).unwrap(), &no_nft, "").unwrap_err();
+        let entries = read_cpio(&archive);
+        let mut sorted = entries.clone();
+        sorted.sort();
+        assert_eq!(entries, sorted);
+        let (dirs, regular): (Vec<_>, Vec<_>) =
+            entries.iter().partition(|(_, mode, _)| *mode == 0o040_755);
+        let dirs: Vec<String> = dirs.iter().map(|(p, _, _)| format!("\"{p}\"")).collect();
+        let listed: Vec<String> = regular
+            .iter()
+            .map(|(path, _, data)| {
+                format!(
+                    "      {{ \"path\": \"{path}\", \"size\": {}, \"sha256\": \"{}\",\n        \"origin\": \"the origin of {path}\" }}",
+                    data.len(),
+                    sum(data).unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(regular.len(), files.len());
         assert!(
-            err.starts_with("the kernel has neither firewall backend"),
-            "{err}"
+            text.contains(&format!(
+                "    \"directories\": [{}],\n    \"files\": [\n{}\n    ]\n",
+                dirs.join(", "),
+                listed.join(",\n")
+            )),
+            "{text}"
         );
-        assert!(
-            err.contains("nft_compat") && err.contains("ip_tables"),
-            "{err}"
-        );
-        let no_virtio = DEP.replace("virtio_net", "virtio_other");
-        let err = module_plan(&module_sets(SETS).unwrap(), &no_virtio, "").unwrap_err();
-        assert!(err.contains("[\"virtio_net\"] in the set base"), "{err}");
-    }
-
-    #[test]
-    fn a_cpio_entry_is_a_padded_newc_header_name_and_data() {
-        let mut buf = Vec::new();
-        cpio_entry(&mut buf, 1, 0o100_755, 1, "init", b"#!/bin/sh\n");
-        assert_eq!(&buf[..6], b"070701");
-        assert_eq!(buf.len() % 4, 0);
-        assert_eq!(&buf[110..115], b"init\0");
-        assert_eq!(buf.len(), 116 + 12);
+        assert!(text.contains(&format!(
+            "\"file\": \"initramfs\",\n    \"size\": {},\n    \"sha256\": \"{}\"",
+            archive.len(),
+            sum(&archive).unwrap()
+        )));
+        assert!(text.contains(&format!("\"path_sha256\": \"{}\"", sum(b"zboot").unwrap())));
     }
 
     #[test]

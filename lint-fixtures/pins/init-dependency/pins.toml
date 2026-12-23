@@ -1,0 +1,9 @@
+# A pin-check fixture: a relay crate that depends on the appliance's init,
+# which the filesystem and process bans do not hold.
+[toolchains]
+host = "1.100.1"
+hermit = "nightly-2026-02-01"
+hermit-loader = "nightly-2026-08-15"
+
+[tools]
+cargo-deny = "0.22.3"
