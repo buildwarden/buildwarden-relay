@@ -92,6 +92,8 @@ fn boot() -> Result<(Ipv4Addr, String), String> {
 trait Net {
     fn setting(&mut self, path: &str, value: &str) -> Result<(), String>;
     fn up(&mut self, name: &str) -> Result<(), String>;
+    /// Waits until the interface, which is up, also sends.
+    fn ready(&mut self, name: &str) -> Result<(), String>;
     fn lease(&mut self, name: &str) -> Result<Lease, String>;
     /// Gives the interface its address, and the default route through
     /// `lease`'s router.
@@ -108,6 +110,10 @@ impl Net for Kernel {
 
     fn up(&mut self, name: &str) -> Result<(), String> {
         self.0.up(link(name)?, name)
+    }
+
+    fn ready(&mut self, name: &str) -> Result<(), String> {
+        links::ready(name)
     }
 
     fn lease(&mut self, name: &str) -> Result<Lease, String> {
@@ -157,7 +163,14 @@ fn network(net: &mut impl Net, upstream: Upstream) -> Result<Ipv4Addr, String> {
                 router: gateway,
             },
         ),
-        Upstream::Dhcp => ("dhcp", net.lease(NAT_IF)?),
+        // The DISCOVER is the one frame the VM sends unasked. With a static
+        // address it sends none on either link until it is asked, for the
+        // claim's connection first, and an asker asks again: there a link
+        // that is late stops nothing.
+        Upstream::Dhcp => {
+            net.ready(NAT_IF)?;
+            ("dhcp", net.lease(NAT_IF)?)
+        }
     };
     net.address(NAT_IF, &given)?;
     say(&format!("nat-if={NAT_IF} {} ({how})", given.address));
@@ -261,6 +274,11 @@ mod tests {
             Ok(())
         }
 
+        fn ready(&mut self, name: &str) -> Result<(), String> {
+            self.step(format!("{name} ready"));
+            Ok(())
+        }
+
         fn lease(&mut self, name: &str) -> Result<Lease, String> {
             self.step(format!("{name} lease"));
             Ok(Lease {
@@ -289,9 +307,10 @@ mod tests {
         }
     }
 
-    /// No IPv6 before a link is up, since no rule is of it; the lease before
-    /// the firewall, which would drop it; and no forwarding but behind the
-    /// firewall, so none when the kernel refuses it.
+    /// No IPv6 before a link is up, since no rule is of it; the lease once the
+    /// link sends, or its first DISCOVER can be lost, and before the firewall,
+    /// which would drop it; and no forwarding but behind the firewall, so none
+    /// when the kernel refuses it.
     #[test]
     fn the_network_comes_up_in_the_order_that_lets_nothing_past() {
         let order = [
@@ -300,6 +319,7 @@ mod tests {
             "lo up",
             "eth0 up",
             "eth1 up",
+            "eth1 ready",
             "eth1 lease",
             "eth1 10.0.2.15/24 via 10.0.2.2",
             "firewall",
@@ -315,7 +335,7 @@ mod tests {
             ..Record::default()
         };
         assert_eq!(network(&mut net, Upstream::Dhcp).unwrap_err(), "refused");
-        assert_eq!(net.steps, order[..8]);
+        assert_eq!(net.steps, order[..9]);
     }
 
     #[test]

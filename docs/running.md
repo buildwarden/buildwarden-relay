@@ -211,14 +211,16 @@ missing or malformed one stops the boot.
 | `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
 
 `warden.net=dhcp` takes the address, the netmask and the router of a lease and
-does not renew it. It sends up to 10 DISCOVERs, 2 s apart, then up to 3
-REQUESTs, 2 s apart, of the first offer; when that server refuses or gives no
-answer, it goes on with the DISCOVERs. All are one transaction, so a server
-slower than 2 s is still heard. The boot stops after 20 s with no server, and
-after 80 s at most with one that offers and never leases. A lease without a
-netmask or a router stops it too. The server must send its replies to the
-broadcast address, as the messages' broadcast flag asks: one sent to the
-offered address is not received.
+does not renew it. It first waits, up to 20 s, until the link has a carrier
+and sends: the kernel drops a frame sent before that. Then it sends up to 10
+DISCOVERs, 2 s apart, then up to 3 REQUESTs, 2 s apart, of the first offer;
+when that server refuses or gives no answer, it goes on with the DISCOVERs.
+All are one transaction, so a server slower than 2 s is still heard. The boot
+stops after 20 s of asking with no server, and after 80 s at most with one
+that offers and never leases. A lease without a netmask or a router stops it
+too. The server must send its replies to the broadcast address, as the
+messages' broadcast flag asks: one sent to the offered address is not
+received.
 
 `warden.net=static` needs all three of its keys. `warden.dns`, and any other
 `warden.` key, is refused: the relay's resolvers are the claim's
@@ -255,6 +257,7 @@ claimable again. The reasons that are not a boot key's:
 | `loading <module>: <error>` | a kernel module does not load |
 | `no eth0 and eth1 after 10 s: ...` | the VM has fewer than two NICs |
 | `<what>: <error>` | a mount, a link, an address, a route or a kernel setting |
+| `eth1 is up and cannot send after 20 s: its carrier is <0 or 1> and its state <operstate>` | with `warden.net=dhcp`, the upstream link has no carrier: its other end is down |
 | `no DHCP lease on eth1 (warden.net=dhcp)` | no server gives a lease in 10 DISCOVERs |
 | `the DHCP lease on eth1 has no netmask`, `... no router` | the lease lacks one |
 | `firewall: <rule or chain>: <error>` | the kernel refuses the rules |
