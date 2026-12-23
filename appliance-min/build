@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Builds the minimal relay VM image for x86_64.
+
+  appliance-min/build
+
+It takes, and changes nothing of:
+  - the kernel `cargo xtask appliance build` took from the Alpine release
+    pins.toml names (target/appliance/x86_64/vmlinuz), and that release's
+    netboot tarball, for the kernel's modules (target/appliance/cache);
+  - the static relay `cargo xtask conformance build` staged
+    (target/conformance/relay);
+  - the init built here (appliance-min/init).
+
+It writes target/appliance-min/x86_64/{vmlinuz,initramfs,MANIFEST.txt}. The
+initramfs holds the init, the relay, the modules of appliance-min/modules
+with what they need, and nothing else; MANIFEST.txt lists every file in it
+with its size and SHA-256, and where the kernel came from.
+"""
+
+import gzip
+import hashlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+
+here = os.path.dirname(os.path.abspath(__file__))
+root = os.path.dirname(here)
+out = os.path.join(root, "target/appliance-min/x86_64")
+work = os.path.join(root, "target/appliance-min/work")
+ARCH = "x86_64"
+
+
+def fail(why):
+    sys.exit(f"appliance-min: {why}")
+
+
+def run(*argv, cwd=None):
+    if subprocess.run(argv, cwd=cwd).returncode != 0:
+        fail(f"`{' '.join(argv)}` failed")
+
+
+def pinned():
+    """The Alpine release and its netboot tarball's URL and hash, from pins.toml."""
+    text = open(os.path.join(root, "pins.toml")).read()
+    release = re.search(r'^alpine = "([^"]+)"', text, re.M)
+    netboot = re.search(
+        r'netboot = \{ url = "([^"]*' + ARCH + r'[^"]*)", sha256 = "([0-9a-f]+)"', text)
+    if not release or not netboot:
+        fail("pins.toml names no Alpine release and netboot tarball for " + ARCH)
+    return release.group(1), netboot.group(1), netboot.group(2)
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+release, url, digest = pinned()
+tarball = os.path.join(root, "target/appliance/cache", f"{digest[:16]}-{os.path.basename(url)}")
+kernel = os.path.join(root, f"target/appliance/{ARCH}/vmlinuz")
+relay = os.path.join(root, "target/conformance/relay")
+for path, how in ((tarball, "cargo xtask appliance build"), (kernel, "cargo xtask appliance build"),
+                  (relay, "cargo xtask conformance build")):
+    if not os.path.exists(path):
+        fail(f"{os.path.relpath(path, root)} is not there: run `{how}` first")
+
+# The init, static.
+run("cargo", "build", "--release", "--locked", "--target", f"{ARCH}-unknown-linux-musl", cwd=os.path.join(here, "init"))
+init = os.path.join(here, f"init/target/{ARCH}-unknown-linux-musl/release/relay-vm-init")
+
+# The kernel's modules, from the release's own module image.
+shutil.rmtree(work, ignore_errors=True)
+os.makedirs(work)
+with tarfile.open(tarball) as tar:
+    member = tar.extractfile("boot/modloop-virt")
+    with open(os.path.join(work, "modloop"), "wb") as f:
+        shutil.copyfileobj(member, f)
+run("unsquashfs", "-q", "-no-progress", "-d", "modules", "modloop", cwd=work)
+versions = [v for v in os.listdir(os.path.join(work, "modules/modules")) if v != "firmware"]
+if len(versions) != 1:
+    fail(f"the module image holds {versions}, not one kernel")
+version = versions[0]
+tree = os.path.join(work, "modules/modules", version)
+
+deps = {}
+for line in open(os.path.join(tree, "modules.dep")):
+    path, _, needs = line.partition(":")
+    deps[path] = needs.split()
+by_name = {os.path.basename(path)[:-3]: path for path in deps}
+builtin = {os.path.basename(line.strip())[:-3] for line in open(os.path.join(tree, "modules.builtin"))}
+
+order = []
+
+
+def add(path):
+    """`path` after everything it needs."""
+    if path in order:
+        return
+    for need in deps[path]:
+        add(need)
+    order.append(path)
+
+
+for line in open(os.path.join(here, "modules")):
+    name = line.split("#")[0].strip()
+    if not name:
+        continue
+    if name in builtin or name.replace("-", "_") in builtin:
+        fail(f"modules: {name} is built into kernel {version}: take it off the list")
+    if name not in by_name:
+        fail(f"modules: kernel {version} has no module {name}")
+    add(by_name[name])
+
+# The image's files: path -> (mode, bytes). Sorted, with no time and no
+# owner but root, so that the same inputs give the same bytes.
+files = {}
+stripped = os.path.join(work, "relay")
+run("strip", "-o", stripped, relay)
+files["init"] = (0o100755, open(init, "rb").read())
+files["sbin/relay"] = (0o100755, open(stripped, "rb").read())
+for path in order:
+    files["lib/modules/" + os.path.basename(path)] = (0o100644, open(os.path.join(tree, path), "rb").read())
+files["lib/modules/load-order"] = (
+    0o100644, "".join(os.path.basename(p) + "\n" for p in order).encode())
+directories = ["dev", "lib", "lib/modules", "proc", "sbin", "sys"]
+
+
+def entry(buf, ino, mode, name, data=b"", rdev=(0, 0)):
+    """One newc cpio entry."""
+    name = name.encode() + b"\0"
+    fields = [ino, mode, 0, 0, 2 if mode & 0o040000 else 1, 0, len(data), 0, 0, rdev[0], rdev[1], len(name), 0]
+    buf.write(b"070701" + b"".join(b"%08X" % f for f in fields))
+    buf.write(name)
+    buf.write(b"\0" * (-buf.tell() % 4))
+    buf.write(data)
+    buf.write(b"\0" * (-buf.tell() % 4))
+
+
+cpio = io.BytesIO()
+ino = 1
+for d in directories:
+    entry(cpio, ino, 0o040755, d)
+    ino += 1
+# The console the kernel opens for the init, before /dev is mounted.
+entry(cpio, ino, 0o020600, "dev/console", rdev=(5, 1))
+for name in sorted(files):
+    ino += 1
+    entry(cpio, ino, files[name][0], name, files[name][1])
+entry(cpio, 0, 0, "TRAILER!!!")
+
+os.makedirs(out, exist_ok=True)
+with open(os.path.join(out, "initramfs"), "wb") as f:
+    with gzip.GzipFile(fileobj=f, mode="wb", compresslevel=9, mtime=0, filename="") as z:
+        z.write(cpio.getvalue())
+shutil.copyfile(kernel, os.path.join(out, "vmlinuz"))
+
+kernel_bytes = open(kernel, "rb").read()
+initramfs_bytes = open(os.path.join(out, "initramfs"), "rb").read()
+lines = [
+    "The minimal relay VM image, x86_64: everything in it.",
+    "",
+    "Kernel",
+    f"  Alpine Linux {release}, linux-virt {version}, unchanged, as the release ships it",
+    f"  from {url}",
+    f"  (sha256 {digest}), its boot/vmlinuz-virt",
+    f"  vmlinuz    {len(kernel_bytes):>9}  sha256 {sha256(kernel_bytes)}",
+    "",
+    "Initramfs",
+    f"  initramfs  {len(initramfs_bytes):>9}  sha256 {sha256(initramfs_bytes)}",
+    "  Directories: " + " ".join(directories) + "; and the device node dev/console.",
+    "  Files, all of them:",
+]
+for name in sorted(files):
+    what = ("the init (appliance-min/init), PID 1" if name == "init"
+            else "the relay (crates/relay-native), static, stripped" if name == "sbin/relay"
+            else "the order the init loads the modules in" if name.endswith("load-order")
+            else f"module of linux-virt {version}, from the same release's boot/modloop-virt")
+    lines.append(f"    {name:<34} {len(files[name][1]):>9}  sha256 {sha256(files[name][1])}  {what}")
+lines += ["", "No shell, no busybox, no package manager, no library, no other program."]
+open(os.path.join(out, "MANIFEST.txt"), "w").write("\n".join(lines) + "\n")
+print(f"appliance-min: built {os.path.relpath(out, root)}: vmlinuz {len(kernel_bytes)} bytes, "
+      f"initramfs {len(initramfs_bytes)} bytes, {len(files)} files")

@@ -1,0 +1,28 @@
+# The minimal appliance's init: the VM's first process, and with the relay
+# its only one. A workspace of its own: it is no part of the relay, shares
+# none of its code, and is built static for musl.
+
+[package]
+name = "relay-vm-init"
+description = "PID 1 of the minimal relay VM: loads the kernel's modules, sets the links and the firewall over netlink, and runs the relay."
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+# The netlink sockets (route and netfilter), as relay-native has them.
+netlink-sys = { version = "0.9.0", default-features = false }
+# mount, finit_module and reboot, with no `unsafe` here.
+rustix = { version = "1", default-features = false, features = ["std", "mount", "system", "fs"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+strip = true

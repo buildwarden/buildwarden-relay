@@ -1,0 +1,16 @@
+# The kernel modules the minimal image loads, one per line, by the name of
+# its file without ".ko". The build adds what each needs (the kernel's
+# modules.dep) and writes them in loading order. A module the pinned kernel
+# has built in, or lacks, fails the build: the list says what is there.
+
+# The network cards, the lease's packet socket, and the entropy source.
+virtio_net
+af_packet
+virtio-rng
+
+# The firewall: nftables, with the matches the init's rules use.
+nf_tables
+nft_ct
+nft_redir
+nft_masq
+nft_chain_nat
