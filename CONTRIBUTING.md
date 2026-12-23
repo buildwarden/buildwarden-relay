@@ -106,9 +106,10 @@ need, builds `appliance/init` and the static relay, and writes
 kernel neither has nor builds in fails the build.
 
 An image is built once per architecture, on Linux, and that one is tested on
-every platform. CI's `images` job keeps the one that passed its checks for 14
-days, as the artifact `appliance-<arch>` of the run, built from the run's head
-commit itself. A Mac takes aarch64's, at the pushed commit it tests:
+every platform. CI's `appliance` job keeps the one that passed `appliance
+check` for 14 days, as the artifact `appliance-<arch>` of the run, built from
+the run's head commit itself (every other job of a pull request takes its merge
+with the trunk). A Mac takes aarch64's, at the pushed commit it tests:
 
 ```sh
 run=$(gh run list -w ci.yml -c "$(git rev-parse HEAD)" -L 1 --json databaseId -q '.[0].databaseId')
