@@ -35,9 +35,9 @@ pseudo-version of that commit, and the harness version the specification's
 line to the same harness at the pseudo-version of the same commit:
 
 ```
-require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261222192429-6bffa3ee400c
+require github.com/buildwarden/buildwarden-specs/relay-claim v0.2.0-dev.1.0.20261222204443-6bffa3e02f69
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222192429-6bffa3ee400c
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2.0.20261222204443-6bffa3e02f69
 ```
 
 `cargo xtask conformance` accepts a specifications module at a pseudo-version
