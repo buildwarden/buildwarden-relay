@@ -143,15 +143,22 @@ jobs:
   # Before the smoke set, the appliance's own two checks: its boots by DHCP
   # and its stops, and its firewall's rules (CONTRIBUTING.md, "The appliance").
   # The full suites against them are qualification.yml's.
+  # The appliance that passed is kept as the artifact appliance-<arch>, which
+  # another platform boots as it is (CONTRIBUTING.md, "The appliance"). So on
+  # a pull request this job builds the head itself, not its merge with the
+  # trunk as the other jobs do: the run's head commit is then what the
+  # artifact was built from.
   images:
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
+            arch: x86_64
             qemu: qemu-system-x86
             unikernel: true
           - runner: ubuntu-24.04-arm
+            arch: aarch64
             qemu: qemu-system-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -159,6 +166,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: conformance/relay-claim/go.mod
@@ -194,6 +202,16 @@ jobs:
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
+      # Last, so that an artifact is there only when all of the above passed.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: appliance-${{ matrix.arch }}
+          path: |
+            target/appliance/${{ matrix.arch }}/vmlinuz
+            target/appliance/${{ matrix.arch }}/initramfs
+            target/appliance/${{ matrix.arch }}/manifest.json
+          if-no-files-found: error
+          retention-days: 14
 
   # The differential run against the Go relay (parity/): every record's
   # metadata validates against buildwarden's schemas, and the two relays'

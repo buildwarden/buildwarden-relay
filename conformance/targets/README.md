@@ -25,7 +25,8 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   by qemu with the build link the harness gives it, its build interface
   holding no address before the claim (`pre_claim_address = false`).
 - `relay-appliance-aarch64-frames.toml`: aarch64's appliance on macOS
-  (`darwin`), under HVF and unprivileged: both NICs are on frame links,
+  (`darwin`), the one CI built on Linux (CONTRIBUTING.md, "The appliance"),
+  under HVF and unprivileged: both NICs are on frame links,
   datagram sockets to the harness's own stacks. The guest's kernel reads the
   frames and the relay serves its interface (`kernel_interface = true`), so
   the cases for a relay that reads them itself, GUEST-4 to GUEST-7, are not
@@ -38,8 +39,8 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   under HVF and unprivileged.
 
 `cargo xtask conformance build` stages the binary and builds the image;
-`cargo xtask appliance build` builds the host architecture's appliance (on
-macOS too), and
+`cargo xtask appliance build` builds the host architecture's appliance, which
+a Mac takes from CI instead, and
 `cargo xtask unikernel build` its unikernel;
 `cargo xtask conformance run`, as root, runs every pinned suite but
 relay-release-forms, which checks a release and no target here, against each

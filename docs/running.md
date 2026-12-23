@@ -172,13 +172,18 @@ The relay's Linux appliance for qemu (`appliance/`): a kernel and one
 initramfs per architecture, built by `cargo xtask appliance build [-arch
 x86_64|aarch64]` from the Alpine release `pins.toml` `[appliance]` names, to
 `target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. qemu boots the
-first two directly: `q35` on x86_64, `virt` on aarch64. It has no disk, no
+first two directly, on Linux and on macOS alike: `q35` on x86_64, `virt` on aarch64. It has no disk, no
 shell and no program but two: its init (`appliance/init`), PID 1, and the
 static `relay`, the init's one child. Beside them the initramfs holds the
 kernel modules they need, `/lib/modules/load-order` and the empty
 directories `/dev`, `/proc` and `/sys`, and nothing else.
 
+CI keeps the image it built and checked as the artifact `appliance-<arch>`,
+and a Mac boots that one: it has no image to build (CONTRIBUTING.md, "The
+appliance").
+
 **`manifest.json`** says what the two files are. Every key is always there.
+`cargo xtask appliance check` holds the files to it before it boots them.
 
 | Key | Value |
 |---|---|

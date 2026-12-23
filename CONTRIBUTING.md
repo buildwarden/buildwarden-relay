@@ -105,6 +105,24 @@ need, builds `appliance/init` and the static relay, and writes
 `target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. A module the
 kernel neither has nor builds in fails the build.
 
+An image is built once per architecture, on Linux, and that one is tested on
+every platform. CI's `images` job keeps the one that passed its checks for 14
+days, as the artifact `appliance-<arch>` of the run, built from the run's head
+commit itself. A Mac takes aarch64's, at the pushed commit it tests:
+
+```sh
+run=$(gh run list -w ci.yml -c "$(git rev-parse HEAD)" -L 1 --json databaseId -q '.[0].databaseId')
+rm -rf target/appliance/aarch64
+gh run download "$run" -n appliance-aarch64 -D target/appliance/aarch64
+cargo xtask appliance check
+```
+
+Building it there instead is optional, and only that needs `unsquashfs`. Two
+machines' builds of one commit differ in the relay and the init, which hold
+the path of the builder's cargo directory, so an image is identified by the
+sha256 of its `manifest.json`, which `check` prints, and not by building it
+again.
+
 Two checks hold what the conformance suites do not see:
 
 ```sh
@@ -112,8 +130,11 @@ cargo xtask appliance check
 sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
 ```
 
-`check` (Linux and macOS, unprivileged, with qemu) boots the host
-architecture's appliance on qemu's user network and requires a DHCP lease
+`check` (Linux and macOS, unprivileged, with qemu) first holds the files in
+`target/appliance/<arch>/`, for the host's architecture, to the
+`manifest.json` beside them: one that is missing or is not the file described
+is refused by name, and nothing is booted. Then it boots the appliance on
+qemu's user network and requires a DHCP lease
 and an answer on the claim port, the power off when the relay exits 1, and
 the stop and the power off with no DHCP server and with no claim token. It
 uses KVM when `/dev/kvm` opens and emulation otherwise, HVF on macOS, and
@@ -130,7 +151,8 @@ The appliance's conformance targets
 appliance target runs only when asked for: `conformance run -smoke` runs the
 smoke set against the appliance of the host's architecture, on Linux, and `conformance run
 -target relay-appliance-<arch>` every suite against it. Either refuses an
-appliance that is not built: run `cargo xtask appliance build` first.
+appliance that is not there: take CI's or run `cargo xtask appliance build`
+first.
 
 ### Test tiers
 
