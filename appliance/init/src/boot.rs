@@ -22,9 +22,10 @@ use nix::kmod::{ModuleInitFlags, finit_module};
 use nix::mount::{MsFlags, mount};
 use nix::sys::reboot::{RebootMode, reboot};
 
+use crate::firewall;
 use crate::keys::{Given, Upstream};
+use crate::lease::{self, Lease};
 use crate::links::{self, Links};
-use crate::{firewall, lease};
 
 const BUILD_IF: &str = "eth0";
 const NAT_IF: &str = "eth1";
@@ -80,45 +81,93 @@ fn boot() -> Result<(Ipv4Addr, String), String> {
     say(&format!("keys: {names}"));
     let (upstream, token) = given.settle()?;
 
-    let (build, nat) = nics()?;
+    nics()?;
+    let address = network(&mut Kernel(Links::open()?), upstream)?;
+    Ok((address, token))
+}
+
+/// What sets the network up: the kernel, or in the tests a record of the
+/// steps, since their order is what keeps traffic out and nothing outside the
+/// VM sees all of it.
+trait Net {
+    fn setting(&mut self, path: &str, value: &str) -> Result<(), String>;
+    fn up(&mut self, name: &str) -> Result<(), String>;
+    fn lease(&mut self, name: &str) -> Result<Lease, String>;
+    /// Gives the interface its address, and the default route through
+    /// `lease`'s router.
+    fn address(&mut self, name: &str, lease: &Lease) -> Result<(), String>;
+    fn firewall(&mut self) -> Result<(), String>;
+}
+
+struct Kernel(Links);
+
+impl Net for Kernel {
+    fn setting(&mut self, path: &str, value: &str) -> Result<(), String> {
+        std::fs::write(path, value).map_err(|e| format!("writing {path}: {e}"))
+    }
+
+    fn up(&mut self, name: &str) -> Result<(), String> {
+        self.0.up(link(name)?, name)
+    }
+
+    fn lease(&mut self, name: &str) -> Result<Lease, String> {
+        lease::take(name, links::mac(name)?)
+    }
+
+    fn address(&mut self, name: &str, lease: &Lease) -> Result<(), String> {
+        let index = link(name)?;
+        self.0.address(index, name, lease.address, lease.prefix)?;
+        self.0.default_route(index, lease.router)
+    }
+
+    fn firewall(&mut self) -> Result<(), String> {
+        firewall::set(BUILD_IF, NAT_IF).map_err(|e| format!("firewall: {e}"))
+    }
+}
+
+/// Brings the links up and the firewall in force, in the order that lets
+/// nothing past it, and gives the upstream address.
+fn network(net: &mut impl Net, upstream: Upstream) -> Result<Ipv4Addr, String> {
     // Every rule is IPv4. IPv6 goes off before a link is up, so that none of
     // it is ever sent or taken.
     for which in ["all", "default"] {
-        write(
+        net.setting(
             &format!("/proc/sys/net/ipv6/conf/{which}/disable_ipv6"),
             "1",
         )?;
     }
-    let mut links = Links::open()?;
-    links.up(links::index("lo").ok_or("no loopback interface")?, "lo")?;
-    links.up(build, BUILD_IF)?;
+    net.up("lo")?;
+    net.up(BUILD_IF)?;
     say(&format!(
         "build-if={BUILD_IF} up, with no address: the claim's build_link gives it"
     ));
-    links.up(nat, NAT_IF)?;
+    net.up(NAT_IF)?;
     // The lease comes before the firewall, whose last rule drops new
     // upstream traffic, the DHCP server's answer included.
-    let (how, address, prefix, gateway) = match upstream {
+    let (how, given) = match upstream {
         Upstream::Static {
             address,
             prefix,
             gateway,
-        } => ("static", address, prefix, gateway),
-        Upstream::Dhcp => {
-            let lease = lease::take(NAT_IF, links::mac(NAT_IF)?)?;
-            ("dhcp", lease.address, lease.prefix, lease.router)
-        }
+        } => (
+            "static",
+            Lease {
+                address,
+                prefix,
+                router: gateway,
+            },
+        ),
+        Upstream::Dhcp => ("dhcp", net.lease(NAT_IF)?),
     };
-    links.address(nat, NAT_IF, address, prefix)?;
-    links.default_route(nat, gateway)?;
-    say(&format!("nat-if={NAT_IF} {address} ({how})"));
+    net.address(NAT_IF, &given)?;
+    say(&format!("nat-if={NAT_IF} {} ({how})", given.address));
 
     say("firewall: nf_tables");
-    firewall::set(BUILD_IF, NAT_IF).map_err(|e| format!("firewall: {e}"))?;
+    net.firewall()?;
     say("firewall set");
     // Only behind the firewall.
-    write("/proc/sys/net/ipv4/ip_forward", "1")?;
-    Ok((address, token))
+    net.setting("/proc/sys/net/ipv4/ip_forward", "1")?;
+    Ok(given.address)
 }
 
 /// Loads the image's modules in the order the build wrote, each after the
@@ -138,12 +187,16 @@ fn load_modules() -> Result<(), String> {
     Ok(())
 }
 
-/// The two NICs' indices, once the kernel has both.
-fn nics() -> Result<(u32, u32), String> {
+fn link(name: &str) -> Result<u32, String> {
+    links::index(name).ok_or_else(|| format!("no interface {name}"))
+}
+
+/// Waits until the kernel has the two NICs.
+fn nics() -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
-        if let (Some(build), Some(nat)) = (links::index(BUILD_IF), links::index(NAT_IF)) {
-            return Ok((build, nat));
+        if links::index(BUILD_IF).is_some() && links::index(NAT_IF).is_some() {
+            return Ok(());
         }
         if Instant::now() >= until {
             return Err(format!(
@@ -152,10 +205,6 @@ fn nics() -> Result<(u32, u32), String> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-fn write(path: &str, value: &str) -> Result<(), String> {
-    std::fs::write(path, value).map_err(|e| format!("writing {path}: {e}"))
 }
 
 /// An error number in the words `std` gives it.
@@ -187,6 +236,87 @@ fn code(status: ExitStatus) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The steps taken, and whether the kernel refuses the firewall.
+    #[derive(Default)]
+    struct Record {
+        steps: Vec<String>,
+        refuses: bool,
+    }
+
+    impl Record {
+        fn step(&mut self, step: String) {
+            self.steps.push(step);
+        }
+    }
+
+    impl Net for Record {
+        fn setting(&mut self, path: &str, value: &str) -> Result<(), String> {
+            self.step(format!("{path} {value}"));
+            Ok(())
+        }
+
+        fn up(&mut self, name: &str) -> Result<(), String> {
+            self.step(format!("{name} up"));
+            Ok(())
+        }
+
+        fn lease(&mut self, name: &str) -> Result<Lease, String> {
+            self.step(format!("{name} lease"));
+            Ok(Lease {
+                address: Ipv4Addr::new(10, 0, 2, 15),
+                prefix: 24,
+                router: Ipv4Addr::new(10, 0, 2, 2),
+            })
+        }
+
+        fn address(&mut self, name: &str, lease: &Lease) -> Result<(), String> {
+            let Lease {
+                address,
+                prefix,
+                router,
+            } = lease;
+            self.step(format!("{name} {address}/{prefix} via {router}"));
+            Ok(())
+        }
+
+        fn firewall(&mut self) -> Result<(), String> {
+            self.step("firewall".into());
+            if self.refuses {
+                return Err("refused".into());
+            }
+            Ok(())
+        }
+    }
+
+    /// No IPv6 before a link is up, since no rule is of it; the lease before
+    /// the firewall, which would drop it; and no forwarding but behind the
+    /// firewall, so none when the kernel refuses it.
+    #[test]
+    fn the_network_comes_up_in_the_order_that_lets_nothing_past() {
+        let order = [
+            "/proc/sys/net/ipv6/conf/all/disable_ipv6 1",
+            "/proc/sys/net/ipv6/conf/default/disable_ipv6 1",
+            "lo up",
+            "eth0 up",
+            "eth1 up",
+            "eth1 lease",
+            "eth1 10.0.2.15/24 via 10.0.2.2",
+            "firewall",
+            "/proc/sys/net/ipv4/ip_forward 1",
+        ];
+        let mut net = Record::default();
+        let address = network(&mut net, Upstream::Dhcp).unwrap();
+        assert_eq!(address, Ipv4Addr::new(10, 0, 2, 15));
+        assert_eq!(net.steps, order);
+
+        let mut net = Record {
+            refuses: true,
+            ..Record::default()
+        };
+        assert_eq!(network(&mut net, Upstream::Dhcp).unwrap_err(), "refused");
+        assert_eq!(net.steps, order[..8]);
+    }
 
     #[test]
     fn a_status_is_a_shells() {

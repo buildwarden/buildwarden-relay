@@ -6,14 +6,16 @@
 //! - by DHCP, a lease on eth1, and an answer on the claim port through it;
 //! - a relay that exits 1 powers the VM off;
 //! - with no DHCP server, and with no claim token, the boot stops and
-//!   powers the VM off.
+//!   powers the VM off;
+//! - until then, for the twenty seconds the first of these is up, it sends no
+//!   IPv6 on either link: the firewall has no rule for any.
 //!
 //! The upstream link is qemu's user network, whose DHCP server and port
 //! forward need no privilege. It runs on Linux and macOS.
 
 use std::io::{Read, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -45,6 +47,7 @@ pub fn run(root: &Path) -> Result {
         arch,
         dir: &dir,
         accel: accel.0,
+        captures: &super::dir(root, "work"),
     };
 
     let port = free_port()?;
@@ -66,10 +69,11 @@ pub fn run(root: &Path) -> Result {
     vm.stops("init: relay exited (1)")?;
     println!("appliance check: ok: the relay exits 1 and the VM powers off");
 
-    machine
-        .boot(&token_word(), &Upstream::Silent)?
-        .stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
+    let vm = machine.boot(&token_word(), &Upstream::Silent)?;
+    vm.stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
     println!("appliance check: ok: with no DHCP server the boot stops and the VM powers off");
+    machine.sent_no_ipv6()?;
+    println!("appliance check: ok: it sent no IPv6 on either link");
 
     machine
         .boot("", &Upstream::Silent)?
@@ -107,6 +111,9 @@ fn free_port() -> Result<u16> {
         .map_err(|e| format!("cannot take a loopback port: {e}"))
 }
 
+/// The links, in the order of the NICs.
+const LINKS: [&str; 2] = ["build", "upstream"];
+
 /// What eth1 is linked to.
 enum Upstream {
     /// qemu's user network: a DHCP server, and this loopback port forwarded
@@ -121,6 +128,8 @@ struct Machine<'a> {
     arch: &'a str,
     dir: &'a Path,
     accel: &'a str,
+    /// Where each boot leaves what its links carried, `<link>.pcap`.
+    captures: &'a Path,
 }
 
 impl Machine<'_> {
@@ -153,13 +162,29 @@ impl Machine<'_> {
             .args(["-serial", "stdio", "-no-reboot"])
             .args(["-device", "virtio-rng-pci,disable-legacy=on"]);
         // The build link's NIC is the first, and has nothing on it.
-        for (id, netdev) in [
-            ("build", "hubport,id=build,hubid=0"),
-            ("upstream", &upstream),
-        ] {
-            command.args(["-netdev", netdev, "-device"]).arg(format!(
-                "virtio-net-pci,netdev={id},romfile=,disable-legacy=on"
-            ));
+        // A second port on each hub, with nothing on it either: a hub of one
+        // takes the first frame and no more, and the NIC then stalls.
+        for (id, hub) in [("build-sink", 0), ("upstream-sink", 1)] {
+            command
+                .arg("-netdev")
+                .arg(format!("hubport,id={id},hubid={hub}"));
+        }
+        std::fs::create_dir_all(self.captures)
+            .map_err(|e| format!("cannot make {}: {e}", self.captures.display()))?;
+        for (id, netdev) in LINKS
+            .into_iter()
+            .zip(["hubport,id=build,hubid=0", &upstream])
+        {
+            command
+                .args(["-netdev", netdev, "-device"])
+                .arg(format!(
+                    "virtio-net-pci,netdev={id},romfile=,disable-legacy=on"
+                ))
+                .arg("-object")
+                .arg(format!(
+                    "filter-dump,id={id}-dump,netdev={id},file={}",
+                    self.capture(id).display()
+                ));
         }
         let mut child = command
             .stdin(Stdio::null())
@@ -189,6 +214,58 @@ impl Machine<'_> {
             console,
         })
     }
+
+    fn capture(&self, link: &str) -> PathBuf {
+        self.captures.join(format!("{link}.pcap"))
+    }
+
+    /// Holds what the last boot's links carried. With nothing else on
+    /// either, every frame is the appliance's; its ten DISCOVERs are among
+    /// them, so that a capture that missed some does not pass for silence.
+    fn sent_no_ipv6(&self) -> Result {
+        for link in LINKS {
+            let path = self.capture(link);
+            let pcap =
+                std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let (all, ipv6) = frames(&pcap)
+                .ok_or_else(|| format!("{} is not a whole capture", path.display()))?;
+            if ipv6 > 0 {
+                return Err(format!(
+                    "the appliance sent {ipv6} IPv6 frames on its {link} link, and its firewall has no rule for any: {}",
+                    path.display()
+                ));
+            }
+            if link == "upstream" && all < 10 {
+                return Err(format!(
+                    "{} has {all} frames, fewer than the 10 DISCOVERs sent: the capture missed some",
+                    path.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// How many of a capture's frames there are, and how many of them are IPv6;
+/// `None` when it is no whole capture. It is qemu's, so in the byte order of
+/// this host.
+fn frames(pcap: &[u8]) -> Option<(usize, usize)> {
+    const IPV6: [u8; 2] = [0x86, 0xdd];
+    let (header, mut rest) = pcap.split_at_checked(24)?;
+    if header[..4] != 0xa1b2_c3d4_u32.to_ne_bytes() {
+        return None;
+    }
+    let (mut all, mut ipv6) = (0, 0);
+    while !rest.is_empty() {
+        // A record: seconds, microseconds, the length kept, the length sent.
+        let (record, more) = rest.split_at_checked(16)?;
+        let len = u32::from_ne_bytes(record[8..12].try_into().ok()?);
+        let (frame, more) = more.split_at_checked(usize::try_from(len).ok()?)?;
+        all += 1;
+        ipv6 += usize::from(frame.get(12..14) == Some(&IPV6));
+        rest = more;
+    }
+    Some((all, ipv6))
 }
 
 /// Adds what `stream` gives to `console`, until it ends.
@@ -307,4 +384,27 @@ fn ask(port: u16, request: &str) -> std::io::Result<String> {
     }
     let reply = String::from_utf8_lossy(&reply);
     Ok(reply.lines().next().unwrap_or_default().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_captures_ipv6_frames_are_counted() {
+        let mut pcap = 0xa1b2_c3d4_u32.to_ne_bytes().to_vec();
+        pcap.resize(24, 0);
+        assert_eq!(frames(&pcap), Some((0, 0)));
+        for kind in [[8, 0], [0x86, 0xdd], [8, 6]] {
+            let mut record = [0; 16];
+            record[8..12].copy_from_slice(&60_u32.to_ne_bytes());
+            let mut frame = [0; 60];
+            frame[12..14].copy_from_slice(&kind);
+            pcap.extend_from_slice(&record);
+            pcap.extend_from_slice(&frame);
+        }
+        assert_eq!(frames(&pcap), Some((3, 1)));
+        assert_eq!(frames(&pcap[..pcap.len() - 1]), None);
+        assert_eq!(frames(b"no capture, but long enough"), None);
+    }
 }

@@ -266,7 +266,9 @@ script and adds no crate to the lock file.
 | No build script | `cargo xtask check-pins` |
 | Its dependencies are the lock file's | `deny.toml`; `cargo xtask gate`'s cargo-deny step |
 | Its firewall is `appliance/firewall.nft`, as the kernel compiles both, and does what that file says (no fixture) | `cargo xtask appliance check-firewall`, in CI's `images` job |
-| A boot that cannot finish powers the VM off, and so does a relay that exits (no fixture) | `cargo xtask appliance check`, in CI's `images` job |
+| A boot that cannot finish powers the VM off, and so does a relay that exits (no fixture) | `cargo xtask appliance check`, in CI's `images` and `appliance` jobs |
+| It sends no IPv6, which no rule of the firewall is of (no fixture) | the same, by a capture of both links |
+| IPv6 is off before a link is up, and forwarding is on only once the firewall stands (no fixture) | `appliance/init/src/boot.rs`'s test of the order, in `cargo xtask gate` |
 
 Fixtures: `pins/init-dependency` (a relay crate that depends on it);
 `sources/init-allow` (an `allow` in its source, beside a file read and a

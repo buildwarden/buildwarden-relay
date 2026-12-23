@@ -138,7 +138,9 @@ sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
 is refused by name, and nothing is booted. Then it boots the appliance on
 qemu's user network and requires a DHCP lease
 and an answer on the claim port, the power off when the relay exits 1, and
-the stop and the power off with no DHCP server and with no claim token. It
+the stop and the power off with no DHCP server and with no claim token; with
+no DHCP server, whose boot lasts 20 s, it also requires that no IPv6 left by
+either link, by qemu's captures of both (`target/appliance/work/*.pcap`). It
 uses KVM when `/dev/kvm` opens and emulation otherwise, HVF on macOS, and
 says which. `check-firewall` (Linux, as root, with `nft` and `ip`) sets the
 init's own rules in one network namespace and `appliance/firewall.nft` in
