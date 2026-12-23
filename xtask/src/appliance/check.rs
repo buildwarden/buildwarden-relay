@@ -7,7 +7,9 @@
 //! - a relay that exits 1 powers the VM off;
 //! - with no DHCP server, and with no claim token, the boot stops and
 //!   powers the VM off;
-//! - until then, for the twenty seconds the first of these is up, it sends no
+//! - with no DHCP server, and an upstream link whose carrier comes seconds
+//!   after the link is up, all ten DISCOVERs are sent: the init waits for it;
+//! - until then, for the twenty seconds of those DISCOVERs, it sends no
 //!   IPv6 on either link: the firewall has no rule for any.
 //!
 //! The upstream link is qemu's user network, whose DHCP server and port
@@ -69,10 +71,20 @@ pub fn run(root: &Path) -> Result {
     vm.stops("init: relay exited (1)")?;
     println!("appliance check: ok: the relay exits 1 and the VM powers off");
 
-    let vm = machine.boot(&token_word(), &Upstream::Silent)?;
+    let mut vm = machine.boot(&token_word(), &Upstream::Late)?;
+    // The kernel drops what is sent on a link with no carrier and tells the
+    // sender nothing. On a boot the carrier can be milliseconds late, which
+    // nothing outside the VM can force, so here it is seconds late: an init
+    // that does not wait for it loses its first DISCOVERs each time.
+    vm.says("init: build-if=eth0 up")?;
+    std::thread::sleep(Duration::from_secs(3));
+    vm.monitor("set_link upstream-nic on")?;
     vm.stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
     println!("appliance check: ok: with no DHCP server the boot stops and the VM powers off");
-    machine.sent_no_ipv6()?;
+    machine.sent_discovers_and_no_ipv6()?;
+    println!(
+        "appliance check: ok: it sent all 10 DISCOVERs, once its late upstream link had a carrier"
+    );
     println!("appliance check: ok: it sent no IPv6 on either link");
 
     machine
@@ -121,6 +133,8 @@ enum Upstream {
     Dhcp(u16),
     /// A link with nothing on it.
     Silent,
+    /// The same, with no carrier until `set_link upstream-nic on`.
+    Late,
 }
 
 /// An appliance and how qemu runs it.
@@ -141,11 +155,12 @@ impl Machine<'_> {
             _ => ("virt", "ttyAMA0"),
         };
         let cpu = if self.accel == "tcg" { "max" } else { "host" };
+        let late = matches!(upstream, Upstream::Late);
         let upstream = match upstream {
             Upstream::Dhcp(port) => {
                 format!("user,id=upstream,hostfwd=tcp:127.0.0.1:{port}-:8301")
             }
-            Upstream::Silent => "hubport,id=upstream,hubid=1".into(),
+            Upstream::Silent | Upstream::Late => "hubport,id=upstream,hubid=1".into(),
         };
         let program = format!("qemu-system-{}", self.arch);
         let mut command = Command::new(&program);
@@ -159,7 +174,7 @@ impl Machine<'_> {
             .arg("-append")
             .arg(format!("console={console} quiet panic=-1 {words}"))
             .args(["-nodefaults", "-no-user-config", "-display", "none"])
-            .args(["-serial", "stdio", "-no-reboot"])
+            .arg("-no-reboot")
             .args(["-device", "virtio-rng-pci,disable-legacy=on"]);
         // The build link's NIC is the first, and has nothing on it.
         // A second port on each hub, with nothing on it either: a hub of one
@@ -178,7 +193,7 @@ impl Machine<'_> {
             command
                 .args(["-netdev", netdev, "-device"])
                 .arg(format!(
-                    "virtio-net-pci,netdev={id},romfile=,disable-legacy=on"
+                    "virtio-net-pci,id={id}-nic,netdev={id},romfile=,disable-legacy=on"
                 ))
                 .arg("-object")
                 .arg(format!(
@@ -186,8 +201,15 @@ impl Machine<'_> {
                     self.capture(id).display()
                 ));
         }
+        if late {
+            // The console and qemu's monitor share the standard streams. The
+            // VM is held (-S) until the monitor has taken the carrier away.
+            command.args(["-serial", "mon:stdio", "-S"]);
+            command.stdin(Stdio::piped());
+        } else {
+            command.args(["-serial", "stdio"]).stdin(Stdio::null());
+        }
         let mut child = command
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -209,10 +231,16 @@ impl Machine<'_> {
             let console = Arc::clone(&console);
             std::thread::spawn(move || collect(stream, &console));
         }
-        Ok(Vm {
+        let mut vm = Vm {
             child: Mutex::new(child),
             console,
-        })
+        };
+        if late {
+            // Control-A c: from the console to the monitor.
+            vm.monitor("\u{1}cset_link upstream-nic off")?;
+            vm.monitor("cont")?;
+        }
+        Ok(vm)
     }
 
     fn capture(&self, link: &str) -> PathBuf {
@@ -220,9 +248,10 @@ impl Machine<'_> {
     }
 
     /// Holds what the last boot's links carried. With nothing else on
-    /// either, every frame is the appliance's; its ten DISCOVERs are among
-    /// them, so that a capture that missed some does not pass for silence.
-    fn sent_no_ipv6(&self) -> Result {
+    /// either, every frame is the appliance's, and its ten DISCOVERs are
+    /// among them: none was lost, and an empty capture is not taken for
+    /// silence.
+    fn sent_discovers_and_no_ipv6(&self) -> Result {
         for link in LINKS {
             let path = self.capture(link);
             let pcap =
@@ -237,7 +266,7 @@ impl Machine<'_> {
             }
             if link == "upstream" && all < 10 {
                 return Err(format!(
-                    "{} has {all} frames, fewer than the 10 DISCOVERs sent: the capture missed some",
+                    "{} has {all} frames, fewer than the init's 10 DISCOVERs: the appliance did not send the others. The kernel drops a frame, and reports nothing, on a link that is not ready to send, so the init must wait until it is",
                     path.display()
                 ));
             }
@@ -299,6 +328,13 @@ impl Vm {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Gives a [`Upstream::Late`] VM's monitor a command.
+    fn monitor(&mut self, command: &str) -> Result {
+        let child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let mut to = child.stdin.as_ref().ok_or("this VM has no monitor")?;
+        writeln!(to, "{command}").map_err(|e| format!("qemu's monitor: {e}"))
     }
 
     fn exited(&self) -> bool {
