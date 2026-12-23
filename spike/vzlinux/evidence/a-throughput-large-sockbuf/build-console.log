@@ -1,0 +1,54 @@
+[    0.035119] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.035287] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.035322] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:48:15 UTC (1798055295)
+[    0.035455] NET: Registered PF_INET6 protocol family
+[    0.035655] Segment Routing with IPv6
+[    0.035681] In-situ OAM (IOAM) with IPv6
+[    0.038403] registered taskstats version 1
+[    0.038486] Loading compiled-in X.509 certificates
+[    0.096668] Freeing initrd memory: 13500K
+[    0.097997] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.098697] Demotion targets for Node 0: null
+[    0.098757] Key type .fscrypt registered
+[    0.098780] Key type fscrypt-provisioning registered
+[    0.098941] clk: Disabling unused clocks
+[    0.098966] PM: genpd: Disabling unused power domains
+[    0.099083] Freeing unused kernel memory: 2176K
+[    0.099249] Run /init as init process
+[    0.102034] NET: Registered PF_PACKET protocol family
+[    0.102974] random: crng init done
+guest: eth0 up at 0.10 s of uptime, carrier 1, MAC 8e:4c:de:24:91:87
+guest: lease: 10.100.0.2/30, router 10.100.0.1, dns 10.100.0.1; udhcpc began at 0.10 s and ended at 0.10 s of uptime
+guest: driver: virtio_net, mtu 1500
+bench: the relay's CA read from its control plane
+bench: run | HTTP | 0 | warm-up | 1.025 s | 249.7 MiB/s
+bench: run | HTTP | 1 | timed | 1.003 s | 255.3 MiB/s
+bench: run | HTTP | 2 | timed | 1.008 s | 253.9 MiB/s
+bench: run | HTTP | 3 | timed | 1.007 s | 254.2 MiB/s
+bench: run | HTTP | 4 | timed | 1.006 s | 254.4 MiB/s
+bench: run | HTTP | 5 | timed | 0.998 s | 256.5 MiB/s
+bench: case | HTTP | median 254.4 | lowest 253.9 | highest 256.5 | MiB/s
+bench: run | HTTPS | 0 | warm-up | 1.054 s | 242.9 MiB/s
+bench: run | HTTPS | 1 | timed | 1.056 s | 242.5 MiB/s
+bench: run | HTTPS | 2 | timed | 1.056 s | 242.4 MiB/s
+bench: run | HTTPS | 3 | timed | 1.055 s | 242.7 MiB/s
+bench: run | HTTPS | 4 | timed | 1.058 s | 242.0 MiB/s
+bench: run | HTTPS | 5 | timed | 1.050 s | 243.8 MiB/s
+bench: case | HTTPS | median 242.5 | lowest 242.0 | highest 243.8 | MiB/s
+bench: run | HTTPS x 8 | 0 | warm-up | 0.297 s | 862.1 MiB/s
+bench: run | HTTPS x 8 | 1 | timed | 0.296 s | 865.1 MiB/s
+bench: run | HTTPS x 8 | 2 | timed | 0.298 s | 858.3 MiB/s
+bench: run | HTTPS x 8 | 3 | timed | 0.298 s | 859.8 MiB/s
+bench: run | HTTPS x 8 | 4 | timed | 0.301 s | 849.4 MiB/s
+bench: run | HTTPS x 8 | 5 | timed | 0.298 s | 858.2 MiB/s
+bench: case | HTTPS x 8 | median 858.3 | lowest 849.4 | highest 865.1 | MiB/s
+bench: run | Small | 0 | warm-up | 0.139 s | 7185.4 req/s
+bench: run | Small | 1 | timed | 0.132 s | 7600.8 req/s
+bench: run | Small | 2 | timed | 0.132 s | 7551.6 req/s
+bench: run | Small | 3 | timed | 0.131 s | 7610.5 req/s
+bench: run | Small | 4 | timed | 0.131 s | 7608.4 req/s
+bench: run | Small | 5 | timed | 0.132 s | 7602.1 req/s
+bench: case | Small | median 7602.1 | lowest 7551.6 | highest 7610.5 | req/s
+bench: the build completed (/exit answered 200)
+guest: rx/tx on eth0: 3358290/144975 packets, rx dropped 0, rx errors 0
+guest: done

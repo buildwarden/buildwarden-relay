@@ -1,0 +1,77 @@
+2026-12-23T19:48:14.893Z INFO relay dev started: mode host, claim address 127.0.0.1:8301, fd 3
+2026-12-23T19:48:15.147Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:48:15.147Z INFO resolvers from the claim: 192.0.2.53
+2026-12-23T19:48:15.147Z INFO upstream roots: 1: SHA-256 9ccfe9e9c079ae197ffd3a6a611f0c72f29eb899aff32fcd7cd54261a257cdfe
+2026-12-23T19:48:15.147Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:48:15.147Z INFO CA: ECDSA P-256, valid 2026-12-23T18:48:15Z to 2026-12-24T20:48:15Z, SHA-256 04ff97736b5443d3ad2ff34c5f00b24543f8740cbc439e5f10b1e47078aee52f
+2026-12-23T19:48:15.482Z INFO build environment MAC 8e:4c:de:24:91:87
+2026-12-23T19:48:15.487Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:16.512Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:17.515Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:18.523Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:19.531Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:20.537Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:21.537Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:22.590Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:23.645Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:24.701Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:25.756Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:26.815Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.866Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.867Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.867Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.868Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.868Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.869Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.869Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:27.870Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.163Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.163Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.164Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.164Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.165Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.167Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.167Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.169Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.459Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.460Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.460Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.460Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.461Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.462Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.463Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.464Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.757Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.758Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.758Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.759Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.760Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.760Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.761Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:28.761Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.055Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.055Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.055Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.057Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.059Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.059Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.061Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.061Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.356Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.357Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.357Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.358Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.358Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.360Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.361Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.361Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.654Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.793Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:29.925Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:30.057Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:30.189Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:30.320Z INFO upstream origin.example:443 at 192.0.2.80:443: TLSv1_3, group X25519MLKEM768, suite TLS13_AES_128_GCM_SHA256, certificate verified
+2026-12-23T19:48:30.451Z INFO completed with exit code 0: the ledger finished and acknowledged, the completion delivered
+2026-12-23T19:48:31.150Z WARN collector: /v1/heartbeat: the tunnel: connection error received: not a result of an error
+2026-12-23T19:48:33.149Z WARN collector: /v1/heartbeat: the tunnel: connection error received: not a result of an error
+2026-12-23T19:48:33.607Z INFO stopped after the build's completion

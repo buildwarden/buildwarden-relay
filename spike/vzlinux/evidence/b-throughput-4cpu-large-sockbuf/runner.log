@@ -1,0 +1,7 @@
+vzlinux:     0.000 link socket fd 3: SO_SNDBUF 262144, SO_RCVBUF 1048576 (large)
+vzlinux:     0.000 link socket fd 4: SO_SNDBUF 262144, SO_RCVBUF 1048576 (large)
+vzlinux:     0.005 the build VM waits for .work/claimed
+vzlinux:     0.094 relay started
+vzlinux:     0.545 .work/claimed is there: starting the build VM
+vzlinux:     0.652 build started
+vzlinux:    14.320 build stopped

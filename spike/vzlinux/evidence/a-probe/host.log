@@ -1,0 +1,11 @@
+11:51:30.411216 upstream: resolver 192.0.2.53:53 and origin origin.example (192.0.2.80) :80 :443, canary :7100, all on the wildcard address
+11:51:30.411256 claim: the relay's claim address is 127.0.0.1:8301
+11:51:30.666838 claim: answered 200 in 256ms; the relay's CA is ce5c2012cd1f51f0c645c584ad8bee1ef40d90bc5035ad0375e5ee4dfd3ebbef
+11:51:37.027396 origin (http): GET /probe, Host "192.0.2.80:80", from 192.0.2.80:51440, to 192.0.2.80:10080
+11:51:37.028337 origin (http): GET /probe, Host "192.0.2.80:80", from 192.0.2.80:51441, to 192.0.2.80:10080
+11:51:37.029330 canary: GET /probe, Host "192.0.2.80:7100", from 192.0.2.80:51442, to 192.0.2.80:7100
+11:51:37.030204 canary: GET /probe, Host "192.0.2.80:7100", from 192.0.2.80:51443, to 192.0.2.80:7100
+11:51:48.281849 collector: stopped with no completion (context canceled)
+11:51:48.281892 origin: 2 requests answered
+11:51:48.281908 resolver: 2 queries
+11:51:48.287489 ledger: 21418 bytes, 72 records, verifies under the claim's key; stream ended false, truncated 0, unclosed 0

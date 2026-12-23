@@ -1,0 +1,5 @@
+vzlinux:     0.000 link socket fd 3: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.000 link socket fd 4: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.011 the build VM waits for .work/claimed
+vzlinux:     0.122 relay started
+vzlinux:   300.114 the time ran out after 300 s

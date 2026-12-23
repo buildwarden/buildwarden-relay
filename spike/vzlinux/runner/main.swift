@@ -8,7 +8,7 @@
 // file-handle NIC first, NAT NIC second, virtio console, entropy device.
 //
 // usage: vzlinux --relay vm --kernel IMAGE --relay-initrd FILE --relay-cmdline S
-//                [--relay-console FILE]
+//                [--relay-console FILE] [--relay-cpus N]
 //        vzlinux --relay host --relay-bin FILE --claim-addr A:P --token T
 //                [--relay-log FILE]
 //   and  --build linux --kernel IMAGE --build-initrd FILE [--build-cmdline S]
@@ -16,7 +16,7 @@
 //                                            hardware-model, machine-id)
 //        --build none
 //   and  [--build-console FILE] [--build-after FILE] [--tap FILE]
-//        [--sockbuf driver|large] [--seconds N] [--mac-cpus N] [--mac-mem-gib N]
+//        [--tap-silence] [--sockbuf driver|large] [--seconds N] [--mac-cpus N] [--mac-mem-gib N]
 //
 // --build-after FILE holds the build VM back until FILE exists (the bench
 // tool writes it once the relay is claimed). --tap FILE puts this process
@@ -69,8 +69,12 @@ let buildConsole = option("--build-console")
 let buildAfter = option("--build-after")
 let macImage = option("--mac-image")
 let tapPath = option("--tap")
+// --tap-silence: with --tap, drop every frame toward the build VM until the
+// build VM has sent one itself, so that it boots on a link with nothing on it.
+let tapSilence = args.firstIndex(of: "--tap-silence").map { args.remove(at: $0) } != nil
 let sockbuf = option("--sockbuf") ?? "driver"
 let seconds = Double(option("--seconds") ?? "600") ?? 600
+let relayCPUs = Int(option("--relay-cpus") ?? "1") ?? 1
 let macCPUs = Int(option("--mac-cpus") ?? "4") ?? 4
 let macMemGiB = UInt64(option("--mac-mem-gib") ?? "8") ?? 8
 guard args.isEmpty else { fail(64, "unknown arguments: \(args)") }
@@ -154,6 +158,9 @@ func describe(_ f: [UInt8]) -> String {
     return s + " len \(f.count)"
 }
 
+// Whether the build VM has sent a frame yet (--tap-silence).
+nonisolated(unsafe) var buildSpoke = false
+
 // The tap: frames read from one socket are logged and written to the other.
 func pump(from: Int32, to: Int32, name: String, out: FileHandle, lock: NSLock) {
     Thread.detachNewThread {
@@ -164,13 +171,16 @@ func pump(from: Int32, to: Int32, name: String, out: FileHandle, lock: NSLock) {
             if got <= 0 { break }
             n += 1
             // The first 200 frames each way, and every ARP and DHCP frame after.
-            let line = describe(Array(buf[0..<got]))
-            if n <= 200 || line.contains("ARP") || line.contains("DHCP") {
+            var line = describe(Array(buf[0..<got]))
+            if name == "build>relay" { buildSpoke = true }
+            let drop = tapSilence && name == "relay>build" && !buildSpoke
+            if drop { line += " (DROPPED: the build VM has sent nothing yet)" }
+            if drop || n <= 200 || line.contains("ARP") || line.contains("DHCP") {
                 lock.lock()
                 out.write("\(stamp()) \(name) #\(n) \(line)\n".data(using: .utf8)!)
                 lock.unlock()
             }
-            _ = send(to, &buf, got, 0)
+            if !drop { _ = send(to, &buf, got, 0) }
         }
     }
 }
@@ -226,10 +236,11 @@ func checked(_ config: VZVirtualMachineConfiguration, _ name: String) -> VZVirtu
     return config
 }
 
-// A Linux VM with one CPU, as the benchmark's VMs have.
+// A Linux VM, with one CPU as the benchmark's VMs have unless --relay-cpus
+// says otherwise for the relay.
 func linuxMachine(
     name: String, initrd: String, cmdline: String, console: String?,
-    nics: [VZVirtioNetworkDeviceConfiguration]
+    nics: [VZVirtioNetworkDeviceConfiguration], cpus: Int = 1
 ) -> VZVirtualMachineConfiguration {
     guard let kernel else { fail(64, "--kernel is missing") }
     let boot = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: kernel))
@@ -237,7 +248,7 @@ func linuxMachine(
     boot.commandLine = cmdline
     let config = VZVirtualMachineConfiguration()
     config.bootLoader = boot
-    config.cpuCount = 1
+    config.cpuCount = cpus
     config.memorySize = 512 * 1024 * 1024
     config.serialPorts = [consolePort(console)]
     config.networkDevices = nics
@@ -321,7 +332,7 @@ case "vm":
     guard let relayInitrd else { fail(64, "--relay-initrd is missing") }
     start("relay", linuxMachine(
         name: "relay", initrd: relayInitrd, cmdline: relayCmdline, console: relayConsole,
-        nics: [linkNIC(relayEnd), natNIC()]))
+        nics: [linkNIC(relayEnd), natNIC()], cpus: relayCPUs))
 case "host":
     guard let relayBin, let claimAddr, let token else {
         fail(64, "--relay host needs --relay-bin, --claim-addr and --token")

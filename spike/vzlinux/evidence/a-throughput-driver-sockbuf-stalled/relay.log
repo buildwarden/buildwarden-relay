@@ -1,0 +1,9 @@
+2026-12-23T19:44:21.833Z INFO relay dev started: mode host, claim address 127.0.0.1:8301, fd 3
+2026-12-23T19:44:21.871Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:44:21.871Z INFO resolvers from the claim: 192.0.2.53
+2026-12-23T19:44:21.871Z INFO upstream roots: 1: SHA-256 2720d9cd00d48d9f3cea204b4ba1b1e12a6b8193669962bc606cce04cf0cfbfa
+2026-12-23T19:44:21.871Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:44:21.871Z INFO CA: ECDSA P-256, valid 2026-12-23T18:44:21Z to 2026-12-24T20:44:21Z, SHA-256 771f015b2600de6c703966de58ca2eff65cc5c342ab11a6bf4dda3027bf33249
+2026-12-23T19:44:22.149Z INFO build environment MAC de:ec:94:b4:23:b9
+2026-12-23T19:44:22.154Z INFO upstream origin.example:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:48:08.797Z ERROR stopped: the build had not completed

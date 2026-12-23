@@ -1,0 +1,34 @@
+Filtering the log data using "process BEGINSWITH "com.apple.Virtualization""
+Timestamp               Ty Process[PID:TID]
+2026-12-23 11:51:30.422 Df com.apple.Virtualization.VirtualMachine[79220:2bdfbf] [com.apple.xpc:connection] [0x7000079770a88c0] invalidated because the current process cancelled the connection by calling xpc_connection_cancel()
+2026-12-23 11:51:30.422 Df com.apple.Virtualization.VirtualMachine[79220:2bdfbf] [com.apple.xpc:connection] [0xa000079770a8a00] invalidated because the current process cancelled the connection by calling xpc_connection_cancel()
+2026-12-23 11:51:30.422 Df com.apple.Virtualization.VirtualMachine[79220:2bda31] [com.apple.CoreAnalytics:client] Entering exit handler.
+2026-12-23 11:51:30.422 Df com.apple.Virtualization.VirtualMachine[79220:2bda31] [com.apple.CoreAnalytics:client] Queueing exit procedure onto XPC queue. Any further messages sent will be discarded. activeSendTransactions=0
+2026-12-23 11:51:30.422 Df com.apple.Virtualization.VirtualMachine[79220:2bda31] [com.apple.CoreAnalytics:client] Exiting exit handler.
+2026-12-23 11:51:30.760 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0x6000001031eff40] activating connection: mach=true listener=false peer=false name=com.apple.coreservices.launchservicesd
+2026-12-23 11:51:30.761 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.processmanager:front-35286506] CHECKIN: pid=79791 coalition=6561
+2026-12-23 11:51:30.765 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.processmanager:front-35286506] CHECKEDIN: pid=79791 asn=0x0-0xed0ed foreground=0
+2026-12-23 11:51:30.765 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0xb000001031f4d00] activating connection: mach=true listener=false peer=false name=com.apple.lsd.modifydb
+2026-12-23 11:51:30.766 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0x9000001031f6f50] activating connection: mach=true listener=false peer=false name=com.apple.distributed_notifications@Uv3
+2026-12-23 11:51:30.766 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0xe00007c4f0a8000] activating connection: mach=false listener=true peer=false name=(anonymous)
+2026-12-23 11:51:30.766 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0xe00007c4f0a8000] Connection returned listener port: 0x220f
+2026-12-23 11:51:30.766 Df com.apple.Virtualization.VirtualMachine[79791:2be2fb] [com.apple.xpc:connection] [0xc00007c4f0a8280] activating connection: mach=false listener=false peer=true name=com.apple.xpc.anonymous.0xe00007c4f0a8000.peer[397].0xc00007c4f0a8280
+2026-12-23 11:51:30.767 A  com.apple.Virtualization.VirtualMachine[79791:2be2fa] (TCC) TCCAccessRequest() IPC
+2026-12-23 11:51:30.767 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0x300007c4f0a8140] activating connection: mach=true listener=false peer=false name=com.apple.tccd.system
+2026-12-23 11:51:30.779 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0x300007c4f0a8140] invalidated after the last release of the connection object
+2026-12-23 11:51:30.779 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.SkyLight:default] server port 0x00002853, session port 0x00002413
+2026-12-23 11:51:30.798 A  com.apple.Virtualization.VirtualMachine[79791:2be2fa] (libsystem_info.dylib) Retrieve User by ID
+2026-12-23 11:51:30.799 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0x700007c4f0a8140] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.daemon
+2026-12-23 11:51:30.799 Df com.apple.Virtualization.VirtualMachine[79791:2be2fb] [com.apple.xpc:connection] [0x900007c4f0a83c0] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.agent
+2026-12-23 11:51:30.800 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.SkyLight:default] New connection 0x112ac3 main
+2026-12-23 11:51:30.837 Df com.apple.Virtualization.VirtualMachine[79791:2be2fa] [com.apple.xpc:connection] [0xa00007c4f0a8500] activating connection: mach=false listener=true peer=false name=com.apple.Virtualization.VirtualMachine
+2026-12-23 11:51:30.839 Df com.apple.Virtualization.VirtualMachine[79791:2be305] [com.apple.xpc:connection] [0x700007c4f0a8640] activating connection: mach=false listener=false peer=true name=com.apple.Virtualization.VirtualMachine.peer[79782].0x700007c4f0a8640
+2026-12-23 11:51:30.849 Df com.apple.Virtualization.VirtualMachine[79791:2be305] [com.apple.xpc:connection] [0xc00007c4f0a8780] activating connection: mach=true listener=false peer=false name=com.apple.analyticsd
+2026-12-23 11:51:30.850 Df com.apple.Virtualization.VirtualMachine[79791:2be305] [com.apple.CoreAnalytics:client] Received configuration update from daemon (initial)
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be393] [com.apple.xpc:connection] [0x700007c4f0a8640] invalidated because the client process (pid 79782) either cancelled the connection or exited
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be393] [com.apple.CoreAnalytics:client] Entering exit handler.
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be393] [com.apple.CoreAnalytics:client] Queueing exit procedure onto XPC queue. Any further messages sent will be discarded. activeSendTransactions=0
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be394] [com.apple.CoreAnalytics:client] Cancelling XPC connection. Any further reply handler invocations will not retry messages
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be394] [com.apple.xpc:connection] [0xc00007c4f0a8780] invalidated because the current process cancelled the connection by calling xpc_connection_cancel()
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be393] [com.apple.CoreAnalytics:client] Exiting exit handler.
+2026-12-23 11:51:45.123 Df com.apple.Virtualization.VirtualMachine[79791:2be316] [com.apple.CoreAnalytics:client] XPC connection invalidated (daemon unloaded/disabled)

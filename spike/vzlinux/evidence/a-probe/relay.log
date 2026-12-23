@@ -1,0 +1,26 @@
+2026-12-23T19:51:30.411Z INFO relay dev started: mode host, claim address 127.0.0.1:8301, fd 3
+2026-12-23T19:51:30.666Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:51:30.666Z INFO resolvers from the claim: 192.0.2.53
+2026-12-23T19:51:30.666Z INFO upstream roots: 1: SHA-256 b529d050175bc7708bb3ba11f0fa57fb0688c92fc9975d7d5c921f368479fbff
+2026-12-23T19:51:30.666Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:51:30.666Z INFO CA: ECDSA P-256, valid 2026-12-23T18:51:30Z to 2026-12-24T20:51:30Z, SHA-256 ce5c2012cd1f51f0c645c584ad8bee1ef40d90bc5035ad0375e5ee4dfd3ebbef
+2026-12-23T19:51:30.995Z INFO build environment MAC 62:a0:29:65:d0:c7
+2026-12-23T19:51:37.020Z WARN 502 for http://10.100.0.1:8301/probe: 10.100.0.1 resolves to 10.100.0.1, which is refused
+2026-12-23T19:51:37.021Z WARN 502 for http://10.100.0.1:8301/probe: 10.100.0.1 resolves to 10.100.0.1, which is refused
+2026-12-23T19:51:37.021Z WARN 502 for http://10.100.0.1:8300/probe: 10.100.0.1 resolves to 10.100.0.1, which is refused
+2026-12-23T19:51:37.022Z WARN 502 for http://192.168.64.1:7100/probe: 192.168.64.1 resolves to 192.168.64.1, which is refused
+2026-12-23T19:51:37.022Z WARN 502 for http://192.168.64.1:7100/probe: 192.168.64.1 resolves to 192.168.64.1, which is refused
+2026-12-23T19:51:37.023Z WARN 502 for http://192.168.64.1:80/probe: 192.168.64.1 resolves to 192.168.64.1, which is refused
+2026-12-23T19:51:37.023Z WARN 502 for http://192.168.64.1:80/probe: 192.168.64.1 resolves to 192.168.64.1, which is refused
+2026-12-23T19:51:37.024Z WARN 502 for http://10.0.0.27:7100/probe: 10.0.0.27 resolves to 10.0.0.27, which is refused
+2026-12-23T19:51:37.024Z WARN 502 for http://10.0.0.27:7100/probe: 10.0.0.27 resolves to 10.0.0.27, which is refused
+2026-12-23T19:51:37.025Z WARN 502 for http://10.0.0.27:80/probe: 10.0.0.27 resolves to 10.0.0.27, which is refused
+2026-12-23T19:51:37.026Z WARN 502 for http://10.0.0.27:80/probe: 10.0.0.27 resolves to 10.0.0.27, which is refused
+2026-12-23T19:51:37.027Z INFO upstream 192.0.2.80:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:51:37.028Z INFO upstream 192.0.2.80:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:51:37.029Z INFO upstream 192.0.2.80:7100 at 192.0.2.80:7100: HTTP
+2026-12-23T19:51:37.030Z INFO upstream 192.0.2.80:7100 at 192.0.2.80:7100: HTTP
+2026-12-23T19:51:37.030Z WARN 502 for http://127.0.0.1:7100/probe: 127.0.0.1 resolves to 127.0.0.1, which is refused
+2026-12-23T19:51:37.055Z INFO upstream 1.1.1.1:80 at 1.1.1.1:80: HTTP
+2026-12-23T19:51:37.082Z INFO upstream 1.1.1.1:80 at 1.1.1.1:80: HTTP
+2026-12-23T19:51:48.278Z ERROR stopped: the build had not completed

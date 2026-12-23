@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,30 +26,52 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
 	"github.com/buildwarden/buildwarden-specs/conformance/ledger"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
+	"github.com/miekg/dns"
 )
 
-// wildcard is the Mac as an attach.Network whose listeners are on every
-// address: macOS lets an unprivileged process bind a low port on the
-// wildcard address only. The origin and the resolver are then reached at
-// whichever of the Mac's addresses the relay dials: a documentation address
-// on lo0 from a host-mode relay, the same through the NAT gateway from the
-// relay VM.
-type wildcard struct{ attach.Network }
-
-func anyAddr(address string) string {
-	_, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return address
+// resolve starts the upstream resolver: port 53 of every address, over UDP
+// and TCP, answering A for name with addr and anything else with NXDOMAIN.
+//
+// macOS lets an unprivileged process bind a low port on the wildcard address
+// only, so the origin and the resolver are reached at whichever of the Mac's
+// addresses the relay dials. The harness's resolver, on a wildcard socket,
+// answers from the address the routing table picks, which a relay VM behind
+// NAT then drops; dns.Server's own listener answers from the address asked.
+//
+// at is the resolver's address. From the Mac itself, a host-mode relay's
+// upstream, the test machine's pf redirects port 53 of a documentation
+// address on lo0 to port 10053 of it (and 80 and 443 to 10080 and 10443:
+// release.yml, "conformance on macOS"), so the resolver listens there too.
+func resolve(name string, addr, at netip.Addr, queries *atomic.Int64) error {
+	h := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		queries.Add(1)
+		m := new(dns.Msg)
+		m.SetReply(r)
+		m.Authoritative = true
+		if len(r.Question) != 1 || !strings.EqualFold(r.Question[0].Name, name+".") {
+			m.Rcode = dns.RcodeNameError
+		} else if q := r.Question[0]; q.Qtype == dns.TypeA {
+			m.Answer = append(m.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   addr.AsSlice(),
+			})
+		}
+		_ = w.WriteMsg(m)
+	})
+	for _, listen := range []string{"0.0.0.0:53", net.JoinHostPort(at.String(), "10053")} {
+		for _, network := range []string{"udp4", "tcp4"} {
+			up := make(chan error, 1)
+			srv := &dns.Server{Addr: listen, Net: network, Handler: h, NotifyStartedFunc: func() { up <- nil }}
+			go func() { up <- srv.ListenAndServe() }()
+			if err := <-up; err != nil {
+				if listen == "0.0.0.0:53" {
+					return err
+				}
+				log.Printf("upstream: no resolver on %s (%v)", listen, err)
+			}
+		}
 	}
-	return net.JoinHostPort("0.0.0.0", port)
-}
-
-func (w wildcard) Listen(ctx context.Context, network, address string) (net.Listener, error) {
-	return w.Network.Listen(ctx, "tcp4", anyAddr(address))
-}
-
-func (w wildcard) ListenPacket(ctx context.Context, network, address string) (net.PacketConn, error) {
-	return w.Network.ListenPacket(ctx, "udp4", anyAddr(address))
+	return nil
 }
 
 // piece is what the origin's bodies are made of, as in bench/.
@@ -188,12 +211,10 @@ func host(args []string) error {
 	if err != nil {
 		return err
 	}
-	mac := wildcard{attach.Host(netip.IPv4Unspecified())}
-	res, err := upstream.StartResolver(ctx, mac, raddr, map[string][]netip.Addr{originName: {oaddr}})
-	if err != nil {
+	var queries atomic.Int64
+	if err := resolve(originName, oaddr, raddr, &queries); err != nil {
 		return fmt.Errorf("the resolver: %w", err)
 	}
-	defer res.Close()
 	leaf, err := ca.Leaf(originName)
 	if err != nil {
 		return err
@@ -206,6 +227,17 @@ func host(args []string) error {
 	secure, err := tls.Listen("tcp4", "0.0.0.0:443", &tls.Config{Certificates: []tls.Certificate{leaf}, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return fmt.Errorf("the origin: %w", err)
+	}
+	// The pf redirect's ports, for a host-mode relay (resolve, above).
+	if l, err := net.Listen("tcp4", net.JoinHostPort(oaddr.String(), "10080")); err == nil {
+		go func() { _ = http.Serve(l, s.origin("http")) }()
+	} else {
+		log.Printf("upstream: no origin on %s:10080 (%v)", oaddr, err)
+	}
+	if l, err := tls.Listen("tcp4", net.JoinHostPort(oaddr.String(), "10443"), &tls.Config{Certificates: []tls.Certificate{leaf}, MinVersion: tls.VersionTLS12}); err == nil {
+		go func() { _ = http.Serve(l, s.origin("https")) }()
+	} else {
+		log.Printf("upstream: no origin on %s:10443 (%v)", oaddr, err)
 	}
 	go func() { _ = http.Serve(plain, s.origin("http")) }()
 	go func() { _ = http.Serve(secure, s.origin("https")) }()
@@ -263,7 +295,7 @@ func host(args []string) error {
 	s.mu.Lock()
 	log.Printf("origin: %d requests answered", s.n)
 	s.mu.Unlock()
-	log.Printf("resolver: %d queries", len(res.Queries()))
+	log.Printf("resolver: %d queries", queries.Load())
 
 	data, _, ended := coll.Ledger()
 	l, verr := ledger.Verify(data, key)

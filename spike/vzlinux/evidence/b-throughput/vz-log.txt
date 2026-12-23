@@ -1,0 +1,53 @@
+Filtering the log data using "process BEGINSWITH "com.apple.Virtualization""
+Timestamp               Ty Process[PID:TID]
+2026-12-23 11:33:13.345 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0xe00000104f5bf40] activating connection: mach=true listener=false peer=false name=com.apple.coreservices.launchservicesd
+2026-12-23 11:33:13.346 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.processmanager:front-35286506] CHECKIN: pid=76576 coalition=6561
+2026-12-23 11:33:13.349 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.processmanager:front-35286506] CHECKEDIN: pid=76576 asn=0x0-0xe40e4 foreground=0
+2026-12-23 11:33:13.349 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x100000104f60d00] activating connection: mach=true listener=false peer=false name=com.apple.lsd.modifydb
+2026-12-23 11:33:13.349 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x200000104f62f50] activating connection: mach=true listener=false peer=false name=com.apple.distributed_notifications@Uv3
+2026-12-23 11:33:13.350 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x8000079e50a8000] activating connection: mach=false listener=true peer=false name=(anonymous)
+2026-12-23 11:33:13.350 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x8000079e50a8000] Connection returned listener port: 0x210b
+2026-12-23 11:33:13.350 Df com.apple.Virtualization.VirtualMachine[76576:2b557f] [com.apple.xpc:connection] [0x2000079e50a8280] activating connection: mach=false listener=false peer=true name=com.apple.xpc.anonymous.0x8000079e50a8000.peer[397].0x2000079e50a8280
+2026-12-23 11:33:13.350 A  com.apple.Virtualization.VirtualMachine[76576:2b557e] (TCC) TCCAccessRequest() IPC
+2026-12-23 11:33:13.350 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x9000079e50a8140] activating connection: mach=true listener=false peer=false name=com.apple.tccd.system
+2026-12-23 11:33:13.359 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0x9000079e50a8140] invalidated after the last release of the connection object
+2026-12-23 11:33:13.359 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.SkyLight:default] server port 0x00002753, session port 0x00002413
+2026-12-23 11:33:13.379 A  com.apple.Virtualization.VirtualMachine[76576:2b557e] (libsystem_info.dylib) Retrieve User by ID
+2026-12-23 11:33:13.379 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0xd000079e50a8140] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.daemon
+2026-12-23 11:33:13.379 Df com.apple.Virtualization.VirtualMachine[76576:2b557f] [com.apple.xpc:connection] [0xb000079e50a83c0] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.agent
+2026-12-23 11:33:13.381 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.SkyLight:default] New connection 0x99dfb main
+2026-12-23 11:33:13.414 Df com.apple.Virtualization.VirtualMachine[76576:2b557e] [com.apple.xpc:connection] [0xa000079e50a8500] activating connection: mach=false listener=true peer=false name=com.apple.Virtualization.VirtualMachine
+2026-12-23 11:33:13.416 Df com.apple.Virtualization.VirtualMachine[76576:2b557f] [com.apple.xpc:connection] [0xd000079e50a8640] activating connection: mach=false listener=false peer=true name=com.apple.Virtualization.VirtualMachine.peer[76575].0xd000079e50a8640
+2026-12-23 11:33:13.426 Df com.apple.Virtualization.VirtualMachine[76576:2b557f] [com.apple.xpc:connection] [0xa000079e50a8780] activating connection: mach=true listener=false peer=false name=com.apple.analyticsd
+2026-12-23 11:33:13.427 Df com.apple.Virtualization.VirtualMachine[76576:2b5596] [com.apple.CoreAnalytics:client] Received configuration update from daemon (initial)
+2026-12-23 11:33:13.551 Df com.apple.Virtualization.VirtualMachine[76576:2b5595] [com.apple.xpc:connection] [0x7000079e50a88c0] activating connection: mach=true listener=false peer=false name=com.apple.NetworkSharing
+2026-12-23 11:33:13.551 Df com.apple.Virtualization.VirtualMachine[76576:2b5595] [com.apple.xpc:connection] [0x6000079e50a8a00] activating connection: mach=false listener=true peer=false name=(anonymous)
+2026-12-23 11:33:13.551 Df com.apple.Virtualization.VirtualMachine[76576:2b5595] [com.apple.xpc:connection] [0x6000079e50a8a00] Connection returned listener port: 0x341b
+2026-12-23 11:33:13.784 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0xe000001055bbf40] activating connection: mach=true listener=false peer=false name=com.apple.coreservices.launchservicesd
+2026-12-23 11:33:13.785 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.processmanager:front-35286506] CHECKIN: pid=76579 coalition=6561
+2026-12-23 11:33:13.790 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.processmanager:front-35286506] CHECKEDIN: pid=76579 asn=0x0-0xe50e5 foreground=0
+2026-12-23 11:33:13.790 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0xc000001055c0d00] activating connection: mach=true listener=false peer=false name=com.apple.lsd.modifydb
+2026-12-23 11:33:13.791 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x6000001055c2f50] activating connection: mach=true listener=false peer=false name=com.apple.distributed_notifications@Uv3
+2026-12-23 11:33:13.791 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x200007b890a8000] activating connection: mach=false listener=true peer=false name=(anonymous)
+2026-12-23 11:33:13.791 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x200007b890a8000] Connection returned listener port: 0x2107
+2026-12-23 11:33:13.791 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.xpc:connection] [0x400007b890a8280] activating connection: mach=false listener=false peer=true name=com.apple.xpc.anonymous.0x200007b890a8000.peer[397].0x400007b890a8280
+2026-12-23 11:33:13.792 A  com.apple.Virtualization.VirtualMachine[76579:2b55a8] (TCC) TCCAccessRequest() IPC
+2026-12-23 11:33:13.792 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x900007b890a83c0] activating connection: mach=true listener=false peer=false name=com.apple.tccd.system
+2026-12-23 11:33:13.803 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x900007b890a83c0] invalidated after the last release of the connection object
+2026-12-23 11:33:13.806 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.SkyLight:default] server port 0x0000223f, session port 0x00002407
+2026-12-23 11:33:13.828 A  com.apple.Virtualization.VirtualMachine[76579:2b55a8] (libsystem_info.dylib) Retrieve User by ID
+2026-12-23 11:33:13.829 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0x100007b890a83c0] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.daemon
+2026-12-23 11:33:13.829 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.xpc:connection] [0x700007b890a8140] activating connection: mach=true listener=false peer=false name=com.apple.cfprefsd.agent
+2026-12-23 11:33:13.830 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.SkyLight:default] New connection 0x113c73 main
+2026-12-23 11:33:13.865 Df com.apple.Virtualization.VirtualMachine[76579:2b55a8] [com.apple.xpc:connection] [0xa00007b890a8500] activating connection: mach=false listener=true peer=false name=com.apple.Virtualization.VirtualMachine
+2026-12-23 11:33:13.867 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.xpc:connection] [0x900007b890a8640] activating connection: mach=false listener=false peer=true name=com.apple.Virtualization.VirtualMachine.peer[76575].0x900007b890a8640
+2026-12-23 11:33:13.877 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.xpc:connection] [0x800007b890a8780] activating connection: mach=true listener=false peer=false name=com.apple.analyticsd
+2026-12-23 11:33:13.878 Df com.apple.Virtualization.VirtualMachine[76579:2b55bf] [com.apple.CoreAnalytics:client] Received configuration update from daemon (initial)
+2026-12-23 11:33:34.272 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.xpc:connection] [0x900007b890a8640] invalidated because the client process (pid 76575) either cancelled the connection or exited
+2026-12-23 11:33:34.272 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.CoreAnalytics:client] Entering exit handler.
+2026-12-23 11:33:34.273 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.CoreAnalytics:client] Queueing exit procedure onto XPC queue. Any further messages sent will be discarded. activeSendTransactions=0
+2026-12-23 11:33:34.273 Df com.apple.Virtualization.VirtualMachine[76579:2b55b5] [com.apple.CoreAnalytics:client] Cancelling XPC connection. Any further reply handler invocations will not retry messages
+2026-12-23 11:33:34.273 Df com.apple.Virtualization.VirtualMachine[76579:2b55b5] [com.apple.xpc:connection] [0x800007b890a8780] invalidated because the current process cancelled the connection by calling xpc_connection_cancel()
+2026-12-23 11:33:34.273 Df com.apple.Virtualization.VirtualMachine[76579:2b55ab] [com.apple.CoreAnalytics:client] Exiting exit handler.
+2026-12-23 11:33:34.273 Df com.apple.Virtualization.VirtualMachine[76579:2b55b5] [com.apple.CoreAnalytics:client] XPC connection invalidated (daemon unloaded/disabled)
+2026-12-23 11:33:37.423 Df com.apple.Virtualization.VirtualMachine[76576:2b5596] [com.apple.xpc:connection] [0xd000079e50a8640] invalidated because the client process (pid 76575) either cancelled the connection or exited

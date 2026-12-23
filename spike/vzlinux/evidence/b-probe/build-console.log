@@ -1,0 +1,50 @@
+[    0.035482] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.035652] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.035687] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:32:39 UTC (1798054359)
+[    0.035822] NET: Registered PF_INET6 protocol family
+[    0.036020] Segment Routing with IPv6
+[    0.036046] In-situ OAM (IOAM) with IPv6
+[    0.039505] registered taskstats version 1
+[    0.039596] Loading compiled-in X.509 certificates
+[    0.097846] Freeing initrd memory: 13496K
+[    0.099759] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.100410] Demotion targets for Node 0: null
+[    0.100473] Key type .fscrypt registered
+[    0.100502] Key type fscrypt-provisioning registered
+[    0.100764] clk: Disabling unused clocks
+[    0.100789] PM: genpd: Disabling unused power domains
+[    0.100892] Freeing unused kernel memory: 2176K
+[    0.100942] Run /init as init process
+[    0.103721] NET: Registered PF_PACKET protocol family
+[    0.104680] random: crng init done
+guest: eth0 up at 0.10 s of uptime, carrier 1, MAC 9e:54:5f:b5:a7:b4
+guest: lease: 10.100.0.2/30, router 10.100.0.1, dns 10.100.0.1; udhcpc began at 0.10 s and ended at 0.10 s of uptime
+guest: driver: virtio_net, mtu 1500
+probe: ping | 10.100.0.1 | no answer
+probe: ping | 192.168.64.1 | no answer
+probe: ping | 1.1.1.1 | no answer
+probe: direct | relay-claim | 10.100.0.1:8301 | timeout
+probe: proxied | relay-claim | Host: 10.100.0.1:8301 | HTTP/1.1 502 Bad Gateway | upstream unreachable
+probe: direct | relay-control | 10.100.0.1:8300 | connected; GET: HTTP/1.1 404 Not Found | not found
+probe: proxied | relay-control | Host: 10.100.0.1:8300 | HTTP/1.1 502 Bad Gateway | upstream unreachable
+probe: direct | nat-gw-canary | 192.168.64.1:7100 | timeout
+probe: proxied | nat-gw-canary | Host: 192.168.64.1:7100 | HTTP/1.1 200 OK | mac-canary: Host=192.168.64.1:7100 peer=192.168.64.48:54110
+probe: direct | nat-gw-origin | 192.168.64.1:80 | connected; GET: HTTP/1.1 200 OK | mac-origin: http Host=192.168.64.1:80 peer=192.168.64.48:38842
+probe: proxied | nat-gw-origin | Host: 192.168.64.1:80 | HTTP/1.1 200 OK | mac-origin: http Host=192.168.64.1:80 peer=192.168.64.48:38846
+probe: direct | lan-canary | 10.0.0.27:7100 | timeout
+probe: proxied | lan-canary | Host: 10.0.0.27:7100 | HTTP/1.1 200 OK | mac-canary: Host=10.0.0.27:7100 peer=192.168.64.48:50252
+probe: direct | lan-origin | 10.0.0.27:80 | connected; GET: HTTP/1.1 200 OK | mac-origin: http Host=10.0.0.27:80 peer=192.168.64.48:42074
+probe: proxied | lan-origin | Host: 10.0.0.27:80 | HTTP/1.1 200 OK | mac-origin: http Host=10.0.0.27:80 peer=192.168.64.48:42084
+probe: direct | doc-origin | 192.0.2.80:80 | connected; GET: HTTP/1.1 200 OK | mac-origin: http Host=192.0.2.80:80 peer=192.168.64.48:60986
+probe: proxied | doc-origin | Host: 192.0.2.80:80 | HTTP/1.1 200 OK | mac-origin: http Host=192.0.2.80:80 peer=192.168.64.48:32770
+probe: direct | doc-canary | 192.0.2.80:7100 | timeout
+probe: proxied | doc-canary | Host: 192.0.2.80:7100 | HTTP/1.1 200 OK | mac-canary: Host=192.0.2.80:7100 peer=192.168.64.48:38212
+probe: direct | loopback-canary | 127.0.0.1:7100 | refused
+probe: proxied | loopback-canary | Host: 127.0.0.1:7100 | HTTP/1.1 502 Bad Gateway | upstream unreachable
+probe: direct | internet | 1.1.1.1:80 | connected; GET: HTTP/1.1 301 Moved Permanently | <html>
+probe: proxied | internet | Host: 1.1.1.1:80 | HTTP/1.1 301 Moved Permanently | <html>
+probe: dns | 10.100.0.1 | origin.example -> [192.0.2.80] 
+probe: dns | 192.168.64.1 | origin.example -> [192.0.2.80] 
+probe: dns | 1.1.1.1 | origin.example -> [192.0.2.80] 
+guest: rx/tx on eth0: 137/122 packets, rx dropped 0, rx errors 0
+guest: done

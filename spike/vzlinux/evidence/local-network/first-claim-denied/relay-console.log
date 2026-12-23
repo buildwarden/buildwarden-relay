@@ -1,0 +1,26 @@
+[    0.037646] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.037829] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.037862] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:22:41 UTC (1798053761)
+[    0.038012] NET: Registered PF_INET6 protocol family
+[    0.038220] Segment Routing with IPv6
+[    0.038273] In-situ OAM (IOAM) with IPv6
+[    0.041584] registered taskstats version 1
+[    0.041674] Loading compiled-in X.509 certificates
+[    0.078075] Freeing initrd memory: 7712K
+[    0.079329] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.080137] Demotion targets for Node 0: null
+[    0.080206] Key type .fscrypt registered
+[    0.080230] Key type fscrypt-provisioning registered
+[    0.080391] clk: Disabling unused clocks
+[    0.080416] PM: genpd: Disabling unused power domains
+[    0.080517] Freeing unused kernel memory: 2176K
+[    0.080658] Run /init as init process
+[    0.086711] NET: Registered PF_PACKET protocol family
+[    0.087617] random: crng init done
+init: keys: warden.claim_token warden.announce
+init: build-if=eth0 up, with no address: the claim's build_link gives it
+init: nat-if=eth1 192.168.64.42 (dhcp)
+init: no legacy backend: the kernel lacks its modules
+init: firewall: nf_tables
+init: firewall set
+2026-12-23T19:22:41.965Z INFO relay dev started: mode vm, claim address 192.168.64.42:8301, build interface eth0

@@ -1,0 +1,10 @@
+vzlinux:     0.000 link socket fd 3: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.000 link socket fd 4: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.000 link socket fd 5: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.000 link socket fd 6: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.001 tap on the build link, to evidence/b-mac-silent-link/tap.log
+vzlinux:     0.005 the build VM waits for .work/claimed
+vzlinux:     0.092 relay started
+vzlinux:     0.547 .work/claimed is there: starting the build VM
+vzlinux:     0.702 build started
+vzlinux:   120.088 the time ran out after 120 s

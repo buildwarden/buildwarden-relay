@@ -1,0 +1,10 @@
+11:51:08.135662 upstream: no resolver on 192.168.64.1:10053 (listen udp4 192.168.64.1:10053: bind: can't assign requested address)
+11:51:08.135709 upstream: no resolver on 192.168.64.1:10053 (listen tcp4 192.168.64.1:10053: bind: can't assign requested address)
+11:51:08.135887 upstream: resolver 192.168.64.1:53 and origin origin.example (192.0.2.80) :80 :443, canary :7100, all on the wildcard address
+11:51:08.758371 claim: the relay's claim address is 192.168.64.50:8301
+11:51:08.762593 claim: answered 200 in 4ms; the relay's CA is 1a0eef3d2552871bae5a0ebb5cca1c7b5a0a5baeadf9a51b3e2b9a19656d0736
+11:51:27.197375 collector: the build completed
+11:51:27.197395 origin: 6060 requests answered
+11:51:27.197401 resolver: 132 queries
+11:51:27.825586 ledger: 7066801 bytes, 24240 records, verifies under the claim's key; stream ended true, truncated 0, unclosed 0
+11:51:27.836723 ledger: holds exactly the bytes of all 24 runs

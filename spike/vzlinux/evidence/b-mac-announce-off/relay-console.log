@@ -1,0 +1,32 @@
+[    0.036810] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.036980] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.037023] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:54:48 UTC (1798055688)
+[    0.037166] NET: Registered PF_INET6 protocol family
+[    0.037370] Segment Routing with IPv6
+[    0.037399] In-situ OAM (IOAM) with IPv6
+[    0.039145] registered taskstats version 1
+[    0.039227] Loading compiled-in X.509 certificates
+[    0.076803] Freeing initrd memory: 7712K
+[    0.078091] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.078769] Demotion targets for Node 0: null
+[    0.078824] Key type .fscrypt registered
+[    0.078848] Key type fscrypt-provisioning registered
+[    0.079125] clk: Disabling unused clocks
+[    0.079151] PM: genpd: Disabling unused power domains
+[    0.079255] Freeing unused kernel memory: 2176K
+[    0.079305] Run /init as init process
+[    0.082325] NET: Registered PF_PACKET protocol family
+[    0.083295] random: crng init done
+init: keys: warden.claim_token warden.announce
+init: build-if=eth0 up, with no address: the claim's build_link gives it
+init: nat-if=eth1 192.168.64.52 (dhcp)
+init: no legacy backend: the kernel lacks its modules
+init: firewall: nf_tables
+init: firewall set
+init: no announcement on eth0 (warden.announce=off)
+2026-12-23T19:54:48.701Z INFO relay dev started: mode vm, claim address 192.168.64.52:8301, build interface eth0
+2026-12-23T19:54:48.705Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:54:48.705Z INFO resolvers from the claim: 192.168.64.1
+2026-12-23T19:54:48.705Z INFO upstream roots: 1: SHA-256 f5662ed72f9b10f14b278c9adb6c213931567152c107fd52f5c11bcf855c9c9f
+2026-12-23T19:54:48.705Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:54:48.705Z INFO CA: ECDSA P-256, valid 2026-12-23T18:54:48Z to 2026-12-24T20:54:48Z, SHA-256 cc3605474db7800e7fe360ada074eac04c64eb5be2450d0849a3c68c8b199083

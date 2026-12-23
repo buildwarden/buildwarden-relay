@@ -1,0 +1,33 @@
+[    0.036926] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.037097] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.037133] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:52:00 UTC (1798055520)
+[    0.037271] NET: Registered PF_INET6 protocol family
+[    0.037479] Segment Routing with IPv6
+[    0.037510] In-situ OAM (IOAM) with IPv6
+[    0.040913] registered taskstats version 1
+[    0.040998] Loading compiled-in X.509 certificates
+[    0.076576] Freeing initrd memory: 7712K
+[    0.077865] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.078512] Demotion targets for Node 0: null
+[    0.078565] Key type .fscrypt registered
+[    0.078589] Key type fscrypt-provisioning registered
+[    0.078740] clk: Disabling unused clocks
+[    0.078765] PM: genpd: Disabling unused power domains
+[    0.078867] Freeing unused kernel memory: 2176K
+[    0.079022] Run /init as init process
+[    0.081959] NET: Registered PF_PACKET protocol family
+[    0.082916] random: crng init done
+init: keys: warden.claim_token warden.announce
+init: build-if=eth0 up, with no address: the claim's build_link gives it
+init: nat-if=eth1 192.168.64.51 (dhcp)
+init: no legacy backend: the kernel lacks its modules
+init: firewall: nf_tables
+init: firewall set
+2026-12-23T19:52:00.709Z INFO relay dev started: mode vm, claim address 192.168.64.51:8301, build interface eth0
+2026-12-23T19:52:00.760Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:52:00.760Z INFO resolvers from the claim: 192.168.64.1
+2026-12-23T19:52:00.760Z INFO upstream roots: 1: SHA-256 57afb5cd4a7fb537c1142891dde771107b820b753254a8fdba5f252eb1b4e4b7
+2026-12-23T19:52:00.760Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:52:00.760Z INFO CA: ECDSA P-256, valid 2026-12-23T18:52:00Z to 2026-12-24T20:52:00Z, SHA-256 01147d9140b83eefb026aa653d8b337f39d304a5e8d9a9da8ffea000aee98d3a
+init: announcing 10.100.0.1 on eth0: gratuitous ARP every 500 ms for 60 s
+init: announced 10.100.0.1 on eth0 120 times

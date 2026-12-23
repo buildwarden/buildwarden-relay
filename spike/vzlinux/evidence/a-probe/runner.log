@@ -1,0 +1,7 @@
+vzlinux:     0.000 link socket fd 3: SO_SNDBUF 262144, SO_RCVBUF 1048576 (large)
+vzlinux:     0.000 link socket fd 4: SO_SNDBUF 262144, SO_RCVBUF 1048576 (large)
+vzlinux:     0.000 relay process 79783: out/relay --mode=host --claim-addr=127.0.0.1:8301 --fd=3
+vzlinux:     0.000 the build VM waits for .work/claimed
+vzlinux:     0.327 .work/claimed is there: starting the build VM
+vzlinux:     0.440 build started
+vzlinux:    14.719 build stopped

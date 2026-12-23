@@ -1,0 +1,485 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-23 11:22:41.595 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50926<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904921 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:41.595 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50926<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904921 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa00916a1
+2026-12-23 11:22:41.847 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50928<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904924 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:41.847 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50928<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904924 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x96fa0f14
+2026-12-23 11:22:42.099 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50929<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904926 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:42.099 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50929<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2904926 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8ad9b237
+2026-12-23 11:22:42.350 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50930<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905074 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:42.350 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50930<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905074 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb0dc4e9d
+2026-12-23 11:22:42.601 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50932<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905086 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:42.601 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50932<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905086 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xafe2790f
+2026-12-23 11:22:42.853 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50933<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905087 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:42.853 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50933<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905087 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xae7d634a
+2026-12-23 11:22:43.103 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50934<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905162 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:43.103 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50934<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905162 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8e42a1c2
+2026-12-23 11:22:43.355 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50935<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905235 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:43.355 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50935<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905235 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa29926c9
+2026-12-23 11:22:43.606 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50936<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905236 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:43.606 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50936<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905236 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa317f344
+2026-12-23 11:22:43.858 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50937<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905237 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:43.858 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50937<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905237 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xaaaf3a20
+2026-12-23 11:22:44.109 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50938<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905238 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:44.109 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50938<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905238 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8d0f9848
+2026-12-23 11:22:44.361 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50939<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905248 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:44.361 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50939<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905248 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xba363fd7
+2026-12-23 11:22:44.612 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50940<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905249 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:44.612 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50940<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905249 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb1b92456
+2026-12-23 11:22:44.863 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50941<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905250 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:44.863 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50941<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905250 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9d89db5c
+2026-12-23 11:22:45.115 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50942<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905334 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:45.115 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50942<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905334 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb96f2c87
+2026-12-23 11:22:45.366 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50943<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905421 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:45.366 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50943<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905421 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb476bcf3
+2026-12-23 11:22:45.618 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50944<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905422 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:45.618 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50944<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905422 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb26e9c9f
+2026-12-23 11:22:45.869 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50945<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905423 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:45.869 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50945<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905423 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x983bb9e5
+2026-12-23 11:22:46.120 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50946<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905425 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:46.121 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50946<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905425 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb1f8f3be
+2026-12-23 11:22:46.372 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:50947<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905431 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:46.372 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:50947<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905431 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x98e7d6e3
+2026-12-23 11:22:46.624 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50948<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905436 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:46.624 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50948<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905436 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9502c024
+2026-12-23 11:22:46.875 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50949<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905437 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:46.875 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50949<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905437 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb50df74d
+2026-12-23 11:22:47.127 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50950<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905438 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:47.127 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50950<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905438 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9171ab11
+2026-12-23 11:22:47.378 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50951<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905447 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:47.378 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50951<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905447 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xadcdaad4
+2026-12-23 11:22:47.630 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50952<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905448 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:47.630 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50952<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905448 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x97e66316
+2026-12-23 11:22:47.880 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50953<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905449 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:47.880 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50953<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905449 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa56bd497
+2026-12-23 11:22:48.132 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50954<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905459 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:48.132 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50954<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905459 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xab4d4452
+2026-12-23 11:22:48.384 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50955<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905467 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:48.384 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50955<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905467 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x937af609
+2026-12-23 11:22:48.635 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50956<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905468 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:48.635 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50956<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905468 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9f9f70c7
+2026-12-23 11:22:48.887 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50957<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905469 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:48.887 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50957<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905469 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x84669e80
+2026-12-23 11:22:49.138 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50958<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905470 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:49.138 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50958<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905470 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa9e196cd
+2026-12-23 11:22:49.390 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50959<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905475 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:49.390 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50959<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905475 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8b6691fb
+2026-12-23 11:22:49.641 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50960<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905476 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:49.641 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50960<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905476 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa822f443
+2026-12-23 11:22:49.892 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50961<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905477 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:49.892 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50961<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905477 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa3946525
+2026-12-23 11:22:50.144 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50962<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905478 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:50.144 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50962<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905478 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x867ee42b
+2026-12-23 11:22:50.395 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50964<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905484 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:50.395 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50964<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905484 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x95409613
+2026-12-23 11:22:50.647 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50965<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905485 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:50.647 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50965<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905485 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa6ed9fd6
+2026-12-23 11:22:50.899 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50966<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905486 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:50.899 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50966<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905486 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9ec29c3d
+2026-12-23 11:22:51.150 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50967<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905490 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:51.150 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50967<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905490 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa34c296b
+2026-12-23 11:22:51.402 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50968<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905491 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:51.402 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50968<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905491 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb73041d1
+2026-12-23 11:22:51.653 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50969<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905496 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:51.653 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50969<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905496 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa45e1bda
+2026-12-23 11:22:51.905 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:50970<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905497 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:51.905 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:50970<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905497 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xaf93cd5a
+2026-12-23 11:22:52.156 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50971<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905502 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:52.156 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50971<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905502 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xac4bcfe5
+2026-12-23 11:22:52.408 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50972<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905503 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:52.408 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50972<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905503 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9a862599
+2026-12-23 11:22:52.660 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50974<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905514 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:52.660 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50974<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905514 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x89cdd341
+2026-12-23 11:22:52.911 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50975<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905515 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:52.911 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50975<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905515 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xada664c1
+2026-12-23 11:22:53.163 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50976<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905521 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:53.163 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50976<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905521 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xaa2b72b5
+2026-12-23 11:22:53.414 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50977<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905522 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:53.414 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50977<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905522 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbc893385
+2026-12-23 11:22:53.665 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50978<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905523 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:53.665 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50978<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905523 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb0737e0d
+2026-12-23 11:22:53.917 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50979<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905524 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:53.917 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50979<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905524 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbebdf0c4
+2026-12-23 11:22:54.168 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50980<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905530 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:54.168 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50980<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905530 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa3ecfe81
+2026-12-23 11:22:54.419 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50981<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905531 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:54.419 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50981<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905531 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x867905bb
+2026-12-23 11:22:54.671 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50982<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905532 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:54.671 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50982<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905532 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x97e57246
+2026-12-23 11:22:54.922 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50983<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905533 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:54.922 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50983<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905533 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb9eb1671
+2026-12-23 11:22:55.174 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50984<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905571 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:55.174 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50984<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905571 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8721df02
+2026-12-23 11:22:55.425 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50985<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905631 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:55.425 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50985<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905631 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8069466e
+2026-12-23 11:22:55.676 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50986<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905632 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:55.676 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50986<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905632 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x93801b86
+2026-12-23 11:22:55.928 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50987<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905633 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:55.928 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50987<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905633 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbb9617ca
+2026-12-23 11:22:56.179 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50988<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905712 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:56.179 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50988<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905712 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x83480756
+2026-12-23 11:22:56.431 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50989<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905713 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:56.431 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50989<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905713 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9b685bfb
+2026-12-23 11:22:56.682 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50990<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905718 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:56.682 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50990<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905718 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8a0e055d
+2026-12-23 11:22:56.934 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50991<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905719 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:56.934 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50991<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905719 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa7615cda
+2026-12-23 11:22:57.185 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50992<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905724 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:57.185 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50992<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905724 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb9b6d29b
+2026-12-23 11:22:57.437 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50993<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905725 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:57.437 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50993<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905725 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb25683bb
+2026-12-23 11:22:57.688 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50994<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905740 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:57.689 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50994<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905740 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb6d05871
+2026-12-23 11:22:57.940 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50995<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905741 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:57.940 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50995<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905741 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x824ab517
+2026-12-23 11:22:58.191 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50996<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905755 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:58.191 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50996<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905755 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbc5eb150
+2026-12-23 11:22:58.441 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:50997<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905756 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:58.441 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:50997<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905756 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x87fca4fa
+2026-12-23 11:22:58.693 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50998<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905758 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:58.693 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50998<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905758 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa19c780e
+2026-12-23 11:22:58.944 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:50999<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905759 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:58.944 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:50999<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905759 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x933f3956
+2026-12-23 11:22:59.196 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:51000<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905876 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:59.196 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:51000<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905876 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xaa636e0b
+2026-12-23 11:22:59.448 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51001<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905877 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:59.448 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51001<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905877 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8fa6f7fe
+2026-12-23 11:22:59.699 Df kernel[0:2af7cf] tcp drop outgoing [<IPv4-redacted>:51002<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905878 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:59.699 Df kernel[0:2af7cf] tcp connect outgoing: [<IPv4-redacted>:51002<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905878 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbd91d35c
+2026-12-23 11:22:59.951 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51003<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905879 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:22:59.951 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51003<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905879 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x98ed70ec
+2026-12-23 11:23:00.202 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51004<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905911 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:00.202 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51004<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905911 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbf9994b4
+2026-12-23 11:23:00.454 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51005<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905912 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:00.454 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51005<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905912 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x84ed6d0d
+2026-12-23 11:23:00.705 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51006<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905913 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:00.705 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51006<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905913 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9e047c17
+2026-12-23 11:23:00.957 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51007<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905914 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:00.957 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51007<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905914 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x969e5fbc
+2026-12-23 11:23:01.208 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51008<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905920 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:01.208 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51008<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905920 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x92d76ab0
+2026-12-23 11:23:01.460 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51009<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905921 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:01.460 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51009<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905921 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8d30bc1a
+2026-12-23 11:23:01.711 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51010<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905926 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:01.711 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51010<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905926 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8f2e4d04
+2026-12-23 11:23:01.963 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51011<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905927 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:01.963 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51011<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905927 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbd8847d6
+2026-12-23 11:23:02.214 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51012<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905933 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:02.214 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51012<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905933 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xba038899
+2026-12-23 11:23:02.466 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51013<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905934 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:02.466 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51013<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905934 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8617521a
+2026-12-23 11:23:02.718 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51015<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905945 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:02.718 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51015<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905945 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb961b6d2
+2026-12-23 11:23:02.969 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51016<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905948 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:02.969 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51016<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905948 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9e94fb98
+2026-12-23 11:23:03.221 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51017<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905956 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:03.221 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51017<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905956 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb1c0c94c
+2026-12-23 11:23:03.472 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51018<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905958 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:03.472 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51018<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905958 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8b538af9
+2026-12-23 11:23:03.724 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51019<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905959 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:03.724 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51019<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905959 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x98460371
+2026-12-23 11:23:03.975 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51020<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905960 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:03.975 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51020<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905960 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xaf7c961a
+2026-12-23 11:23:04.227 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51021<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905975 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:04.227 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51021<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905975 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9b6fdffb
+2026-12-23 11:23:04.479 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51022<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905976 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:04.479 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51022<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905976 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9643137d
+2026-12-23 11:23:04.730 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51023<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905977 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:04.730 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51023<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905977 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x82b9ff23
+2026-12-23 11:23:04.982 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51024<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905978 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:04.982 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51024<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905978 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x98fb3753
+2026-12-23 11:23:05.233 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51025<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905985 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:05.233 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51025<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2905985 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9851c02c
+2026-12-23 11:23:05.484 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51026<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906067 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:05.484 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51026<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906067 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8cbaad31
+2026-12-23 11:23:05.736 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51027<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906068 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:05.736 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51027<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906068 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x93d1d606
+2026-12-23 11:23:05.987 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51028<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906069 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:05.987 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51028<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906069 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8278a078
+2026-12-23 11:23:06.239 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51030<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906164 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:06.239 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51030<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906164 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa877720c
+2026-12-23 11:23:06.490 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51031<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906165 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:06.490 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51031<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906165 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb5b027aa
+2026-12-23 11:23:06.742 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51032<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906170 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:06.742 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51032<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906170 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa5e378ab
+2026-12-23 11:23:06.993 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51033<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906171 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:06.994 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51033<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906171 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb0f77d16
+2026-12-23 11:23:07.245 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51034<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906177 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:07.245 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51034<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906177 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbdbd58ff
+2026-12-23 11:23:07.497 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51035<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906178 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:07.497 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51035<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906178 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa6be7eec
+2026-12-23 11:23:07.748 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51036<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906179 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:07.748 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51036<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906179 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8b5c3f68
+2026-12-23 11:23:08.000 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51037<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906180 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:08.000 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51037<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906180 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xad4e9912
+2026-12-23 11:23:08.251 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51038<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906187 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:08.251 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51038<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906187 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xba702d38
+2026-12-23 11:23:08.503 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51039<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906188 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:08.503 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51039<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906188 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb0d1810d
+2026-12-23 11:23:08.755 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51040<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906189 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:08.755 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51040<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906189 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa0211e26
+2026-12-23 11:23:09.005 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51041<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906190 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:09.005 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51041<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906190 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xbc16f577
+2026-12-23 11:23:09.257 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51042<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906195 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:09.257 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51042<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906195 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x9a5389ec
+2026-12-23 11:23:09.508 Df kernel[0:2af7cd] tcp drop outgoing [<IPv4-redacted>:51043<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906196 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:09.508 Df kernel[0:2af7cd] tcp connect outgoing: [<IPv4-redacted>:51043<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906196 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xba98567b
+2026-12-23 11:23:09.760 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51044<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906197 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:09.760 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51044<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906197 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x83f4f427
+2026-12-23 11:23:10.011 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51045<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906198 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:10.011 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51045<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906198 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa967c67b
+2026-12-23 11:23:10.263 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51046<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906203 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:10.263 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51046<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906203 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8ceab9cf
+2026-12-23 11:23:10.515 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51047<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906204 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:10.515 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51047<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906204 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xba8bdc4d
+2026-12-23 11:23:10.766 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51048<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906205 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:10.766 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51048<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906205 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xb2b7cc53
+2026-12-23 11:23:11.017 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51049<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906206 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:11.018 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51049<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906206 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x8294d5e8
+2026-12-23 11:23:11.269 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51050<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906211 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:11.269 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51050<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906211 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa88916f4
+2026-12-23 11:23:11.521 Df kernel[0:2af7d1] tcp drop outgoing [<IPv4-redacted>:51051<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906216 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:11.521 Df kernel[0:2af7d1] tcp connect outgoing: [<IPv4-redacted>:51051<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906216 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0xa6d96ba0
+2026-12-23 11:23:11.772 Df kernel[0:2af7d3] tcp drop outgoing [<IPv4-redacted>:51052<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906218 t_state: SYN_SENT process: vzbench:74783 t_state: SYN_SENT so_error: 0 reason: NECP
+2026-12-23 11:23:11.772 Df kernel[0:2af7d3] tcp connect outgoing: [<IPv4-redacted>:51052<-><IPv4-redacted>:8301] interface: bridge100 (skipped: 538)
+so_gencnt: 2906218 t_state: SYN_SENT process: vzbench:74783 SYN in/out: 0/0 bytes in/out: 0/0 pkts in/out: 0/0 rtt: 0.0 ms rttvar: 250.0 ms base_rtt: 0 ms error: 65 so_error: 0 svc/tc: 0 flow: 0x885e4c11

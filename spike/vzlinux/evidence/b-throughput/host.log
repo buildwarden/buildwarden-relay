@@ -1,0 +1,8 @@
+11:33:13.334886 upstream: resolver 192.168.64.1:53 and origin origin.example (192.0.2.80) :80 :443, canary :7100, all on the wildcard address
+11:33:13.752343 claim: the relay's claim address is 192.168.64.49:8301
+11:33:13.757152 claim: answered 200 in 5ms; the relay's CA is a808acd0fdc22d52f4590d1760af0baab0ef7bd32f8db466f5861f5e8c90dcb6
+11:33:34.265354 collector: the build completed
+11:33:34.265377 origin: 6060 requests answered
+11:33:34.265383 resolver: 132 queries
+11:33:34.915620 ledger: 7066801 bytes, 24240 records, verifies under the claim's key; stream ended true, truncated 0, unclosed 0
+11:33:34.926232 ledger: holds exactly the bytes of all 24 runs

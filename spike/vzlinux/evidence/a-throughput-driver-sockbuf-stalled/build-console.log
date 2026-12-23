@@ -1,0 +1,23 @@
+[    0.035317] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.035513] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.035555] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:44:22 UTC (1798055062)
+[    0.035705] NET: Registered PF_INET6 protocol family
+[    0.035908] Segment Routing with IPv6
+[    0.035936] In-situ OAM (IOAM) with IPv6
+[    0.037625] registered taskstats version 1
+[    0.037712] Loading compiled-in X.509 certificates
+[    0.098216] Freeing initrd memory: 13500K
+[    0.099549] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.100211] Demotion targets for Node 0: null
+[    0.100281] Key type .fscrypt registered
+[    0.100310] Key type fscrypt-provisioning registered
+[    0.100588] clk: Disabling unused clocks
+[    0.100613] PM: genpd: Disabling unused power domains
+[    0.100717] Freeing unused kernel memory: 2176K
+[    0.100762] Run /init as init process
+[    0.103478] NET: Registered PF_PACKET protocol family
+[    0.104468] random: crng init done
+guest: eth0 up at 0.10 s of uptime, carrier 1, MAC de:ec:94:b4:23:b9
+guest: lease: 10.100.0.2/30, router 10.100.0.1, dns 10.100.0.1; udhcpc began at 0.10 s and ended at 0.10 s of uptime
+guest: driver: virtio_net, mtu 1500
+bench: the relay's CA read from its control plane

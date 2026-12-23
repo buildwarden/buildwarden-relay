@@ -1,0 +1,46 @@
+[    0.036132] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.036311] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.036347] rtc-pl031 20050000.pl031: setting system clock to 2026-12-23T19:32:39 UTC (1798054359)
+[    0.036481] NET: Registered PF_INET6 protocol family
+[    0.036685] Segment Routing with IPv6
+[    0.036713] In-situ OAM (IOAM) with IPv6
+[    0.038565] registered taskstats version 1
+[    0.038671] Loading compiled-in X.509 certificates
+[    0.078603] Freeing initrd memory: 7712K
+[    0.080266] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: 87fa969a47f3e2a6aa35859eb932a17c95abcd82'
+[    0.080981] Demotion targets for Node 0: null
+[    0.081056] Key type .fscrypt registered
+[    0.081079] Key type fscrypt-provisioning registered
+[    0.081407] clk: Disabling unused clocks
+[    0.081435] PM: genpd: Disabling unused power domains
+[    0.081575] Freeing unused kernel memory: 2176K
+[    0.081625] Run /init as init process
+[    0.084687] NET: Registered PF_PACKET protocol family
+[    0.085631] random: crng init done
+init: keys: warden.claim_token warden.announce
+init: build-if=eth0 up, with no address: the claim's build_link gives it
+init: nat-if=eth1 192.168.64.48 (dhcp)
+init: no legacy backend: the kernel lacks its modules
+init: firewall: nf_tables
+init: firewall set
+2026-12-23T19:32:39.741Z INFO relay dev started: mode vm, claim address 192.168.64.48:8301, build interface eth0
+2026-12-23T19:32:39.756Z INFO claimed: collector the tunnel, capture none
+2026-12-23T19:32:39.756Z INFO resolvers from the claim: 192.168.64.1
+2026-12-23T19:32:39.756Z INFO upstream roots: 1: SHA-256 e8adef9c5fefb1657128a7a5d7a0642366c0b6d2d21b9af7b54b976b471bec7c
+2026-12-23T19:32:39.756Z INFO relay address 10.100.0.1, build link 10.100.0.0/30
+2026-12-23T19:32:39.756Z INFO CA: ECDSA P-256, valid 2026-12-23T18:32:39Z to 2026-12-24T20:32:39Z, SHA-256 5766b9b8f7a63f9f4cce5afb4492fe7d232d4271c8d04882dfb5b0ef42bb6bf0
+init: announcing 10.100.0.1 on eth0: gratuitous ARP every 500 ms for 60 s
+2026-12-23T19:32:50.045Z WARN 502 for http://10.100.0.1:8301/probe: 10.100.0.1 resolves to 10.100.0.1, which is refused
+2026-12-23T19:32:50.046Z WARN 502 for http://10.100.0.1:8300/probe: 10.100.0.1 resolves to 10.100.0.1, which is refused
+2026-12-23T19:32:54.057Z INFO upstream 192.168.64.1:7100 at 192.168.64.1:7100: HTTP
+2026-12-23T19:32:54.059Z INFO upstream 192.168.64.1:80 at 192.168.64.1:80: HTTP
+2026-12-23T19:32:54.060Z INFO upstream 192.168.64.1:80 at 192.168.64.1:80: HTTP
+2026-12-23T19:32:58.063Z INFO upstream 10.0.0.27:7100 at 10.0.0.27:7100: HTTP
+2026-12-23T19:32:58.065Z INFO upstream 10.0.0.27:80 at 10.0.0.27:80: HTTP
+2026-12-23T19:32:58.066Z INFO upstream 10.0.0.27:80 at 10.0.0.27:80: HTTP
+2026-12-23T19:32:58.067Z INFO upstream 192.0.2.80:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:32:58.068Z INFO upstream 192.0.2.80:80 at 192.0.2.80:80: HTTP
+2026-12-23T19:33:02.072Z INFO upstream 192.0.2.80:7100 at 192.0.2.80:7100: HTTP
+2026-12-23T19:33:02.074Z WARN 502 for http://127.0.0.1:7100/probe: 127.0.0.1:7100: Connection refused (os error 111)
+2026-12-23T19:33:02.092Z INFO upstream 1.1.1.1:80 at 1.1.1.1:80: HTTP
+2026-12-23T19:33:02.121Z INFO upstream 1.1.1.1:80 at 1.1.1.1:80: HTTP

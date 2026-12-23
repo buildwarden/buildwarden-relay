@@ -1,0 +1,7 @@
+vzlinux:     0.000 link socket fd 3: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.000 link socket fd 4: SO_SNDBUF 2048, SO_RCVBUF 4096 (driver)
+vzlinux:     0.001 relay process 78233: out/relay --mode=host --claim-addr=127.0.0.1:8301 --fd=3
+vzlinux:     0.001 the build VM waits for .work/claimed
+vzlinux:     0.111 .work/claimed is there: starting the build VM
+vzlinux:     0.218 build started
+vzlinux:   227.013 signal 15: stopping

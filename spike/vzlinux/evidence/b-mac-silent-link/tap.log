@@ -1,0 +1,131 @@
+    0.219 relay>build #1 02:7c:a6:e4:23:8e > 33:33:00:00:00:16 IPv6 len 90 (DROPPED: the build VM has sent nothing yet)
+    4.753 build>relay #1 22:6c:ad:b5:bc:7d > 33:33:00:00:00:16 IPv6 len 110
+    4.755 build>relay #2 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff IPv4 0.0.0.0 > 255.255.255.255 UDP 68 > 67 DHCP DISCOVER len 342
+    4.755 build>relay #3 22:6c:ad:b5:bc:7d > 33:33:00:00:00:02 IPv6 len 62
+    4.755 relay>build #2 02:7c:a6:e4:23:8e > ff:ff:ff:ff:ff:ff IPv4 10.100.0.1 > 255.255.255.255 UDP 67 > 68 DHCP OFFER len 342
+    5.662 build>relay #4 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff IPv4 0.0.0.0 > 255.255.255.255 UDP 68 > 67 DHCP DISCOVER len 342
+    5.663 relay>build #3 02:7c:a6:e4:23:8e > ff:ff:ff:ff:ff:ff IPv4 10.100.0.1 > 255.255.255.255 UDP 67 > 68 DHCP OFFER len 342
+    6.667 build>relay #5 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff IPv4 0.0.0.0 > 255.255.255.255 UDP 68 > 67 DHCP REQUEST len 343
+    6.667 relay>build #4 02:7c:a6:e4:23:8e > ff:ff:ff:ff:ff:ff IPv4 10.100.0.1 > 255.255.255.255 UDP 67 > 68 DHCP ACK len 342
+    6.667 build>relay #6 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 0.0.0.0 target 10.100.0.2 len 42
+    6.837 build>relay #7 22:6c:ad:b5:bc:7d > 33:33:00:00:00:16 IPv6 len 110
+    6.991 build>relay #8 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 0.0.0.0 target 10.100.0.2 len 42
+    7.316 build>relay #9 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 0.0.0.0 target 10.100.0.2 len 42
+    7.638 build>relay #10 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request (gratuitous) sender 10.100.0.2 target 10.100.0.2 len 42
+    7.966 build>relay #11 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request (gratuitous) sender 10.100.0.2 target 10.100.0.2 len 42
+    8.292 build>relay #12 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request (gratuitous) sender 10.100.0.2 target 10.100.0.2 len 42
+    8.292 build>relay #13 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 10.100.0.1 len 42
+    8.292 build>relay #14 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 169.254.255.255 len 42
+    8.292 relay>build #5 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d ARP reply sender 10.100.0.1 target 10.100.0.2 len 42
+    8.322 build>relay #15 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 10.100.0.1 len 42
+    8.322 relay>build #6 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d ARP reply sender 10.100.0.1 target 10.100.0.2 len 42
+    8.322 build>relay #16 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 51611 > 53 len 83
+    8.322 build>relay #17 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 56992 > 53 len 78
+    8.323 relay>build #7 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 51611 len 83
+    8.323 relay>build #8 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 56992 len 78
+    8.454 build>relay #18 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 60373 > 53 len 74
+    8.455 build>relay #19 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 53255 > 53 len 82
+    8.455 build>relay #20 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 62022 > 53 len 84
+    8.455 build>relay #21 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49646 > 53 len 92
+    8.455 relay>build #9 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 53255 len 82
+    8.455 relay>build #10 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49646 len 92
+    8.455 relay>build #11 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 62022 len 84
+    8.455 relay>build #12 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 60373 len 74
+    8.460 build>relay #22 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 64388 > 53 len 83
+    8.460 build>relay #23 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 63156 > 53 len 83
+    8.460 build>relay #24 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 63540 > 53 len 79
+    8.460 build>relay #25 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49786 > 53 len 79
+    8.461 relay>build #13 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49786 len 79
+    8.461 relay>build #14 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 64388 len 83
+    8.461 relay>build #15 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 63156 len 83
+    8.461 relay>build #16 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 63540 len 79
+    8.463 build>relay #26 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61341 > 53 len 74
+    8.464 relay>build #17 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61341 len 74
+    8.619 build>relay #27 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 169.254.255.255 len 42
+    8.944 build>relay #28 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 169.254.255.255 len 42
+    9.084 build>relay #29 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49353 > 53 len 74
+    9.084 build>relay #30 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61282 > 53 len 74
+    9.085 relay>build #18 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49353 len 74
+    9.085 relay>build #19 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61282 len 74
+    9.269 build>relay #31 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 169.254.255.255 len 42
+    9.403 build>relay #32 22:6c:ad:b5:bc:7d > 33:33:00:00:00:02 IPv6 len 70
+    9.594 build>relay #33 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 169.254.255.255 len 42
+    9.856 build>relay #34 22:6c:ad:b5:bc:7d > ff:ff:ff:ff:ff:ff ARP request sender 10.100.0.2 target 10.100.0.1 len 42
+    9.856 relay>build #20 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d ARP reply sender 10.100.0.1 target 10.100.0.2 len 42
+    9.856 build>relay #35 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 54328 > 53 len 74
+    9.856 build>relay #36 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 57783 > 53 len 78
+    9.856 build>relay #37 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 52976 > 53 len 83
+    9.857 relay>build #21 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 57783 len 78
+    9.857 relay>build #22 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 52976 len 83
+    9.857 relay>build #23 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 54328 len 74
+    9.939 build>relay #38 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [S] len 78
+    9.939 relay>build #24 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 8300 > 49152 [SA] len 74
+    9.939 build>relay #39 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [A] len 66
+    9.939 build>relay #40 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [A] len 168
+    9.940 relay>build #25 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 8300 > 49152 [A] len 66
+    9.940 relay>build #26 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 8300 > 49152 [A] len 147
+    9.940 build>relay #41 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [A] len 66
+    9.940 build>relay #42 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [AF] len 66
+    9.940 relay>build #27 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 8300 > 49152 [AF] len 66
+    9.940 build>relay #43 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49152 > 8300 [A] len 66
+    9.941 build>relay #44 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 192.168.64.1 UDP 62248 > 53 len 69
+    9.941 build>relay #45 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 192.168.64.1 UDP 58176 > 53 len 78
+    9.941 relay>build #28 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 192.168.64.1 > 10.100.0.2 UDP 53 > 62248 len 85
+    9.941 build>relay #46 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 192.168.64.1 UDP 62388 > 53 len 69
+    9.941 relay>build #29 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 192.168.64.1 > 10.100.0.2 UDP 53 > 62388 len 69
+    9.941 relay>build #30 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 192.168.64.1 > 10.100.0.2 UDP 53 > 58176 len 78
+    9.954 build>relay #47 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [S] len 78
+    9.954 relay>build #31 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [SA] len 74
+    9.954 build>relay #48 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 66
+    9.954 build>relay #49 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 162
+    9.954 relay>build #32 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [A] len 66
+    9.954 relay>build #33 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [A] len 800
+    9.955 build>relay #50 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 66
+    9.955 build>relay #51 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 165
+    9.955 relay>build #34 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [A] len 173
+    9.956 build>relay #52 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 66
+    9.958 build>relay #53 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 58355 > 53 len 74
+    9.958 build>relay #54 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 62652 > 53 len 78
+    9.959 relay>build #35 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 58355 len 74
+    9.959 relay>build #36 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 62652 len 78
+    9.959 build>relay #55 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 50759 > 53 len 83
+    9.959 relay>build #37 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 50759 len 83
+   10.033 build>relay #56 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 168
+   10.034 relay>build #38 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [A] len 178
+   10.034 build>relay #57 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 66
+   10.034 build>relay #58 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [AF] len 66
+   10.034 relay>build #39 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 TCP 80 > 49153 [AF] len 66
+   10.034 build>relay #59 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 TCP 49153 > 80 [A] len 66
+   10.087 build>relay #60 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49352 > 53 len 74
+   10.087 build>relay #61 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61264 > 53 len 84
+   10.087 build>relay #62 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 60710 > 53 len 82
+   10.087 build>relay #63 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61582 > 53 len 92
+   10.087 relay>build #40 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49352 len 74
+   10.087 relay>build #41 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61582 len 92
+   10.087 relay>build #42 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61264 len 84
+   10.087 relay>build #43 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 60710 len 82
+   10.121 build>relay #64 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 63514 > 53 len 78
+   10.121 build>relay #65 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 53742 > 53 len 78
+   10.122 relay>build #44 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 63514 len 78
+   10.122 relay>build #45 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 53742 len 78
+   10.429 build>relay #66 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61386 > 53 len 93
+   10.429 build>relay #67 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 52596 > 53 len 93
+   10.430 relay>build #46 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61386 len 93
+   10.430 relay>build #47 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 52596 len 93
+   13.468 build>relay #68 22:6c:ad:b5:bc:7d > 33:33:00:00:00:02 IPv6 len 70
+   13.554 build>relay #69 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49371 > 53 len 82
+   13.555 build>relay #70 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 61226 > 53 len 82
+   13.555 relay>build #48 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49371 len 82
+   13.555 relay>build #49 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 61226 len 82
+   38.459 build>relay #71 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 52597 > 53 len 79
+   38.459 build>relay #72 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 49412 > 53 len 79
+   38.460 relay>build #50 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 52597 len 79
+   38.460 relay>build #51 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 49412 len 79
+   43.625 relay>build #52 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d ARP request sender 10.100.0.1 target 10.100.0.2 len 42
+   43.625 build>relay #73 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e ARP reply sender 10.100.0.2 target 10.100.0.1 len 42
+   85.746 build>relay #74 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 59881 > 53 len 93
+   85.746 build>relay #75 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e IPv4 10.100.0.2 > 10.100.0.1 UDP 62177 > 53 len 93
+   85.747 relay>build #53 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 59881 len 93
+   85.747 relay>build #54 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d IPv4 10.100.0.1 > 10.100.0.2 UDP 53 > 62177 len 93
+   91.248 relay>build #55 02:7c:a6:e4:23:8e > 22:6c:ad:b5:bc:7d ARP request sender 10.100.0.1 target 10.100.0.2 len 42
+   91.249 build>relay #76 22:6c:ad:b5:bc:7d > 02:7c:a6:e4:23:8e ARP reply sender 10.100.0.2 target 10.100.0.1 len 42

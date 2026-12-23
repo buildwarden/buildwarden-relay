@@ -1,0 +1,5 @@
+11:49:34.362233 upstream: resolver 192.0.2.53:53 and origin origin.example (192.0.2.80) :80 :443, canary :7100, all on the wildcard address
+11:49:34.362260 claim: the relay's claim address is 127.0.0.1:8301
+11:49:34.617749 claim: answered 200 in 255ms; the relay's CA is 3239568e1113e3155a02a79d4f7f21300946983eac769b4eade263f95866380a
+11:51:06.059634 collector: stopped with no completion (context canceled)
+vzbench: the build did not complete
