@@ -249,8 +249,15 @@ fn select(
 ) -> Result<(Vec<usize>, Vec<String>)> {
     let not_built = |name: &str, image: &Image| {
         let (kind, arch) = (image.kind.name(), &image.arch);
+        // CI keeps the appliance alone: it is the one a Mac boots unbuilt.
+        let or = match image.kind {
+            Kind::Appliance => format!(
+                ", or take CI's artifact appliance-{arch} (CONTRIBUTING.md, \"The appliance\")"
+            ),
+            Kind::Unikernel => String::new(),
+        };
         format!(
-            "{name}'s {kind}, target/{kind}/{arch}, is not built: run `cargo xtask {kind} build` first"
+            "{name}'s {kind}, target/{kind}/{arch}, is not built: run `cargo xtask {kind} build` first{or}"
         )
     };
     let mut run = Vec::new();
@@ -739,7 +746,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            "relay-appliance-x86_64's appliance, target/appliance/x86_64, is not built: run `cargo xtask appliance build` first"
+            "relay-appliance-x86_64's appliance, target/appliance/x86_64, is not built: run `cargo xtask appliance build` first, or take CI's artifact appliance-x86_64 (CONTRIBUTING.md, \"The appliance\")"
         );
         let err = select(&targets, &Select::Smoke, "linux", "riscv64", |_| true).unwrap_err();
         assert!(err.contains("no smoke case ran"), "{err}");
