@@ -16,7 +16,8 @@
 //! against each pair of `parity/targets/`, vm mode's (`go-vm.toml` and
 //! `rust-vm.toml`) and host mode's (`go-host.toml` and `rust-host.toml`),
 //! with no cargo, rustup or `go build` in it. `parity` alone does both. `check-pins` holds
-//! both modules to their pins ([`pin_problems`]).
+//! both modules, and the throughput driver's (`bench/go.mod`), to their pins
+//! ([`pin_problems`]).
 
 use std::path::Path;
 
@@ -34,21 +35,10 @@ pub fn build(root: &Path) -> Result {
         return Err(problem.to_string());
     }
     crate::relay::stage(root)?;
+    build_go_relay(root)?;
 
     let gorelay = root.join("parity/gorelay");
     let out = root.join("target/parity");
-    Cmd::new("go", &gorelay)
-        .env("GOWORK", "off")
-        .env("CGO_ENABLED", "0")
-        .args(["build", "-buildvcs=false", "-o"])
-        .args([out.join("relay-go").as_os_str()])
-        .args([&format!("{BUILDWARDEN}/cmd/relay")])
-        .run()
-        .map_err(|e| format!("{e}: the Go relay does not build from parity/gorelay"))?;
-    println!(
-        "parity: built the Go relay at {}",
-        out.join("relay-go").display()
-    );
 
     let driver = root.join("parity/driver");
     for args in [&["vet", "./..."][..], &["test", "./..."][..]] {
@@ -87,6 +77,24 @@ pub fn build(root: &Path) -> Result {
         "parity: copied {copied} schemas from {} to {}",
         specs.display(),
         staged.display()
+    );
+    Ok(())
+}
+
+/// Builds the Go relay, to `target/parity/relay-go`.
+pub fn build_go_relay(root: &Path) -> Result {
+    let out = root.join("target/parity");
+    Cmd::new("go", &root.join("parity/gorelay"))
+        .env("GOWORK", "off")
+        .env("CGO_ENABLED", "0")
+        .args(["build", "-buildvcs=false", "-o"])
+        .args([out.join("relay-go").as_os_str()])
+        .args([&format!("{BUILDWARDEN}/cmd/relay")])
+        .run()
+        .map_err(|e| format!("{e}: the Go relay does not build from parity/gorelay"))?;
+    println!(
+        "parity: built the Go relay at {}",
+        out.join("relay-go").display()
     );
     Ok(())
 }
@@ -138,9 +146,12 @@ fn copy_schemas(from: &Path, to: &Path) -> Result<usize> {
     Ok(copied)
 }
 
-/// What is wrong with parity/'s two modules, if anything: the Go relay's
-/// must name pins.toml's buildwarden commit, and the driver's must require
-/// the harness as the conformance pin modules do.
+/// The modules that drive a relay through the harness, but the suites'.
+const DRIVERS: [&str; 2] = ["parity/driver/go.mod", "bench/go.mod"];
+
+/// What is wrong with parity/'s two modules and bench/'s, if anything: the
+/// Go relay's must name pins.toml's buildwarden commit, and each driver's
+/// must require the harness as the conformance pin modules do.
 pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
     let commit = read_toml(&root.join("pins.toml"))?
         .get("parity")
@@ -158,18 +169,20 @@ pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
             text,
         });
     }
-    let driver = harness_lines(&read("parity/driver/go.mod")?);
-    for suite in suites(&root.join("conformance"))? {
-        let file = format!("conformance/{suite}/go.mod");
-        let pinned = harness_lines(&read(&file)?);
-        if !pinned.is_empty() && pinned != driver {
-            problems.push(Problem {
-                file: "parity/driver/go.mod".into(),
-                text: format!(
-                    "names the harness as {driver:?}, and {file} as {pinned:?}: the driver requires the harness the conformance pins require"
-                ),
-            });
-            break;
+    for driver in DRIVERS {
+        let named = harness_lines(&read(driver)?);
+        for suite in suites(&root.join("conformance"))? {
+            let file = format!("conformance/{suite}/go.mod");
+            let pinned = harness_lines(&read(&file)?);
+            if !pinned.is_empty() && pinned != named {
+                problems.push(Problem {
+                    file: driver.into(),
+                    text: format!(
+                        "names the harness as {named:?}, and {file} as {pinned:?}: the driver requires the harness the conformance pins require"
+                    ),
+                });
+                break;
+            }
         }
     }
     Ok(problems)
@@ -232,6 +245,16 @@ fn harness_lines(go_mod: &str) -> Vec<String> {
         })
         .map(|words| words.join(" "))
         .collect()
+}
+
+/// The version of the harness a go.mod resolves to: its replace line's when
+/// it has one, else its requirement's.
+pub fn harness_version(go_mod: &str) -> String {
+    harness_lines(go_mod)
+        .last()
+        .and_then(|line| line.rsplit(' ').next())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -321,5 +344,10 @@ replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.3 => git
             harness_lines(single),
             ["github.com/buildwarden/buildwarden-specs/conformance v0.3.0"]
         );
+        assert_eq!(
+            harness_version(pin),
+            "v0.3.0-dev.2.0.20261210221924-a1b7a9bcb14f"
+        );
+        assert_eq!(harness_version(single), "v0.3.0");
     }
 }

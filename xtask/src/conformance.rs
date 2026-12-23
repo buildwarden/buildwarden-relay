@@ -14,12 +14,13 @@
 //! one, and builds each suite's command from its own pin module, with
 //! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
 //! every suite against each target file in `conformance/targets/` whose
-//! `os` names this host's and that needs no appliance, with no cargo,
-//! rustup or `go build` in it. An appliance target runs only when asked
-//! for ([`Select`]): `conformance run -target <name>` runs every suite
-//! against each target named, and `conformance run -smoke` the smoke set
-//! ([`SMOKE`]) against the appliance of the host's architecture; either
-//! refuses an appliance that is not built. `conformance` alone does both
+//! `os` names this host's and that needs no image, with no cargo,
+//! rustup or `go build` in it. A target of an image, the appliance or the
+//! unikernel ([`Kind`]), runs only when asked for ([`Select`]):
+//! `conformance run -target <name>` runs every suite against each target
+//! named, and `conformance run -smoke` the smoke set ([`SMOKE`]) against
+//! the images of the host's architecture; either refuses an image that is
+//! not built. `conformance` alone does both
 //! `build` and `run`.
 
 use std::path::Path;
@@ -88,7 +89,7 @@ pub fn build(root: &Path) -> Result {
 }
 
 /// The smoke set (CONTRIBUTING.md, "Test tiers"): the cases `run -smoke`
-/// runs against the appliance of the host's architecture, by suite, and
+/// runs against the images of the host's architecture, by suite, and
 /// whether `aarch64` runs each too. `x86_64` runs them all, under KVM; `aarch64`,
 /// whose CI runners emulate, runs one claim to completion.
 pub const SMOKE: [(&str, &str, bool); 5] = [
@@ -119,7 +120,7 @@ pub const SMOKE: [(&str, &str, bool); 5] = [
     ),
 ];
 
-/// The smoke cases of suite for an appliance of arch.
+/// The smoke cases of suite for an image of arch.
 pub fn smoke_cases(suite: &str, arch: &str) -> Vec<&'static str> {
     SMOKE
         .iter()
@@ -128,22 +129,63 @@ pub fn smoke_cases(suite: &str, arch: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The architecture of a qemu target's appliance: the directory its kernel
-/// is in, under target/appliance/.
-fn appliance_arch(doc: &toml::Table) -> Option<String> {
-    let kernel = doc.get("qemu")?.get("kernel")?.as_str()?;
-    let mut parts = kernel.rsplit('/');
-    parts.next();
-    parts.next().map(str::to_string)
+/// A kind of image a `qemu` target boots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// `target/appliance/<arch>/`, `cargo xtask appliance build`'s.
+    Appliance,
+    /// `target/unikernel/<arch>/`, `cargo xtask unikernel build`'s.
+    Unikernel,
 }
 
-/// Which targets `conformance run` runs. No appliance target runs unasked.
+impl Kind {
+    /// Its directory under `target/`, its command, and its name in a line.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Appliance => "appliance",
+            Self::Unikernel => "unikernel",
+        }
+    }
+
+    /// The files an image of the kind is.
+    fn files(self) -> [&'static str; 2] {
+        match self {
+            Self::Appliance => ["vmlinuz", "initramfs"],
+            Self::Unikernel => ["loader", "relay"],
+        }
+    }
+}
+
+/// The image a `qemu` target boots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Image {
+    kind: Kind,
+    arch: String,
+}
+
+impl Image {
+    /// The image of a `qemu` target: its kernel is `target/<kind>/<arch>/<file>`.
+    fn of(doc: &toml::Table) -> Option<Self> {
+        let kernel = doc.get("qemu")?.get("kernel")?.as_str()?;
+        let mut parts = kernel.rsplit('/').skip(1);
+        let arch = parts.next()?.to_string();
+        let kind = match parts.next()? {
+            "appliance" => Kind::Appliance,
+            "unikernel" => Kind::Unikernel,
+            _ => return None,
+        };
+        Some(Self { kind, arch })
+    }
+}
+
+/// Which targets `conformance run` runs. No target of an image runs unasked.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Select {
     /// Every suite against each target of the host's `os` that needs no
-    /// appliance.
+    /// image.
     Default,
-    /// The smoke set against the appliance of the host's architecture.
+    /// The smoke set against the images of the host's architecture, each on
+    /// its kernel link: a frame link's target runs in full or not at all.
     Smoke,
     /// Every suite against each target named, by its file's stem.
     Named(Vec<String>),
@@ -176,23 +218,26 @@ impl Select {
 struct Target {
     name: String,
     os: Vec<String>,
-    /// The architecture of its appliance; `None` for a target that needs none.
-    appliance: Option<String>,
+    /// The image it boots; `None` for a target that needs none.
+    image: Option<Image>,
+    /// Whether its build link is a frame link.
+    frames: bool,
 }
 
 /// The indices of the targets to run, in order, and a line for each one
-/// left out; or why the selection is refused. `built` says whether the
-/// appliance of an architecture is built.
+/// left out; or why the selection is refused. `built` says whether an
+/// image is built.
 fn select(
     targets: &[Target],
     select: &Select,
     host: &str,
     host_arch: &str,
-    built: impl Fn(&str) -> bool,
+    built: impl Fn(&Image) -> bool,
 ) -> Result<(Vec<usize>, Vec<String>)> {
-    let not_built = |name: &str, arch: &str| {
+    let not_built = |name: &str, image: &Image| {
+        let (kind, arch) = (image.kind.name(), &image.arch);
         format!(
-            "{name}'s appliance, target/appliance/{arch}, is not built: run `cargo xtask appliance build` first"
+            "{name}'s {kind}, target/{kind}/{arch}, is not built: run `cargo xtask {kind} build` first"
         )
     };
     let mut run = Vec::new();
@@ -216,14 +261,16 @@ fn select(
                     t.os
                 ));
             }
-            if let Some(arch) = &t.appliance {
-                if arch != host_arch {
+            if let Some(image) = &t.image {
+                if image.arch != host_arch {
                     return Err(format!(
-                        "{wanted}'s appliance is {arch:?}, and this host is {host_arch}"
+                        "{wanted}'s {} is {:?}, and this host is {host_arch}",
+                        image.kind.name(),
+                        image.arch
                     ));
                 }
-                if !built(arch) {
-                    return Err(not_built(wanted, arch));
+                if !built(image) {
+                    return Err(not_built(wanted, image));
                 }
             }
             run.push(at);
@@ -239,51 +286,64 @@ fn select(
             ));
             continue;
         }
-        match (&t.appliance, select) {
+        match (&t.image, select) {
             (None, Select::Smoke) => {
-                lines.push(format!("leaving out {name}: -smoke runs only the appliance"));
+                lines.push(format!(
+                    "leaving out {name}: -smoke runs only the appliance and the unikernel"
+                ));
             }
-            (Some(_), Select::Default) => lines.push(format!(
-                "leaving out {name}: an appliance target runs only when named with -target, or with -smoke"
+            (Some(_), Select::Smoke) if t.frames => lines.push(format!(
+                "leaving out {name}: -smoke runs an image on its kernel link only"
             )),
-            (Some(arch), Select::Smoke) if arch != host_arch => lines.push(format!(
-                "leaving out {name}: its appliance is {arch:?}, and this host is {host_arch}"
+            (Some(image), Select::Default) => lines.push(format!(
+                "leaving out {name}: {} target runs only when named with -target{}",
+                match image.kind {
+                    Kind::Appliance => "an appliance",
+                    Kind::Unikernel => "a unikernel",
+                },
+                if t.frames { "" } else { ", or with -smoke" }
             )),
-            (Some(arch), _) if !built(arch) => return Err(not_built(name, arch)),
+            (Some(image), Select::Smoke) if image.arch != host_arch => lines.push(format!(
+                "leaving out {name}: its {} is {:?}, and this host is {host_arch}",
+                image.kind.name(),
+                image.arch
+            )),
+            (Some(image), _) if !built(image) => return Err(not_built(name, image)),
             _ => run.push(at),
         }
     }
     if run.is_empty() {
         return Err(if *select == Select::Smoke {
             format!(
-                "no appliance target in conformance/targets/ is for this host ({host}, {host_arch}), so no smoke case ran"
+                "no appliance or unikernel target in conformance/targets/ is for this host ({host}, {host_arch}), so no smoke case ran"
             )
         } else {
             format!(
-                "no target in conformance/targets/ that needs no appliance declares os {host}, so no suite ran"
+                "no target in conformance/targets/ that needs no image declares os {host}, so no suite ran"
             )
         });
     }
     Ok((run, lines))
 }
 
-pub fn run(root: &Path, which: &Select) -> Result {
-    let dir = root.join("conformance");
-    let suites = suites(&dir)?;
-    let exe = std::env::consts::EXE_SUFFIX;
-    let bin = root.join("target/conformance/bin");
-    let paths = targets(&dir.join("targets"))?;
-    if paths.is_empty() {
-        println!(
-            "conformance: no target in conformance/targets/, so no suite runs; the hook is inactive until the relay has a target"
-        );
-        return Ok(());
-    }
-    let host = host_os();
+/// The target files at paths, as `conformance run` selects them. A qemu
+/// target whose image is of neither kind is refused.
+fn read_targets(paths: &[std::path::PathBuf]) -> Result<Vec<Target>> {
     let mut targets = Vec::new();
-    for path in &paths {
+    for path in paths {
         let doc = read_toml(path)?;
-        let qemu = doc.get("launcher").and_then(Value::as_str) == Some("qemu");
+        // A qemu target whose image is neither kind is refused: nothing says
+        // what builds it.
+        let image = if doc.get("launcher").and_then(Value::as_str) == Some("qemu") {
+            Some(Image::of(&doc).ok_or_else(|| {
+                format!(
+                    "{}: its qemu.kernel is not under target/appliance/<arch>/ or target/unikernel/<arch>/",
+                    path.display()
+                )
+            })?)
+        } else {
+            None
+        };
         targets.push(Target {
             name: path
                 .file_stem()
@@ -300,12 +360,37 @@ pub fn run(root: &Path, which: &Select) -> Result {
                         .collect()
                 })
                 .unwrap_or_default(),
-            appliance: qemu.then(|| appliance_arch(&doc).unwrap_or_default()),
+            image,
+            frames: doc
+                .get("relay")
+                .and_then(|r| r.get("link"))
+                .and_then(Value::as_str)
+                == Some("frames"),
         });
     }
-    let built = |arch: &str| {
-        let dir = root.join("target/appliance").join(arch);
-        dir.join("vmlinuz").exists() && dir.join("initramfs").exists()
+    Ok(targets)
+}
+
+pub fn run(root: &Path, which: &Select) -> Result {
+    let dir = root.join("conformance");
+    let suites = suites(&dir)?;
+    let exe = std::env::consts::EXE_SUFFIX;
+    let bin = root.join("target/conformance/bin");
+    let paths = targets(&dir.join("targets"))?;
+    if paths.is_empty() {
+        println!(
+            "conformance: no target in conformance/targets/, so no suite runs; the hook is inactive until the relay has a target"
+        );
+        return Ok(());
+    }
+    let host = host_os();
+    let targets = read_targets(&paths)?;
+    let built = |image: &Image| {
+        let dir = root
+            .join("target")
+            .join(image.kind.name())
+            .join(&image.arch);
+        image.kind.files().iter().all(|f| dir.join(f).exists())
     };
     let (chosen, lines) = select(&targets, which, host, std::env::consts::ARCH, built)?;
     for line in lines {
@@ -315,7 +400,7 @@ pub fn run(root: &Path, which: &Select) -> Result {
     let mut failed = Vec::new();
     for &at in &chosen {
         let (target, name) = (&paths[at], &targets[at].name);
-        let arch = targets[at].appliance.as_deref().unwrap_or_default();
+        let arch = targets[at].image.as_ref().map_or("", |i| i.arch.as_str());
         for suite in &suites {
             let cases = if smoke {
                 smoke_cases(suite, arch)
@@ -404,12 +489,20 @@ fn targets(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 ///   darwin start's 12 alias addresses, its servers below port 1024 bound
 ///   above it, where pf redirects them; and the darwin frame pair's
 ///   buffers, sized for bursts of frames, a refusal of which stops the
-///   start), until its tags are made.
+///   start), until its tags are made;
+/// - buildwarden-specs' feat/m3-relay-unikernel (m3-relay-unikernel), the
+///   harness's `qemu` launcher with a frame link and on darwin, and the
+///   placeholders a unikernel's command line takes, until its tags are made.
 ///
 /// The commit that moves the pins to tags deletes the list, with the
 /// allowance in `pin_problem` and its tests, and restores the refusal of
 /// every commit and every replace line.
-const INTERIM: [&str; 3] = ["3619a2caaa74", "b5e12a1f5e78", "a97e5c2c083e"];
+const INTERIM: [&str; 4] = [
+    "3619a2caaa74",
+    "b5e12a1f5e78",
+    "a97e5c2c083e",
+    "6bffa3e02f69",
+];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -553,7 +646,22 @@ mod tests {
         Target {
             name: name.to_string(),
             os: vec!["linux".to_string()],
-            appliance: appliance.map(str::to_string),
+            image: appliance.map(|arch| Image {
+                kind: Kind::Appliance,
+                arch: arch.to_string(),
+            }),
+            frames: false,
+        }
+    }
+
+    fn unikernel(name: &str, frames: bool) -> Target {
+        Target {
+            image: Some(Image {
+                kind: Kind::Unikernel,
+                arch: "x86_64".to_string(),
+            }),
+            frames,
+            ..target(name, None)
         }
     }
 
@@ -623,8 +731,8 @@ mod tests {
             lines[0].contains("its appliance is \"aarch64\""),
             "{lines:?}"
         );
-        let err = select(&targets, &Select::Smoke, "linux", "x86_64", |arch| {
-            arch != "x86_64"
+        let err = select(&targets, &Select::Smoke, "linux", "x86_64", |image| {
+            image.arch != "x86_64"
         })
         .unwrap_err();
         assert_eq!(
@@ -681,12 +789,74 @@ mod tests {
         }
     }
 
+    // The unikernel's two targets beside the appliance's: neither runs
+    // unasked, the smoke set takes the one on a kernel link, and each names
+    // its own command when it is not built.
     #[test]
-    fn an_appliance_targets_architecture_is_its_kernels_directory() {
+    fn a_unikernel_runs_when_named_or_in_the_smoke_set() {
+        let targets = vec![
+            target("relay-appliance-x86_64", Some("x86_64")),
+            unikernel("relay-unikernel-x86_64", false),
+            unikernel("relay-unikernel-x86_64-frames", true),
+            target("relay-vm", None),
+        ];
+        let pick = |which: &Select, built: fn(&Image) -> bool| {
+            select(&targets, which, "linux", "x86_64", built)
+                .map(|(chosen, lines)| (names(&targets, &chosen), lines))
+        };
+        let (chosen, lines) = pick(&Select::Default, |_| true).unwrap();
+        assert_eq!(chosen, ["relay-vm"]);
+        assert_eq!(
+            lines[1..],
+            [
+                "leaving out relay-unikernel-x86_64: a unikernel target runs only when named with -target, or with -smoke",
+                "leaving out relay-unikernel-x86_64-frames: a unikernel target runs only when named with -target",
+            ]
+        );
+        let (chosen, _) = pick(&Select::Smoke, |_| true).unwrap();
+        assert_eq!(chosen, ["relay-appliance-x86_64", "relay-unikernel-x86_64"]);
+        let frames = Select::Named(vec!["relay-unikernel-x86_64-frames".into()]);
+        let (chosen, _) = pick(&frames, |_| true).unwrap();
+        assert_eq!(chosen, ["relay-unikernel-x86_64-frames"]);
+        for (which, name) in [
+            (&Select::Smoke, "relay-unikernel-x86_64"),
+            (&frames, "relay-unikernel-x86_64-frames"),
+        ] {
+            assert_eq!(
+                pick(which, |image| image.kind == Kind::Appliance).unwrap_err(),
+                format!(
+                    "{name}'s unikernel, target/unikernel/x86_64, is not built: run `cargo xtask unikernel build` first"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn an_images_kind_and_architecture_are_its_kernels_directories() {
         let doc: toml::Table = "[qemu]\nkernel = \"../../target/appliance/aarch64/vmlinuz\"\n"
             .parse()
             .unwrap();
-        assert_eq!(appliance_arch(&doc).as_deref(), Some("aarch64"));
+        assert_eq!(
+            Image::of(&doc),
+            Some(Image {
+                kind: Kind::Appliance,
+                arch: "aarch64".to_string()
+            })
+        );
+        let doc: toml::Table = "[qemu]\nkernel = \"../../target/unikernel/x86_64/loader\"\n"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            Image::of(&doc),
+            Some(Image {
+                kind: Kind::Unikernel,
+                arch: "x86_64".to_string()
+            })
+        );
+        let doc: toml::Table = "[qemu]\nkernel = \"../../target/other/x86_64/bzImage\"\n"
+            .parse()
+            .unwrap();
+        assert_eq!(Image::of(&doc), None);
     }
 
     const PIN: &str = "module github.com/buildwarden/buildwarden-relay/conformance/relay-claim

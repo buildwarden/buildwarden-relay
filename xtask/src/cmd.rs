@@ -51,6 +51,16 @@ impl Cmd {
         self
     }
 
+    /// Removes from its environment every variable whose name `drop` picks.
+    pub fn without_env(mut self, drop: impl Fn(&str) -> bool) -> Self {
+        for (key, _) in std::env::vars_os() {
+            if key.to_str().is_some_and(&drop) {
+                self.command.env_remove(key);
+            }
+        }
+        self
+    }
+
     /// Runs it with the terminal's output, and fails unless it exits 0.
     pub fn run(mut self) -> Result {
         let status = self

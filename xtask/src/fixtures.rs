@@ -21,8 +21,8 @@ struct Compiled {
 }
 
 /// Cases clippy must fail on the host toolchain. lint-fixtures has the
-/// workspace's lints, as relay-native, relay-hermit and xtask do, so these
-/// cases test that table.
+/// workspace's lints, as xtask does and as relay-native and relay-hermit
+/// write them out, so these cases test that table.
 const CLIPPY: [Compiled; 13] = [
     Compiled {
         feature: "unsafe-code",
@@ -120,16 +120,26 @@ const SOURCES: [(&str, bool, &str); 14] = [
 /// directory under lint-fixtures/sources, the file in it that must be
 /// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
 /// so the scan must find it by its package name. In
-/// `unsafe-beside-adoption`, the frame socket's adoption, the one `unsafe`
-/// the scan allows, has a second `unsafe` beside it in its own file, which
+/// `unsafe-beside-adoption` and `unsafe-beside-packet-socket`, each `unsafe`
+/// block the scan allows, the frame socket's adoption and the packet
+/// socket's opening, has a second `unsafe` beside it in its own file, which
 /// must still be reported.
-const SOURCE_TREES: [(&str, &str, &str); 2] = [
+const SOURCE_TREES: [(&str, &str, &str); 3] = [
     (
         "core-moved",
         "crates/core/src/lib.rs",
         sources::FEATURE_GATE,
     ),
-    ("unsafe-beside-adoption", sources::ADOPTION, sources::UNSAFE),
+    (
+        "unsafe-beside-adoption",
+        sources::SITES[0].file,
+        sources::UNSAFE,
+    ),
+    (
+        "unsafe-beside-packet-socket",
+        sources::SITES[1].file,
+        sources::UNSAFE,
+    ),
 ];
 
 /// cargo-deny cases: the directory under lint-fixtures/deny, and the code it
@@ -146,7 +156,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 22] = [
+const PINS: [(&str, &str, &str); 23] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -198,6 +208,11 @@ const PINS: [(&str, &str, &str); 22] = [
         "native-lints",
         "crates/native/Cargo.toml",
         "is relay-native's, and has a `[lints]` table that differs",
+    ),
+    (
+        "hermit-lints",
+        "crates/hermit/Cargo.toml",
+        "is relay-hermit's, and has a `[lints]` table that differs",
     ),
     ("no-core", "Cargo.toml", "no member named relay-core"),
     (
@@ -466,7 +481,7 @@ fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
     };
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan_site(&text, core, sources::is_adoption(tree, &path))?;
+    let findings = sources::scan_site(&text, core, sources::site(tree, &path))?;
     if findings.iter().any(|f| f.rule == rule) {
         Ok(())
     } else {

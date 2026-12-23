@@ -10,5 +10,6 @@ reported for the one thing its first comment names. They are never compiled.
 
 `unsafe-beside-adoption/` is a tree too: its
 `crates/relay-native/src/unix/frames.rs` is the file where the scan allows
-the frame socket's adoption, the relay's one `unsafe` call, and a second
-`unsafe` beside it must be reported.
+the frame socket's adoption, and a second `unsafe` beside it must be
+reported. `unsafe-beside-packet-socket/` is the same for the packet socket's
+opening, in `crates/relay-hermit/src/link.rs`.

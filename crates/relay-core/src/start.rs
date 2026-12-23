@@ -83,8 +83,10 @@ pub struct Segment {
     /// (CLAIM-37), or the network of the address a vm-mode relay keeps
     /// (CLAIM-38). None in container mode.
     pub link: Option<(Ipv4Addr, u8)>,
-    /// Whether the build link is a frame link (host mode), on which the
-    /// relay refuses the host's own ranges upstream (GUEST-46).
+    /// Whether the relay runs on the host's own network (host mode), where
+    /// it refuses the host's own ranges upstream (GUEST-46). A unikernel's
+    /// build link carries frames too, but its upstream network is a VM's:
+    /// it is false there, as in every vm-mode form.
     pub frames: bool,
 }
 
@@ -140,6 +142,17 @@ fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
             ca.fingerprint()
         ),
     );
+}
+
+/// Bytes from the machine's random source.
+///
+/// # Errors
+///
+/// Why nothing can be read from it.
+pub fn random<const N: usize>() -> Result<[u8; N], String> {
+    let mut bytes = [0; N];
+    graviola::random::fill(&mut bytes).map_err(|e| format!("reading randomness: {e:?}"))?;
+    Ok(bytes)
 }
 
 /// The identity reply's body (CLAIM-33).
@@ -199,8 +212,7 @@ impl Start {
         claim: &Claim,
         client: &Client,
     ) -> Result<(Writer, Arc<FailClosed>, String), String> {
-        let mut key = [0; 32];
-        graviola::random::fill(&mut key).map_err(|e| format!("reading randomness: {e:?}"))?;
+        let key = random()?;
         let signer = ledger::signer("ed25519-sha512", &key)?;
         let kind = claim.environment.as_ref().map(|e| e.kind.as_str());
         let (ledger, header) = Ledger::start(signer, kind);
@@ -229,8 +241,7 @@ impl Start {
         let log = self.platform.log();
         // The resolvers come first: a collector_url's name is theirs to
         // resolve (CLAIM-31).
-        let mut first_id = [0; 2];
-        graviola::random::fill(&mut first_id).map_err(|e| format!("reading randomness: {e:?}"))?;
+        let first_id = random()?;
         let resolver = Resolver::new(
             claim.upstream_dns.clone(),
             self.platform.datagrams(),
