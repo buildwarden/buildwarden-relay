@@ -57,8 +57,8 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 `GOWORK=off`, so each carries the harness its own release names, then runs
 every suite but relay-release-forms, which `cargo xtask release check` runs on
 a release's files, against each target file in [`targets/`](targets/) whose `os`
-names this host's and that needs no image; a target of the appliance or the
-unikernel runs only when named (`run -target <name>`) or through `run -smoke`
+names this host's and that needs no image; a target of the appliance (by
+kernel links on Linux, by frame links on macOS) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask
