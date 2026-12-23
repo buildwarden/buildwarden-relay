@@ -140,6 +140,8 @@ jobs:
   # under emulation. On x86_64 also the unikernel (docs/running.md "The
   # unikernel"): both architectures' are built, and x86_64's runs the smoke
   # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
+  # Before the smoke set, the appliance's own two checks: its boots by DHCP
+  # and its stops, and its firewall's rules (CONTRIBUTING.md, "The appliance").
   # The full suites against them are qualification.yml's.
   images:
     strategy:
@@ -168,7 +170,7 @@ jobs:
         run: |
           rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
           rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools nftables iproute2
       # KVM for the launcher, where the runner has it; it falls back to TCG
       # and logs which.
       - run: |
@@ -182,6 +184,9 @@ jobs:
       # Unprivileged: the appliance, the static relay in it, the unikernels
       # and the suites.
       - run: cargo xtask appliance build
+      - run: cargo xtask appliance check
+      # As root: it sets firewalls in network namespaces of its own.
+      - run: sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
       - if: matrix.unikernel
         run: |
           cargo xtask unikernel build -arch x86_64

@@ -20,11 +20,17 @@
 //! needs: the image holds names that differ in case alone, which macOS's
 //! file system cannot.
 //!
+//! `appliance check` boots it ([`check`]), and `appliance check-firewall`
+//! holds the init's rules to appliance/firewall.nft ([`firewall`]).
+//!
 //! `appliance update` rewrites the `[appliance]` pins to Alpine's latest
 //! stable release, checking each new sha256 by download. `appliance
 //! check-update` says whether an update's whole diff is simple: a version
 //! increase within one Alpine stable branch, in `pins.toml`'s `[appliance]`
 //! alone.
+
+pub mod check;
+pub mod firewall;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

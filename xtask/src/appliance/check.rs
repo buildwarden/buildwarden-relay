@@ -1,0 +1,310 @@
+//! `cargo xtask appliance check`: boots the host architecture's appliance in
+//! qemu, unprivileged, and requires what the conformance suites, whose
+//! upstream link is static and whose relay serves on, do not see:
+//!
+//! - by DHCP, a lease on eth1, and an answer on the claim port through it;
+//! - a relay that exits 1 powers the VM off;
+//! - with no DHCP server, and with no claim token, the boot stops and
+//!   powers the VM off.
+//!
+//! The upstream link is qemu's user network, whose DHCP server and port
+//! forward need no privilege. It runs on Linux and macOS.
+
+use std::io::{Read, Write as _};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use super::{FILES, dir, host_arch};
+use crate::Result;
+
+const TOKEN: &str = "appliance-check";
+
+/// How long each thing awaited may take: a boot is under a second under KVM
+/// and about ten under emulation on a slow runner, and the init's DHCP gives
+/// up after twenty.
+const PATIENCE: Duration = Duration::from_secs(180);
+
+/// A claim the relay takes and then fails: nothing answers at its resolver,
+/// so it cannot reach the collector, replies 500 and exits 1.
+const FAILING_CLAIM: &str = r#"{"collector_url":"https://collector.invalid","upstream_ca_certs":null,"upstream_dns":["192.0.2.53"],"build_link":{"prefix":"10.100.0.0/30","relay":"10.100.0.1","guest":"10.100.0.2"}}"#;
+
+pub fn run(root: &Path) -> Result {
+    let arch = host_arch()?;
+    let dir = dir(root, arch);
+    if let Some(missing) = FILES.iter().find(|f| !dir.join(f).exists()) {
+        return Err(format!(
+            "target/appliance/{arch}/{missing} is not there: run `cargo xtask appliance build` first"
+        ));
+    }
+    let accel = accelerator();
+    println!("appliance check: {arch}, by {}", accel.1);
+    let machine = Machine {
+        arch,
+        dir: &dir,
+        accel: accel.0,
+    };
+
+    let port = free_port()?;
+    let vm = machine.boot(&token_word(), &Upstream::Dhcp(port))?;
+    vm.says("init: nat-if=eth1 10.0.2.15 (dhcp)")?;
+    vm.says("init: firewall set")?;
+    let reply = vm.asks(port, "GET / HTTP/1.1\r\n")?;
+    println!("appliance check: ok: a DHCP lease, and `{reply}` on the claim port");
+    let claim = format!(
+        "POST /v1/claim HTTP/1.1\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        FAILING_CLAIM.len()
+    );
+    let reply = vm.asks(port, &claim)?;
+    if !reply.contains(" 500 ") {
+        return vm.fails(&format!(
+            "a claim whose collector cannot be reached got `{reply}`, not a 500"
+        ));
+    }
+    vm.stops("init: relay exited (1)")?;
+    println!("appliance check: ok: the relay exits 1 and the VM powers off");
+
+    machine
+        .boot(&token_word(), &Upstream::Silent)?
+        .stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
+    println!("appliance check: ok: with no DHCP server the boot stops and the VM powers off");
+
+    machine
+        .boot("", &Upstream::Silent)?
+        .stops("init: stopped: warden.claim_token is missing")?;
+    println!("appliance check: ok: with no claim token the boot stops and the VM powers off");
+    Ok(())
+}
+
+fn token_word() -> String {
+    format!("warden.claim_token={TOKEN}")
+}
+
+/// qemu's accelerator and how the check names it: the host's own where it
+/// opens, emulation otherwise.
+fn accelerator() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        return ("hvf", "HVF");
+    }
+    let kvm = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm");
+    match kvm {
+        Ok(_) => ("kvm", "KVM"),
+        Err(_) => ("tcg", "emulation: /dev/kvm does not open"),
+    }
+}
+
+/// A loopback port nothing has, as far as can be told: qemu takes it a
+/// moment later.
+fn free_port() -> Result<u16> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .map_err(|e| format!("cannot take a loopback port: {e}"))
+}
+
+/// What eth1 is linked to.
+enum Upstream {
+    /// qemu's user network: a DHCP server, and this loopback port forwarded
+    /// to the claim port.
+    Dhcp(u16),
+    /// A link with nothing on it.
+    Silent,
+}
+
+/// An appliance and how qemu runs it.
+struct Machine<'a> {
+    arch: &'a str,
+    dir: &'a Path,
+    accel: &'a str,
+}
+
+impl Machine<'_> {
+    /// Boots the appliance as the conformance targets do, `words` added to
+    /// its command line.
+    fn boot(&self, words: &str, upstream: &Upstream) -> Result<Vm> {
+        let (machine, console) = match self.arch {
+            "x86_64" => ("q35", "ttyS0"),
+            _ => ("virt", "ttyAMA0"),
+        };
+        let cpu = if self.accel == "tcg" { "max" } else { "host" };
+        let upstream = match upstream {
+            Upstream::Dhcp(port) => {
+                format!("user,id=upstream,hostfwd=tcp:127.0.0.1:{port}-:8301")
+            }
+            Upstream::Silent => "hubport,id=upstream,hubid=1".into(),
+        };
+        let program = format!("qemu-system-{}", self.arch);
+        let mut command = Command::new(&program);
+        command
+            .args(["-machine", machine, "-accel", self.accel, "-cpu", cpu])
+            .args(["-m", "512"])
+            .arg("-kernel")
+            .arg(self.dir.join("vmlinuz"))
+            .arg("-initrd")
+            .arg(self.dir.join("initramfs"))
+            .arg("-append")
+            .arg(format!("console={console} quiet panic=-1 {words}"))
+            .args(["-nodefaults", "-no-user-config", "-display", "none"])
+            .args(["-serial", "stdio", "-no-reboot"])
+            .args(["-device", "virtio-rng-pci,disable-legacy=on"]);
+        // The build link's NIC is the first, and has nothing on it.
+        for (id, netdev) in [
+            ("build", "hubport,id=build,hubid=0"),
+            ("upstream", &upstream),
+        ] {
+            command.args(["-netdev", netdev, "-device"]).arg(format!(
+                "virtio-net-pci,netdev={id},romfile=,disable-legacy=on"
+            ));
+        }
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run {program}: {e}"))?;
+        let console = Arc::new(Mutex::new(String::new()));
+        for stream in [
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let console = Arc::clone(&console);
+            std::thread::spawn(move || collect(stream, &console));
+        }
+        Ok(Vm {
+            child: Mutex::new(child),
+            console,
+        })
+    }
+}
+
+/// Adds what `stream` gives to `console`, until it ends.
+fn collect(mut stream: Box<dyn Read + Send>, console: &Mutex<String>) {
+    let mut buf = [0; 4096];
+    while let Ok(n @ 1..) = stream.read(&mut buf) {
+        console
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+}
+
+/// A running VM, killed when it is dropped.
+struct Vm {
+    child: Mutex<Child>,
+    console: Arc<Mutex<String>>,
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        let child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+impl Vm {
+    fn console(&self) -> String {
+        self.console
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn exited(&self) -> bool {
+        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!(child.try_wait(), Ok(Some(_)))
+    }
+
+    fn fails<T>(&self, why: &str) -> Result<T> {
+        Err(format!("{why}; the console:\n{}", self.console()))
+    }
+
+    /// Waits until the console has `line`.
+    fn says(&self, line: &str) -> Result {
+        let until = Instant::now() + PATIENCE;
+        while !self.console().contains(line) {
+            if self.exited() || Instant::now() >= until {
+                // What it said last may still be on its way.
+                std::thread::sleep(Duration::from_millis(200));
+                if self.console().contains(line) {
+                    break;
+                }
+                return self.fails(&format!("the appliance did not say `{line}`"));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
+    /// Waits until the console has `line` and the VM has powered off. A
+    /// kernel that panics ends qemu too, so the console must have none.
+    fn stops(&self, line: &str) -> Result {
+        self.says(line)?;
+        let until = Instant::now() + PATIENCE;
+        while !self.exited() {
+            if Instant::now() >= until {
+                return self.fails(&format!("the VM is still on after `{line}`"));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if self.console().contains("Kernel panic") {
+            return self.fails("the kernel panicked where the init was to power the VM off");
+        }
+        Ok(())
+    }
+
+    /// The status line of the reply to a request on the forwarded port: its
+    /// start line and headers, then the failing claim when it is a POST.
+    /// qemu takes the connection before the relay listens and then closes
+    /// it, so a connection with no reply is tried again.
+    fn asks(&self, port: u16, head: &str) -> Result<String> {
+        let body = if head.starts_with("POST") {
+            FAILING_CLAIM
+        } else {
+            ""
+        };
+        let request = format!("{head}Host: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n{body}");
+        let until = Instant::now() + PATIENCE;
+        loop {
+            let line = ask(port, &request).unwrap_or_default();
+            if line.starts_with("HTTP/1.1 ") {
+                return Ok(line);
+            }
+            if self.exited() || Instant::now() >= until {
+                return self.fails(&format!("no HTTP answer on the claim port, but `{line}`"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn ask(port: u16, request: &str) -> std::io::Result<String> {
+    let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&to, Duration::from_secs(5))?;
+    stream.set_read_timeout(Some(PATIENCE))?;
+    stream.write_all(request.as_bytes())?;
+    let mut reply = Vec::new();
+    let mut buf = [0; 1024];
+    while !reply.contains(&b'\n') {
+        match stream.read(&mut buf)? {
+            0 => break,
+            n => reply.extend_from_slice(&buf[..n]),
+        }
+    }
+    let reply = String::from_utf8_lossy(&reply);
+    Ok(reply.lines().next().unwrap_or_default().to_string())
+}

@@ -45,6 +45,14 @@ const USAGE: &str = "usage: cargo xtask <command>
                         one given, from the Alpine release pins.toml
                         [appliance] names, to target/appliance/<arch>/
                         {vmlinuz,initramfs,manifest.json}
+  appliance check       boot the host architecture's appliance in qemu: a
+                        DHCP lease and the claim port, the stops with no
+                        DHCP server and with no claim token, and the power
+                        off when the relay exits
+  appliance check-firewall
+                        the init's firewall against appliance/firewall.nft,
+                        as the kernel compiles each, and what it lets
+                        through; Linux, as root, with nft and ip
   appliance update      move pins.toml [appliance] to Alpine's latest
                         stable release
   appliance check-update <base pins.toml> <head pins.toml> <changed files>
@@ -108,6 +116,8 @@ fn main() -> ExitCode {
         ["appliance", "build", "-arch", arch] if appliance::ARCHES.contains(arch) => {
             appliance::build(&root, Some(arch))
         }
+        ["appliance", "check"] => appliance::check::run(&root),
+        ["appliance", "check-firewall"] => appliance::firewall::check(&root),
         ["appliance", "update"] => appliance::update(&root),
         ["appliance", "check-update", base, head, changed] => {
             appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))
