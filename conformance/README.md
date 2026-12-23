@@ -8,12 +8,12 @@ and the one that checks a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `735fdd6`, after `v0.2.0-dev.2` |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `735fdd6`, after `v0.2.0-dev.1` |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `735fdd6`, after `v0.2.0-dev.2` |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `735fdd6`, after `v0.2.0-dev.1` |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `735fdd6`, after `v0.2.0-dev.1` |
-| `relay-release-forms/` | the relay's release forms | buildwarden-specs `735fdd6`, after `v0.1.0-dev.2` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `7e9a9d3`, after `v0.2.0-dev.2` |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `7e9a9d3`, after `v0.2.0-dev.1` |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `7e9a9d3`, after `v0.2.0-dev.2` |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `7e9a9d3`, after `v0.2.0-dev.1` |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `7e9a9d3`, after `v0.2.0-dev.1` |
+| `relay-release-forms/` | the relay's release forms | buildwarden-specs `7e9a9d3`, after `v0.1.0-dev.2` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries

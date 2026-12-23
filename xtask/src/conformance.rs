@@ -510,7 +510,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 const INTERIM: &[&str] = &[
     // buildwarden-specs#22 (relay-minimal-vm): the target key
     // kernel_interface.
-    "735fdd6244f0",
+    "7e9a9d3533e8",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own

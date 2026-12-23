@@ -30,7 +30,8 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   datagram sockets to the harness's own stacks. The guest's kernel reads the
   frames and the relay serves its interface (`kernel_interface = true`), so
   the cases for a relay that reads them itself, GUEST-4 to GUEST-7, are not
-  applicable.
+  applicable, and those for a relay on a kernel interface, GUEST-2 and DNS
+  over TCP, run as on the appliance's Linux targets.
 - `relay-unikernel-x86_64.toml`, `relay-unikernel-x86_64-frames.toml`,
   `relay-unikernel-aarch64.toml`: the unikernel (docs/running.md, "The
   unikernel"), booted by qemu: on Linux with its build NIC on a kernel

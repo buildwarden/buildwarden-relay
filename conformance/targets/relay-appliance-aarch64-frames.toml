@@ -2,7 +2,8 @@
 # unprivileged: both NICs are datagram socket pairs to the harness's own
 # network stacks. The guest's Linux reads the build link's frames and the
 # relay serves its interface, which kernel_interface says: the cases for a
-# relay that reads the frames itself (GUEST-4 to GUEST-7) are not applicable.
+# relay that reads the frames itself (GUEST-4 to GUEST-7) are not applicable,
+# and those for a relay on a kernel interface (GUEST-2, DNS over TCP) are.
 role = "relay"
 os = ["darwin"]
 launcher = "qemu"
