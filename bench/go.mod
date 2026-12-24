@@ -2,7 +2,7 @@ module github.com/buildwarden/buildwarden-relay/bench
 
 go 1.26.3
 
-require github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5
+require github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect

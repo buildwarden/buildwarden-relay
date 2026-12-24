@@ -80,6 +80,10 @@ jobs:
       # named: conformance run's default runs no appliance (ci.yml's
       # conformance job runs the other targets).
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-${{ matrix.arch }}
+      # And under firecracker, on x86_64 alone, the one architecture it is
+      # pinned for.
+      - if: matrix.arch == 'x86_64' && !cancelled()
+        run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-x86_64-firecracker
       # And against the unikernel, whose aarch64 target runs on macOS alone.
       - if: matrix.unikernel && !cancelled()
         run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-unikernel-x86_64 -target relay-unikernel-x86_64-frames
