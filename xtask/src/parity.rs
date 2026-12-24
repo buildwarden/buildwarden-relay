@@ -6,8 +6,9 @@
 //!   commit pins.toml names under `[parity]`; from it the Go relay is built
 //!   (`CGO_ENABLED=0`), and its `specs/` holds the metadata schemas.
 //! - `parity/driver` requires the conformance harness at the version the
-//!   conformance pin modules require, and drives the scenario into each
-//!   relay through it.
+//!   pins of the suites that run against a relay require (a release's suites
+//!   may require another), and drives the scenario into each relay through
+//!   it.
 //!
 //! `parity build`, unprivileged, stages the Rust relay as `conformance
 //! build` does, builds the Go relay to `target/parity/relay-go`, vets, tests
@@ -151,8 +152,7 @@ const DRIVERS: [&str; 2] = ["parity/driver/go.mod", "bench/go.mod"];
 
 /// What is wrong with parity/'s two modules and bench/'s, if anything: the
 /// Go relay's must name pins.toml's buildwarden commit, and each driver's
-/// must require the harness as the conformance pin modules do, those of a
-/// release's suites apart, which drive no relay a driver drives.
+/// must require the harness as the suites' pins do ([`driver_problem`]).
 pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
     let commit = read_toml(&root.join("pins.toml"))?
         .get("parity")
@@ -170,26 +170,36 @@ pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
             text,
         });
     }
+    let mut pins = Vec::new();
+    for suite in suites(&root.join("conformance"))? {
+        let go_mod = read(&format!("conformance/{suite}/go.mod"))?;
+        pins.push((suite, go_mod));
+    }
     for driver in DRIVERS {
-        let named = harness_lines(&read(driver)?);
-        for suite in suites(&root.join("conformance"))? {
-            if RELEASE_SUITES.contains(&suite.as_str()) {
-                continue;
-            }
-            let file = format!("conformance/{suite}/go.mod");
-            let pinned = harness_lines(&read(&file)?);
-            if !pinned.is_empty() && pinned != named {
-                problems.push(Problem {
-                    file: driver.into(),
-                    text: format!(
-                        "names the harness as {named:?}, and {file} as {pinned:?}: the driver requires the harness the pins of a relay's suites require"
-                    ),
-                });
-                break;
-            }
+        if let Some(text) = driver_problem(&read(driver)?, &pins) {
+            problems.push(Problem {
+                file: driver.into(),
+                text,
+            });
         }
     }
     Ok(problems)
+}
+
+/// What is wrong with a driver's module beside the suites' pins, each a suite
+/// and its go.mod, if anything: it names the harness as each suite that runs
+/// against a relay does. The suites of a release may each name another: they
+/// drive no relay a driver drives.
+fn driver_problem(go_mod: &str, pins: &[(String, String)]) -> Option<String> {
+    let named = harness_lines(go_mod);
+    pins.iter()
+        .filter(|(suite, _)| !RELEASE_SUITES.contains(&suite.as_str()))
+        .find_map(|(suite, pin)| {
+            let pinned = harness_lines(pin);
+            (!pinned.is_empty() && pinned != named).then(|| format!(
+                "names the harness as {named:?}, and conformance/{suite}/go.mod as {pinned:?}: the driver requires the harness the pins of a relay's suites require"
+            ))
+        })
 }
 
 /// What is wrong with the Go relay's module, if anything: it carries no
@@ -325,6 +335,43 @@ require (
                 .unwrap()
                 .contains("replace line")
         );
+    }
+
+    /// Each suite in turn at another harness than the driver and the rest: a
+    /// relay's is refused, by name, and only a release's two are let be.
+    #[test]
+    fn only_a_releases_suites_may_name_another_harness() {
+        let at = |version: &str| format!("require {SPECS}/conformance {version}\n");
+        let relays = [
+            "bootstrap-config",
+            "collector-inputs",
+            "collector-outputs",
+            "relay-claim",
+            "relay-guest-api",
+        ];
+        let releases = ["relay-release-forms", "relay-shape-linux-vm"];
+        let pins = |moved: &str| -> Vec<(String, String)> {
+            relays
+                .iter()
+                .chain(&releases)
+                .map(|suite| {
+                    let version = if *suite == moved { "v0.4.0" } else { "v0.3.0" };
+                    ((*suite).to_owned(), at(version))
+                })
+                .collect()
+        };
+        let driver = at("v0.3.0");
+        assert_eq!(driver_problem(&driver, &pins("")), None);
+        for suite in relays {
+            let problem = driver_problem(&driver, &pins(suite)).unwrap();
+            assert!(
+                problem.contains(&format!("conformance/{suite}/go.mod")),
+                "{problem}"
+            );
+        }
+        for suite in releases {
+            assert_eq!(driver_problem(&driver, &pins(suite)), None, "{suite}");
+        }
     }
 
     #[test]

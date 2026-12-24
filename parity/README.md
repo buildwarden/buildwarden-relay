@@ -8,12 +8,13 @@ names, and the two ledgers to each other on what is material to what a build pro
 | Path | What |
 |---|---|
 | `gorelay/` | A Go module that requires `github.com/buildwarden/buildwarden` at the pseudo-version of the commit `pins.toml` names under `[parity]`. The Go relay is built from it (`cmd/relay`, `CGO_ENABLED=0`), and its `specs/` holds the metadata schemas. |
-| `driver/` | The driver, `parity`: a Go module that requires the conformance harness at the version the pin modules in `conformance/` require. `compare.go` lists what is compared and what is not, and why. |
+| `driver/` | The driver, `parity`: a Go module that requires the conformance harness at the version the pins of the five suites that run against a relay, in `conformance/`, require. `compare.go` lists what is compared and what is not, and why. |
 | `targets/` | The two relays as the harness launches them, a pair per mode: `go-vm.toml` and `rust-vm.toml`; `go-host.toml` and `rust-host.toml`, each on a frames link handed to it as file descriptor 3. |
 
 `cargo xtask check-pins` holds `gorelay/go.mod`'s pseudo-version to the full
-commit in `pins.toml`, and `driver/go.mod`'s harness lines to the conformance
-pins'. To move the Go relay, change both in one commit and run
+commit in `pins.toml`, and `driver/go.mod`'s harness lines to those of
+the same five suites' pins. A release's two suites may each name another
+harness (`conformance/README.md`). To move the Go relay, change both in one commit and run
 `GOWORK=off go mod tidy` in `gorelay/`.
 
 ## Running it
