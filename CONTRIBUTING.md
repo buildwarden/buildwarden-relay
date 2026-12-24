@@ -57,7 +57,7 @@ relay-core's build and clippy with `-D warnings` on relay-core and
 relay-hermit, then relay-core's tests; then relay-native's debug build for
 both Linux musl targets, linked by rust-lld. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
-same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, the
+same gate, the tests on Linux (x86_64 and arm64) and Windows, the
 conformance hook, the smoke tier of the appliance and the unikernel, and the
 parity run.
 
