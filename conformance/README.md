@@ -14,7 +14,7 @@ and the two that check a relay's release:
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.3` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.3` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.4` |
-| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | a commit, until its first tag is made |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
