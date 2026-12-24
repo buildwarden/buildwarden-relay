@@ -14,7 +14,7 @@ and the two that check a relay's release:
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.3` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.3` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.4` |
-| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.1` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | a commit, until its next tag is made |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -36,7 +36,7 @@ commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
 otherwise. Every module then names that one commit: each specification is
 required at its pseudo-version, and the harness version the specification's
-`go.mod` requires, which has no tag yet either, is mapped by one `replace`
+`go.mod` requires, when it has no tag yet either, is mapped by one `replace`
 line to the same harness at the same commit:
 
 ```

@@ -319,6 +319,10 @@ VM on a reset: Firecracker exits on it, and qemu with `-no-reboot`. Without
 `reboot=k`, the kernel's other resets fail there and it halts, and the VM
 stays up. A boot that stops before the log is read, at a mount, powers off.
 
+The shape `linux-vm/v1` allows only machines that can power off
+(LINUXVM-25). The reset is this image's own, and no launcher of the shape may
+rely on it.
+
 The reasons that are not a boot key's:
 
 | `init: stopped: ` | When |
