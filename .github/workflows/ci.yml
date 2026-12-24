@@ -137,7 +137,8 @@ jobs:
   # The appliance (appliance/, docs/running.md "The appliance") of each
   # architecture, built from pins.toml [appliance] and booted by qemu: the
   # smoke set (CONTRIBUTING.md, "Test tiers"), x86_64 under KVM, aarch64
-  # under emulation. On x86_64 also the unikernel (docs/running.md "The
+  # under emulation; on x86_64 the appliance under firecracker too, so the
+  # runner needs KVM there. On x86_64 also the unikernel (docs/running.md "The
   # unikernel"): both architectures' are built, and x86_64's runs the smoke
   # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
   # Before the smoke set, the appliance's own two checks: its boots by DHCP
@@ -181,8 +182,8 @@ jobs:
           rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
           rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools nftables iproute2
-      # KVM for the launcher, where the runner has it; it falls back to TCG
-      # and logs which.
+      # KVM for the launchers, where the runner has it: without it qemu falls
+      # back to TCG and logs which; firecracker (x86_64) has no fallback and fails.
       - run: |
           if [ -e /dev/kvm ]; then
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules

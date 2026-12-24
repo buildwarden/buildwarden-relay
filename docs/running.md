@@ -191,7 +191,9 @@ x86_64|aarch64]` from the Alpine release `pins.toml` `[appliance]` names, to
 `target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. qemu boots the
 first two directly, on Linux and on macOS alike: `q35` on x86_64, `virt` on aarch64. Apple's
 Virtualization framework boots aarch64's, the same files, on a Mac with Apple
-silicon, by its Linux boot loader. It has no disk, no
+silicon, by its Linux boot loader, and firecracker boots x86_64's, the same
+files, as they are (`vmlinuz` is a `bzImage`, which firecracker 1.17.0 and
+later take), with `reboot=k`. It has no disk, no
 shell and no program but two: its init (`appliance/init`), PID 1, and the
 static `relay`, the init's one child. Beside them the initramfs holds the
 kernel modules they need, `/lib/modules/load-order` and the empty
@@ -477,6 +479,12 @@ token_required = true
 launcher = "vz"
 [vz]
 runner = "../../target/conformance/bin/vzrun"
+
+# relay-appliance-x86_64-firecracker.toml: as the appliance's, but for [qemu]
+launcher = "firecracker"
+[firecracker]
+binary = "../../target/conformance/bin/firecracker"
+append = "console=ttyS0 reboot=k quiet panic=-1 warden.net=static ..."
 
 # relay-unikernel-x86_64.toml: as the appliance's, but
 [qemu]

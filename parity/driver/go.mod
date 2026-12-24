@@ -3,7 +3,7 @@ module github.com/buildwarden/buildwarden-relay/parity/driver
 go 1.26.3
 
 require (
-	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5
+	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 )
 

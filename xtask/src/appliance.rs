@@ -153,8 +153,9 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
     })
 }
 
-/// A pinned download, whose URL is under `host`.
-fn download(value: Option<&Value>, at: &str, host: &str) -> Result<Download> {
+/// The pinned download at `at`, a table of exactly `url`, under `under`, and
+/// `sha256`.
+pub fn download(value: Option<&Value>, at: &str, under: &str) -> Result<Download> {
     let t = value
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is not a table"))?;
@@ -166,8 +167,8 @@ fn download(value: Option<&Value>, at: &str, host: &str) -> Result<Download> {
     }
     let url = t.get("url").and_then(Value::as_str).unwrap_or_default();
     let sha256 = t.get("sha256").and_then(Value::as_str).unwrap_or_default();
-    if !url.starts_with(&format!("{host}/")) {
-        return Err(format!("{at} url {url:?} is not under {host}/"));
+    if !url.starts_with(&format!("{under}/")) {
+        return Err(format!("{at} url {url:?} is not under {under}/"));
     }
     if sha256.len() != 64 || !sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
         return Err(format!(
@@ -197,7 +198,7 @@ fn branch(release: &str) -> String {
 }
 
 /// The three numbers of a point release `X.Y.Z`.
-fn point_release(v: &str) -> Option<(u32, u32, u32)> {
+pub fn point_release(v: &str) -> Option<(u32, u32, u32)> {
     let mut parts = v.split('.').map(|p| {
         (!p.is_empty()
             && p.chars().all(|c| c.is_ascii_digit())

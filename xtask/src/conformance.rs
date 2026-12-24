@@ -13,7 +13,8 @@
 //! with exit status 2 before it listens (FORM-29), and builds the image
 //! `buildwarden-relay:conformance` when a target launches one. On a Mac, where
 //! a target's launcher is `vz`, it builds and signs that launcher's runner
-//! ([`VZRUN`]).
+//! ([`VZRUN`]). On Linux, where a target's launcher is `firecracker`, it
+//! fetches the pinned firecracker ([`crate::firecracker`]), on `x86_64` alone.
 //! `conformance run`, as root where the targets need it, runs every suite against each target file in `conformance/targets/` whose
 //! `os` names this host's and that needs no image, with no cargo,
 //! rustup or `go build` in it. A target of an image, the appliance or the
@@ -86,6 +87,9 @@ pub fn build(root: &Path) -> Result {
             .ok_or("conformance/ has no pin module of a relay's suite")?;
         build_vzrun(root, &dir.join(suite))?;
     }
+    if host == "linux" && launches(&targets, host, "firecracker") {
+        crate::firecracker::fetch(root, std::env::consts::ARCH)?;
+    }
     Ok(())
 }
 
@@ -129,7 +133,8 @@ fn build_vzrun(root: &Path, pin: &Path) -> Result {
 }
 
 /// Whether a target of `host` is started by `launcher`. `exec` and `oci` run
-/// the staged binary, as a process and in its image; `qemu` and `vz` boot an
+/// the staged binary, as a process and in its image; `qemu`, `vz` and
+/// `firecracker` boot an
 /// image that is built, or taken from CI, on its own, so a system with no other
 /// launcher, as a Mac, needs no relay built.
 fn launches(targets: &[Target], host: &str, launcher: &str) -> bool {
@@ -200,7 +205,7 @@ pub fn smoke_cases(suite: &str, arch: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// A kind of image a `qemu` or `vz` target boots.
+/// A kind of image a `qemu`, `vz` or `firecracker` target boots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// `target/appliance/<arch>/`, `cargo xtask appliance build`'s.
@@ -227,7 +232,7 @@ impl Kind {
     }
 }
 
-/// The image a `qemu` or `vz` target boots.
+/// The image a `qemu`, `vz` or `firecracker` target boots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Image {
     kind: Kind,
@@ -290,7 +295,8 @@ impl Select {
 struct Target {
     name: String,
     os: Vec<String>,
-    /// How the harness starts it: `exec`, `oci`, `qemu` or `vz`.
+    /// How the harness starts it: `exec`, `oci`, `qemu`, `vz` or
+    /// `firecracker`.
     launcher: String,
     /// The image it boots; `None` for a target that needs none.
     image: Option<Image>,
@@ -407,8 +413,8 @@ fn select(
     Ok((run, lines))
 }
 
-/// The target files at paths, as `conformance run` selects them. A qemu or
-/// vz target whose image is of neither kind is refused.
+/// The target files at paths, as `conformance run` selects them. A qemu, vz
+/// or firecracker target whose image is of neither kind is refused.
 fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
     let mut targets = Vec::new();
     for path in paths {
@@ -419,7 +425,7 @@ fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
             .get("launcher")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let image = if matches!(launcher, "qemu" | "vz") {
+        let image = if matches!(launcher, "qemu" | "vz" | "firecracker") {
             Some(Image::of(&doc, launcher).ok_or_else(|| {
                 format!(
                     "{}: its {launcher}.kernel is not under target/appliance/<arch>/ or target/unikernel/<arch>/",
@@ -810,12 +816,14 @@ mod tests {
     #[test]
     fn the_relay_is_built_only_where_a_target_runs_its_binary() {
         let targets = own_targets();
+        // firecracker is one more launcher of an image, on Linux: it runs no
+        // binary of the relay's, so the relay is built where it was.
         for (host, launchers) in [
-            ("linux", &["exec", "oci", "qemu"][..]),
+            ("linux", &["exec", "oci", "qemu", "firecracker"][..]),
             ("darwin", &["qemu", "vz"]),
             ("windows", &[]),
         ] {
-            for launcher in ["exec", "oci", "qemu", "vz"] {
+            for launcher in ["exec", "oci", "qemu", "vz", "firecracker"] {
                 assert_eq!(
                     launches(&targets, host, launcher),
                     launchers.contains(&launcher),
@@ -870,6 +878,51 @@ mod tests {
         );
         let err = pick("linux", true).unwrap_err();
         assert!(err.contains("declares os [\"darwin\"]"), "{err}");
+    }
+
+    // This repository's firecracker target boots the appliance qemu boots,
+    // found by its own table: it runs when named or by -smoke on x86_64, never
+    // unasked, and is refused with no image or on another architecture.
+    #[test]
+    fn the_firecracker_target_runs_when_named_or_by_smoke_with_its_image() {
+        let targets = own_targets();
+        let name = "relay-appliance-x86_64-firecracker";
+        let fc = targets.iter().find(|t| t.name == name).unwrap();
+        let image = Image {
+            kind: Kind::Appliance,
+            arch: "x86_64".to_string(),
+        };
+        assert_eq!(
+            (fc.launcher.as_str(), &fc.image, fc.frames),
+            ("firecracker", &Some(image), false)
+        );
+        let named = Select::Named(vec![name.to_string()]);
+        let pick = |which: &Select, arch: &str, built: bool| {
+            select(&targets, which, "linux", arch, |_| built)
+                .map(|(chosen, lines)| (names(&targets, &chosen), lines))
+        };
+        assert_eq!(pick(&named, "x86_64", true).unwrap().0, [name]);
+        let (smoke, _) = pick(&Select::Smoke, "x86_64", true).unwrap();
+        assert!(smoke.iter().any(|n| n == name), "{smoke:?}");
+        let (chosen, lines) = pick(&Select::Default, "x86_64", true).unwrap();
+        assert!(!chosen.iter().any(|n| n == name), "{chosen:?}");
+        assert!(lines.contains(&format!(
+            "leaving out {name}: an appliance target runs only when named with -target, or with -smoke"
+        )));
+        let err = pick(&named, "x86_64", false).unwrap_err();
+        assert!(
+            err.starts_with(&format!(
+                "{name}'s appliance, target/appliance/x86_64, is not built"
+            )),
+            "{err}"
+        );
+        let err = pick(&named, "aarch64", true).unwrap_err();
+        assert!(
+            err.contains("appliance is \"x86_64\", and this host is aarch64"),
+            "{err}"
+        );
+        let (smoke, _) = pick(&Select::Smoke, "aarch64", true).unwrap();
+        assert!(!smoke.iter().any(|n| n == name), "{smoke:?}");
     }
 
     #[test]

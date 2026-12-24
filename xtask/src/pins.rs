@@ -9,7 +9,8 @@
 //! that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
-//! configuration replaces the root's. With `--online` it also checks each
+//! configuration replaces the root's. It holds the `[appliance]` and
+//! `[firecracker]` tables to their forms. With `--online` it also checks each
 //! fork's tag still names its commit, that the carried hermit-rs pins the
 //! Hermit channel, and that each file of the appliance's kernel source is
 //! still where its pin says, with its sha256.
@@ -221,6 +222,12 @@ pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
             text: format!(
                 "{text}; `cargo xtask appliance update` rewrites the [appliance] tables in this form"
             ),
+        });
+    }
+    if let Err(text) = crate::firecracker::pin(&doc) {
+        problems.push(Problem {
+            file: "pins.toml".into(),
+            text,
         });
     }
     if root.join("rust-toolchain").exists() {

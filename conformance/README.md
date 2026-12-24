@@ -8,12 +8,12 @@ and the two that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | `v0.2.0-dev.4` |
-| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.3` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.4` |
-| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.3` |
-| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.3` |
-| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.4` |
+| `relay-claim/` | the relay's claim | `v0.2.0-dev.5` |
+| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.4` |
+| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.5` |
+| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
+| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
+| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | a commit, until its next tag is made |
 
 Each `<directory>/go.mod` requires one specification at a release and names
@@ -21,12 +21,11 @@ its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-The five of a relay require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.5`, and so do `parity/driver` and `bench`: `cargo xtask
-check-pins` holds those two to the harness those pins require. The two of a
-release may each require another version, since they run on a release's files
-and beside no other: `relay-release-forms` requires the same one, and
-`relay-shape-linux-vm` a later one, `v0.3.0-dev.7`.
+All seven require the harness, buildwarden-specs' `conformance`, at
+`v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
+check-pins` holds those two to the harness that the five of a relay require.
+The two of a release may each require another version, since they run on a
+release's files and beside no other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -34,7 +33,7 @@ specifications' pull request instead, so that the new suites run in this
 repository's CI while the item is built and reviewed. The item lists the
 commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
-otherwise. Every module then names that one commit: each specification is
+otherwise. Every module that needs an untagged version then names that one commit: its specification is
 required at its pseudo-version, and the harness version the specification's
 `go.mod` requires, when it has no tag yet either, is mapped by one `replace`
 line to the same harness at the same commit:
@@ -60,15 +59,19 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 every suite but the two of a release, which `cargo xtask release check` runs on
 its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
-kernel links on Linux, by frame links on macOS, under qemu or Apple's
-Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
+kernel links on Linux, under qemu or firecracker, by frame links on macOS,
+under qemu or Apple's Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask
 gate`; CI's `conformance` job runs it. On a Mac `build` also needs `swiftc` and
 `codesign`: it compiles and signs the harness's `vzrun`, which starts a VM for
 the framework, from the harness module the pins resolve to, to
-`target/conformance/bin/vzrun`.
+`target/conformance/bin/vzrun`. On Linux on x86_64 `build` also fetches the
+pinned firecracker (`pins.toml` `[firecracker]`), checks its archive's sha256
+before it opens it, and writes its one program to
+`target/conformance/bin/firecracker`, for the firecracker target; it needs
+the network the first time. On Linux on aarch64 it fetches none and says so.
 
 ## Moving a pin
 

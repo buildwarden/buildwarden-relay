@@ -87,7 +87,11 @@ was built as ("Releasing"). Where no target of the system runs the relay's
 binary, as on a Mac, it builds the suites alone and says so. On a Mac it also
 compiles the harness's `vzrun` with `swiftc` and signs it with `codesign`, ad
 hoc, with the entitlement Apple's Virtualization framework asks for: it needs
-no certificate and no sudo.
+no certificate and no sudo. On Linux on x86_64 it also fetches the firecracker
+`pins.toml` `[firecracker]` names, the first time with the network, checks
+the archive's sha256 before it opens it, and writes the program to
+`target/conformance/bin/firecracker`; an archive with another sha256 is
+removed and refused.
 
 `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
@@ -110,7 +114,10 @@ Virtualization framework.
 
 ## The appliance
 
-On x86_64, `-smoke` runs against the unikernel too (below), so build both.
+On x86_64, `-smoke` runs against the unikernel too (below), so build both,
+and against the appliance under firecracker as well as qemu, so it needs
+`/dev/kvm` there: without it the firecracker target fails with the launcher's
+refusal.
 
 ```sh
 cargo xtask appliance build
@@ -201,7 +208,9 @@ The appliance's conformance targets
 (`conformance/targets/relay-appliance-<arch>.toml`, and
 `relay-appliance-aarch64-frames.toml` on macOS) need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
 `/dev/kvm` opens and emulation otherwise, HVF on macOS, and says which. `relay-appliance-aarch64-vz.toml` needs no qemu,
-but the `vzrun` that `conformance build` makes. An
+but the `vzrun` that `conformance build` makes, and
+`relay-appliance-x86_64-firecracker.toml` the firecracker it fetches, and
+`/dev/kvm`, with no emulation in its place. An
 appliance target runs only when asked for: `conformance run -smoke` runs the
 smoke set against the appliance of the host's architecture, on Linux, and `conformance run
 -target relay-appliance-<arch>` every suite against it. Either refuses an
@@ -212,7 +221,8 @@ first.
 
 - **Smoke**, CI's `images` job on every pull request and trunk push,
   inside `ci-ok`: both appliances and both unikernels are built; x86_64,
-  under KVM, runs against its appliance and its unikernel a claim
+  under KVM, runs against its appliance, under qemu and firecracker, and its
+  unikernel a claim
   with a `build_link` and its lease (CLAIM-37), the claim without one refused
   (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
   under emulation, runs one claim to completion against its appliance. `conformance run -smoke`
