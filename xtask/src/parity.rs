@@ -23,7 +23,7 @@ use std::path::Path;
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::conformance::{SPECS, pseudo_commit, suites};
+use crate::conformance::{RELEASE_SUITES, SPECS, pseudo_commit, suites};
 use crate::pins::{Problem, read_toml};
 
 /// The module the Go relay and the schemas come from.
@@ -151,7 +151,8 @@ const DRIVERS: [&str; 2] = ["parity/driver/go.mod", "bench/go.mod"];
 
 /// What is wrong with parity/'s two modules and bench/'s, if anything: the
 /// Go relay's must name pins.toml's buildwarden commit, and each driver's
-/// must require the harness as the conformance pin modules do.
+/// must require the harness as the conformance pin modules do, those of a
+/// release's suites apart, which drive no relay a driver drives.
 pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
     let commit = read_toml(&root.join("pins.toml"))?
         .get("parity")
@@ -172,13 +173,16 @@ pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
     for driver in DRIVERS {
         let named = harness_lines(&read(driver)?);
         for suite in suites(&root.join("conformance"))? {
+            if RELEASE_SUITES.contains(&suite.as_str()) {
+                continue;
+            }
             let file = format!("conformance/{suite}/go.mod");
             let pinned = harness_lines(&read(&file)?);
             if !pinned.is_empty() && pinned != named {
                 problems.push(Problem {
                     file: driver.into(),
                     text: format!(
-                        "names the harness as {named:?}, and {file} as {pinned:?}: the driver requires the harness the conformance pins require"
+                        "names the harness as {named:?}, and {file} as {pinned:?}: the driver requires the harness the pins of a relay's suites require"
                     ),
                 });
                 break;

@@ -13,7 +13,8 @@
 //! - `initramfs`, all the rest: the init (appliance/init), the static
 //!   relay-native, the modules appliance/modules names with those they need,
 //!   and their load order;
-//! - `manifest.json`, every file of both with its size, sha256 and origin.
+//! - `manifest.json`, every file of both with its size, sha256 and origin,
+//!   and where the kernel's source is, with the offer of it ([`source`]).
 //!
 //! It uses nothing of tar, gzip and unsquashfs that GNU's or Linux's has
 //! and macOS's has not, and takes out of the module image only the files it
@@ -27,7 +28,7 @@
 //! ([`firewall`]).
 //!
 //! `appliance update` rewrites the `[appliance]` pins to Alpine's latest
-//! stable release, checking each new sha256 by download. `appliance
+//! stable release, checking each new checksum by download. `appliance
 //! check-update` says whether an update's whole diff is simple: a version
 //! increase within one Alpine stable branch, in `pins.toml`'s `[appliance]`
 //! alone.
@@ -35,6 +36,7 @@
 pub mod check;
 pub mod check_vz;
 pub mod firewall;
+pub mod source;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -60,6 +62,11 @@ pub struct Arch {
     pub alpine: String,
     /// Its netboot tarball: the kernel and its modules.
     pub netboot: Download,
+    /// The version of its kernel, `X.Y.Z`.
+    pub linux: String,
+    /// The upstream files that kernel is built from, in the order of
+    /// [`source::urls`]: nothing here fetches them, and the offer names them.
+    pub source: Vec<Download>,
 }
 
 /// One pinned download: where it is, and its sha256.
@@ -96,7 +103,7 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is missing"))?;
     let keys: BTreeSet<&str> = t.keys().map(String::as_str).collect();
-    let want = BTreeSet::from(["alpine", "netboot"]);
+    let want = BTreeSet::from(["alpine", "netboot", "linux", "source"]);
     if keys != want {
         return Err(format!(
             "{at} has the keys {keys:?}; it has exactly {want:?}"
@@ -108,7 +115,7 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .filter(|v| point_release(v).is_some())
         .ok_or_else(|| format!("{at} alpine is not a point release X.Y.Z"))?
         .to_string();
-    let netboot = download(t.get("netboot"), &format!("{at} netboot"))?;
+    let netboot = download(t.get("netboot"), &format!("{at} netboot"), MIRROR)?;
     // The one URL Alpine's layout gives the release and the architecture.
     let want = netboot_url(&alpine, arch);
     if netboot.url != want {
@@ -117,14 +124,37 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
             netboot.url
         ));
     }
+    let linux = t
+        .get("linux")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let want =
+        source::urls(&linux).ok_or_else(|| format!("{at} linux is not a kernel version X.Y.Z"))?;
+    let source = t
+        .get("source")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{at} source is not a list of files"))?
+        .iter()
+        .map(|file| download(Some(file), &format!("{at} source"), source::KERNEL_ORG))
+        .collect::<Result<Vec<_>>>()?;
+    let urls: Vec<&str> = source.iter().map(|f| &f.url[..]).collect();
+    if urls != want {
+        return Err(format!(
+            "{at}: the source's urls {urls:?} are not {want:?}, the files of Linux {linux}"
+        ));
+    }
     Ok(Arch {
         name: arch.to_string(),
         alpine,
         netboot,
+        linux,
+        source,
     })
 }
 
-fn download(value: Option<&Value>, at: &str) -> Result<Download> {
+/// A pinned download, whose URL is under `host`.
+fn download(value: Option<&Value>, at: &str, host: &str) -> Result<Download> {
     let t = value
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is not a table"))?;
@@ -136,8 +166,8 @@ fn download(value: Option<&Value>, at: &str) -> Result<Download> {
     }
     let url = t.get("url").and_then(Value::as_str).unwrap_or_default();
     let sha256 = t.get("sha256").and_then(Value::as_str).unwrap_or_default();
-    if !url.starts_with(&format!("{MIRROR}/")) {
-        return Err(format!("{at} url {url:?} is not under {MIRROR}/"));
+    if !url.starts_with(&format!("{host}/")) {
+        return Err(format!("{at} url {url:?} is not under {host}/"));
     }
     if sha256.len() != 64 || !sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
         return Err(format!(
@@ -188,9 +218,17 @@ pub fn render(pins: &[Arch]) -> String {
     for p in pins {
         let _ = write!(
             out,
-            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {{ url = \"{}\", sha256 = \"{}\" }}\n",
-            p.name, p.alpine, p.netboot.url, p.netboot.sha256
+            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {{ url = \"{}\", sha256 = \"{}\" }}\nlinux = \"{}\"\nsource = [\n",
+            p.name, p.alpine, p.netboot.url, p.netboot.sha256, p.linux
         );
+        for f in &p.source {
+            let _ = writeln!(
+                out,
+                "  {{ url = \"{}\", sha256 = \"{}\" }},",
+                f.url, f.sha256
+            );
+        }
+        out.push_str("]\n");
     }
     out
 }
@@ -201,8 +239,12 @@ const APPLIANCE_HEADER: &str =
 # architecture: one Alpine point release of its latest stable branch and its
 # netboot tarball, by URL and sha256, which the kernel and its modules are
 # taken from. Pinned only so that a release known to carry a critical CVE
-# can be moved past surgically; `cargo xtask appliance update` rewrites these
-# tables, which stay the last of this file.
+# can be moved past surgically. Besides, the version of that kernel and the
+# upstream files Alpine builds it from, by URL and sha256: the build fetches
+# none of them, and holds the version to the kernel's; they are what the
+# image and a release's notes give as its source, and offer (Alpine's recipe
+# gives their sha512). `cargo xtask appliance update` rewrites these tables,
+# which stay the last of this file.
 [appliance]
 ";
 
@@ -242,17 +284,11 @@ pub fn dir(root: &Path, arch: &str) -> PathBuf {
 
 /// Builds the appliance of `arch`, by default the host's.
 pub fn build(root: &Path, arch: Option<&str>) -> Result {
-    let os = std::env::consts::OS;
-    if !matches!(os, "linux" | "macos") {
-        return Err(format!(
-            "the appliance is built on Linux and macOS, and this host is {os}"
-        ));
-    }
+    require_host(root)?;
     let arch = match arch {
         Some(arch) => arch,
         None => host_arch()?,
     };
-    require_unsquashfs(root)?;
     let doc = crate::pins::read_toml(&root.join("pins.toml"))?;
     let p = pins(&doc)?
         .into_iter()
@@ -328,6 +364,7 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
         kernel: unpacked.as_deref().unwrap_or(&shipped),
         initramfs: &gzip(&work, &cpio(&files))?,
         files: &files,
+        offer: &source::offer(root, &p, &linux)?,
     };
     let manifest = manifest(&built, |data| digest(&work, data))?;
     for (name, data) in FILES
@@ -348,9 +385,15 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
     std::fs::remove_dir_all(&work).map_err(|e| format!("cannot remove {}: {e}", work.display()))
 }
 
-/// Refuses, naming the command that installs it, a host with no
-/// `unsquashfs`, which neither system has of its own.
-fn require_unsquashfs(root: &Path) -> Result {
+/// Refuses a host that is neither Linux nor macOS, and, naming the command
+/// that installs it, one with no `unsquashfs`, which neither has of its own.
+fn require_host(root: &Path) -> Result {
+    let os = std::env::consts::OS;
+    if !matches!(os, "linux" | "macos") {
+        return Err(format!(
+            "the appliance is built on Linux and macOS, and this host is {os}"
+        ));
+    }
     let install = if cfg!(target_os = "macos") {
         "brew install squashfs"
     } else {
@@ -374,7 +417,7 @@ pub fn host_arch() -> Result<&'static str> {
 
 /// The cached file of d, fetched if it is not there, and checked against
 /// its sha256 either way.
-fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
+pub fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
     let name = format!(
         "{}-{}",
         d.sha256.get(..16).unwrap_or_default(),
@@ -402,18 +445,20 @@ fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// A file's sha256, by `sha256sum`, or by macOS's `shasum`, which prints
-/// the same line.
+/// A file's sha256.
 pub fn sha256(path: &Path) -> Result<String> {
-    let tool: &[&str] = if cfg!(target_os = "macos") {
-        &["shasum", "-a", "256"]
+    digest_file(path, "256")
+}
+
+/// A file's SHA-2 digest of `bits`, by `sha256sum` or `sha512sum`, or by
+/// macOS's `shasum`, which prints the same line.
+fn digest_file(path: &Path, bits: &str) -> Result<String> {
+    let cmd = if cfg!(target_os = "macos") {
+        Cmd::new("shasum", Path::new(".")).args(["-a", bits])
     } else {
-        &["sha256sum"]
+        Cmd::new(&format!("sha{bits}sum"), Path::new("."))
     };
-    let out = Cmd::new(tool[0], Path::new("."))
-        .args(&tool[1..])
-        .args([path.as_os_str()])
-        .read()?;
+    let out = cmd.args([path.as_os_str()]).read()?;
     Ok(out
         .split_whitespace()
         .next()
@@ -658,6 +703,8 @@ struct Built<'a> {
     kernel: &'a [u8],
     initramfs: &'a [u8],
     files: &'a [File],
+    /// The source of the kernel and the offer of it ([`source::offer`]).
+    offer: &'a str,
 }
 
 /// The manifest's last words, without which it was cut short.
@@ -715,9 +762,26 @@ fn verify(dir: &Path, arch: &str, sha256: impl Fn(&Path) -> Result<String>) -> R
     sha256(&path)
 }
 
+/// The sha256 a manifest gives the relay in the initramfs, and whether it is
+/// `arch`'s and describes a kernel and an initramfs of these sizes and
+/// sha256s: what a release holds its image to. `None` when it gives no relay.
+pub fn described<'a>(
+    text: &'a str,
+    arch: &str,
+    [kernel, initramfs]: [(u64, &str); 2],
+) -> Option<(&'a str, bool)> {
+    let (_, relay) = text.split_once(r#""path": "sbin/relay", "#)?;
+    let (_, sum) = relay.split_once(r#""sha256": ""#)?;
+    let same = text.contains(&arch_entry(arch))
+        && text.contains(&file_entry("vmlinuz", kernel.0, kernel.1))
+        && text.contains(&file_entry("initramfs", initramfs.0, initramfs.1));
+    Some((sum.split('"').next()?, same))
+}
+
 /// The appliance's manifest: every key always there. No string in it needs
-/// escaping: `release::version` and the pins hold no quote, backslash or
-/// control character, and the paths are the build's own.
+/// escaping but the offer's line ends: `release::version`, the pins and the
+/// offer hold no quote, backslash or other control character, and the paths
+/// are the build's own.
 fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<String> {
     let files: Vec<String> = b
         .files
@@ -747,7 +811,9 @@ fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<Strin
       "path": "{KERNEL}",
       "path_sha256": "{shipped}"
     }},
-    "unpacked": {unpacked}
+    "unpacked": {unpacked},
+    "license": "GPL-2.0-only",
+    "source_offer": "{offer}"
   }},
   "initramfs": {{
     {initramfs},
@@ -764,6 +830,7 @@ fn manifest(b: &Built, digest: impl Fn(&[u8]) -> Result<String>) -> Result<Strin
         tarball = b.pins.netboot.sha256,
         shipped = digest(b.shipped)?,
         unpacked = b.unpacked,
+        offer = b.offer.replace('\n', "\\n"),
         initramfs = file_entry("initramfs", b.initramfs.len() as u64, &digest(b.initramfs)?),
         directories = DIRECTORIES.join(r#"", ""#),
         files = files.join(",\n"),
@@ -822,7 +889,7 @@ pub fn update(root: &Path) -> Result {
     let cache = root.join("target/appliance/cache");
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
-    let mut new = Vec::new();
+    let mut new: Vec<Arch> = Vec::new();
     for p in &old {
         let releases = Cmd::new("curl", root)
             .args(["-sSfL", "--retry", "3"])
@@ -832,7 +899,15 @@ pub fn update(root: &Path) -> Result {
             )])
             .read()?;
         let release = latest_release(&releases)?;
-        let next = updated(p, &release)?;
+        // A release's kernel is one for every architecture.
+        let kernel = if release.version == p.alpine {
+            (p.linux.clone(), p.source.clone())
+        } else if let Some(done) = new.iter().find(|n| n.alpine == release.version) {
+            (done.linux.clone(), done.source.clone())
+        } else {
+            source::fetch(&cache, &release.version)?
+        };
+        let next = updated(p, &release, kernel)?;
         // Checked against the sha256 the release file gives.
         if next.netboot != p.netboot {
             fetch(&cache, &next.netboot)?;
@@ -891,9 +966,13 @@ pub fn latest_release(yaml: &str) -> Result<Release> {
     })
 }
 
-/// An architecture's pins moved to release. A release older than the pinned
-/// one is an error.
-pub fn updated(p: &Arch, release: &Release) -> Result<Arch> {
+/// An architecture's pins moved to release, whose kernel's version and source
+/// are `kernel`. A release older than the pinned one is an error.
+pub fn updated(
+    p: &Arch,
+    release: &Release,
+    (linux, source): (String, Vec<Download>),
+) -> Result<Arch> {
     let (old, new) = (point_release(&p.alpine), point_release(&release.version));
     if new < old {
         return Err(format!(
@@ -908,6 +987,8 @@ pub fn updated(p: &Arch, release: &Release) -> Result<Arch> {
             url: netboot_url(&release.version, &p.name),
             sha256: release.netboot_sha256.clone(),
         },
+        linux,
+        source,
     })
 }
 
@@ -916,7 +997,7 @@ pub fn updated(p: &Arch, release: &Release) -> Result<Arch> {
 /// `changed` every file the PR changes. It is simple when pins.toml is the
 /// only file changed, only its `[appliance]` tables differ, and in each
 /// architecture Alpine moves to a higher point release of the same stable
-/// branch, and its URL changes only in that version. Otherwise it says why
+/// branch, and its URLs change only in that version and its kernel's. Otherwise it says why
 /// not, each reason on its own line.
 pub fn check_update(
     base: &str,
@@ -986,8 +1067,18 @@ fn arch_update(b: &Arch, h: &Arch) -> Vec<String> {
     if b.alpine == h.alpine && b.netboot.sha256 != h.netboot.sha256 {
         why.push("the netboot tarball changes its sha256 with no version change".into());
     }
+    if b.alpine == h.alpine && b.linux != h.linux {
+        why.push("the kernel's version changes with no version change of Alpine".into());
+    }
+    // A file that keeps its URL keeps its bytes: kernel.org replaces none.
+    if h.source
+        .iter()
+        .any(|f| b.source.iter().any(|o| o.url == f.url && o != f))
+    {
+        why.push("a file of the kernel's source changes its sha256 and keeps its url".into());
+    }
     // pins() holds every URL to the one Alpine's layout gives its name and
-    // version, so a URL that changes in more than its version (a host, a
+    // version, and the source's to its kernel's, so a URL that changes in more than its version (a host, a
     // path, a file) fails there, as the head's parse.
     why
 }
@@ -1036,7 +1127,18 @@ mod tests {
                 url: netboot_url(alpine, arch),
                 sha256: sha.into(),
             },
+            linux: "7.3.7".into(),
+            source: source("7.3.7", SHA_A),
         }
+    }
+
+    /// The source of the kernel `linux`, each file with the sum `sha`.
+    fn source(linux: &str, sha: &str) -> Vec<Download> {
+        let file = |url| Download {
+            url,
+            sha256: sha.into(),
+        };
+        source::urls(linux).unwrap().into_iter().map(file).collect()
     }
 
     fn file(alpine: &str, sha: &str) -> String {
@@ -1077,7 +1179,9 @@ mod tests {
             let err = pins(&text.parse().unwrap()).unwrap_err();
             assert!(
                 err.contains("[appliance.x86_64] has the keys")
-                    && err.contains("it has exactly {\"alpine\", \"netboot\"}"),
+                    && err.contains(
+                        "it has exactly {\"alpine\", \"linux\", \"netboot\", \"source\"}"
+                    ),
                 "{err}"
             );
         }
@@ -1088,6 +1192,73 @@ mod tests {
         let base = file("3.25.0", SHA_A);
         let head = file("3.25.1", SHA_B);
         assert_eq!(check(&base, &head, &["pins.toml"]), Vec::<String>::new());
+    }
+
+    // The offer's links would lead to another kernel's source, or to none.
+    #[test]
+    fn a_source_that_is_not_its_kernel_s_is_refused() {
+        let good = file("3.25.0", SHA_A);
+        for (from, to, why) in [
+            (
+                "linux = \"7.3.7\"",
+                "linux = \"7.3.8\"",
+                "the files of Linux 7.3.8",
+            ),
+            (
+                "linux = \"7.3.7\"",
+                "linux = \"7.3\"",
+                "not a kernel version",
+            ),
+            (
+                "/patch-7.3.7.xz",
+                "/patch-7.3.6.xz",
+                "the files of Linux 7.3.7",
+            ),
+            (
+                "https://cdn.kernel.org/",
+                "https://example.org/",
+                "is not under",
+            ),
+        ] {
+            let err = pins(&good.replacen(from, to, 1).parse().unwrap()).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_changed_source_is_simple_only_with_its_kernel() {
+        let render_with = |alpine: &str, linux: &str, sha: &str| {
+            let moved = |name| Arch {
+                linux: linux.into(),
+                source: source(linux, sha),
+                ..arch(name, alpine, SHA_A)
+            };
+            render(&[moved("x86_64"), moved("aarch64")])
+        };
+        let base = render_with("3.25.0", "7.3.7", SHA_A);
+        // The tarball of 7.3 keeps its URL, so it keeps its sum too.
+        let mut next = render_with("3.25.1", "7.3.9", SHA_A);
+        next = next.replace(
+            &format!("patch-7.3.9.xz\", sha256 = \"{SHA_A}"),
+            &format!("patch-7.3.9.xz\", sha256 = \"{SHA_B}"),
+        );
+        assert_eq!(check(&base, &next, &["pins.toml"]), Vec::<String>::new());
+        let why = check(
+            &base,
+            &render_with("3.25.1", "7.3.9", SHA_B),
+            &["pins.toml"],
+        );
+        assert!(why.iter().any(|w| w.contains("keeps its url")), "{why:?}");
+        let why = check(
+            &base,
+            &render_with("3.25.0", "7.3.9", SHA_A),
+            &["pins.toml"],
+        );
+        assert!(
+            why.iter()
+                .any(|w| w.contains("the kernel's version changes with no version change")),
+            "{why:?}"
+        );
     }
 
     #[test]
@@ -1201,15 +1372,29 @@ mod tests {
     fn update_moves_to_the_latest_release() {
         let release = latest_release(RELEASES).unwrap();
         assert_eq!(release.version, "3.25.1");
-        let new = updated(&arch("x86_64", "3.25.0", SHA_A), &release).unwrap();
-        assert_eq!(new, arch("x86_64", "3.25.1", &"c".repeat(64)));
+        let kernel = ("7.3.9".to_string(), source("7.3.9", SHA_B));
+        let new = updated(&arch("x86_64", "3.25.0", SHA_A), &release, kernel.clone()).unwrap();
+        let (linux, source) = kernel;
+        assert_eq!(
+            new,
+            Arch {
+                linux,
+                source,
+                ..arch("x86_64", "3.25.1", &"c".repeat(64))
+            }
+        );
     }
 
     #[test]
     fn update_refuses_an_older_release() {
         let release = latest_release(RELEASES).unwrap();
         assert_eq!(
-            updated(&arch("x86_64", "3.25.2", SHA_A), &release).unwrap_err(),
+            updated(
+                &arch("x86_64", "3.25.2", SHA_A),
+                &release,
+                ("7.3.9".into(), Vec::new())
+            )
+            .unwrap_err(),
             "Alpine's latest stable is 3.25.1, older than the pinned 3.25.2"
         );
     }
@@ -1335,6 +1520,7 @@ kernel/drivers/net/virtio_net.ko:
                 kernel: b"image",
                 initramfs: &archive,
                 files: &files,
+                offer: "the terms\n\n- the source",
             },
             sum,
         )
@@ -1371,6 +1557,8 @@ kernel/drivers/net/virtio_net.ko:
             archive.len(),
             sum(&archive).unwrap()
         )));
+        // The offer is one JSON string.
+        assert!(text.contains(r#""source_offer": "the terms\n\n- the source""#));
         assert!(text.contains(&format!("\"path_sha256\": \"{}\"", sum(b"zboot").unwrap())));
     }
 
@@ -1393,6 +1581,7 @@ kernel/drivers/net/virtio_net.ko:
                 kernel: b"image",
                 initramfs: b"archive",
                 files: &files(),
+                offer: "the offer",
             },
             |data| Ok(String::from_utf8_lossy(data).into_owned()),
         )

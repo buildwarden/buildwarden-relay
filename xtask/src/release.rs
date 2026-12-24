@@ -1,14 +1,16 @@
 //! `cargo xtask release`: a release of the relay as buildwarden-specs'
 //! relay-release-forms gives it, a directory with one binary for each
-//! platform and the manifest `relay-release.json` that describes them.
+//! platform, the appliance of each as the shape `linux-vm/v1`
+//! (relay-shape-linux-vm), and the manifest `relay-release.json` that
+//! describes them.
 //! `.github/workflows/release.yml` makes one from a tag; an operator makes
 //! one of their own build with the same commands.
 //!
-//! `release manifest <dir>` writes the manifest of the binaries in a
-//! directory. Nothing in it is written by hand: the sizes and digests are
+//! `release manifest <dir>` writes the manifest of the binaries and the
+//! images in a directory. Nothing in it is written by hand: the sizes and digests are
 //! the files', the version is `RELAY_VERSION` ([`version`]), and the
 //! specifications are the pins of `conformance/*/go.mod`.
-//! `release check <dir>` runs the relay-release-forms suite on a release.
+//! `release check <dir>` runs the suites that check a release on one.
 //! `release check-tag <tag>`, the workflow's, refuses a tag that may not
 //! make one.
 
@@ -16,7 +18,7 @@ use std::path::Path;
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::conformance::{RELEASE_SUITE, SPECS, build_suite, pseudo_commit, suites};
+use crate::conformance::{RELEASE_SUITES, SPECS, build_suite, pseudo_commit, suites};
 
 /// The manifest's file name (FORM-1).
 const MANIFEST: &str = "relay-release.json";
@@ -52,7 +54,36 @@ impl Platform {
     fn file(&self) -> String {
         format!("relay_{}_{}", self.os, self.arch)
     }
+
+    /// The file name in a release of its image's file of `role`.
+    fn image_file(&self, role: &str) -> String {
+        let suffix = if role == CONTENTS { ".json" } else { "" };
+        format!("linux-vm_{}_{role}{suffix}", self.arch)
+    }
+
+    /// Its architecture, as the appliance's build names it.
+    fn alpine_arch(&self) -> &'static str {
+        match self.arch {
+            "arm64" => "aarch64",
+            _ => "x86_64",
+        }
+    }
 }
+
+/// The shape an appliance is released as, and the files' roles in it
+/// (relay-shape-linux-vm): the build's `vmlinuz`, `initramfs` and
+/// `manifest.json`. The last is optional, and this project's releases carry
+/// it.
+const SHAPE: &str = "linux-vm/v1";
+const KERNEL: &str = "kernel";
+const INITRAMFS: &str = "initramfs";
+const CONTENTS: &str = "contents";
+const ROLES: [&str; 3] = [KERNEL, INITRAMFS, CONTENTS];
+
+/// The least memory the image runs in, which every test boots it with: the
+/// conformance targets', `appliance check`'s and the shape's suite, which
+/// reads it from the manifest.
+const MEMORY_MIB: u32 = 512;
 
 /// The version the relay is built as and a manifest gives: `RELAY_VERSION`,
 /// which relay-core reads when it is compiled (`relay_core::VERSION`), or
@@ -202,30 +233,59 @@ fn pin(suite: &str, go_mod: &str) -> Result<Pin> {
     Ok(Pin { spec, interim })
 }
 
-/// A binary of a release, as the manifest describes it.
-struct Binary {
-    platform: &'static Platform,
+/// A file of a release, as the manifest describes it.
+struct File {
+    name: String,
     size: u64,
     sha256: String,
 }
 
+impl File {
+    fn read(dir: &Path, name: String) -> Result<Self> {
+        let path = dir.join(&name);
+        let size = std::fs::metadata(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+            .len();
+        let sha256 = crate::appliance::sha256(&path)?;
+        Ok(Self { name, size, sha256 })
+    }
+}
+
+/// A binary of a release.
+struct Binary {
+    platform: &'static Platform,
+    file: File,
+}
+
+/// An image of a release: its files, by role.
+struct Image {
+    platform: &'static Platform,
+    files: Vec<(&'static str, File)>,
+}
+
 /// Writes `dir/relay-release.json` from the binaries `dir` holds, each under
-/// its platform's file name. An operator's release may hold fewer than all
-/// of them (FORM-8); a file that is none of them is refused, since the
-/// manifest would not name it.
+/// its platform's file name, and the images beside them. An operator's
+/// release may hold fewer than all of them (FORM-8), and no image; a file
+/// that is none of them is refused, since the manifest would not name it.
 pub fn write_manifest(root: &Path, dir: &Path) -> Result {
     let version = version()?;
     let specs: Vec<String> = pins(root)?.into_iter().map(|p| p.spec).collect();
     let binaries = binaries(dir)?;
+    let images = images(dir, &binaries)?;
     let file = dir.join(MANIFEST);
-    std::fs::write(&file, manifest(&version, &specs, &binaries))
+    std::fs::write(&file, manifest(&version, &specs, &binaries, &images))
         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     println!(
         "release: wrote {} for version {version}: {}",
         file.display(),
         binaries
             .iter()
-            .map(|b| b.platform.file())
+            .map(|b| b.file.name.clone())
+            .chain(
+                images
+                    .iter()
+                    .map(|i| format!("the shape {SHAPE} for {}", i.platform.arch))
+            )
             .collect::<Vec<_>>()
             .join(", ")
     );
@@ -245,9 +305,12 @@ fn binaries(dir: &Path) -> Result<Vec<Binary>> {
     for entry in entries {
         let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
         let name = entry.file_name();
-        if name != MANIFEST && !PLATFORMS.iter().any(|p| name == p.file().as_str()) {
+        let of = |p: &Platform| {
+            name == p.file().as_str() || ROLES.iter().any(|r| name == p.image_file(r).as_str())
+        };
+        if name != MANIFEST && !PLATFORMS.iter().any(of) {
             return Err(format!(
-                "{} is no file of a release: its binaries are {}",
+                "{} is no file of a release: its binaries are {}, and its images' files linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs and linux-vm_<arch>_contents.json",
                 entry.path().display(),
                 known()
             ));
@@ -255,18 +318,10 @@ fn binaries(dir: &Path) -> Result<Vec<Binary>> {
     }
     let mut binaries = Vec::new();
     for platform in &PLATFORMS {
-        let path = dir.join(platform.file());
-        if !path.exists() {
-            continue;
+        if dir.join(platform.file()).exists() {
+            let file = File::read(dir, platform.file())?;
+            binaries.push(Binary { platform, file });
         }
-        let size = std::fs::metadata(&path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-            .len();
-        binaries.push(Binary {
-            platform,
-            size,
-            sha256: crate::appliance::sha256(&path)?,
-        });
     }
     if binaries.is_empty() {
         return Err(format!(
@@ -278,11 +333,80 @@ fn binaries(dir: &Path) -> Result<Vec<Binary>> {
     Ok(binaries)
 }
 
+/// The images `dir` holds, whose binaries are `binaries`. A part of one, one
+/// without its binary, and one whose contents say that it runs another relay
+/// or is another build's are refused.
+fn images(dir: &Path, binaries: &[Binary]) -> Result<Vec<Image>> {
+    let mut images = Vec::new();
+    for platform in &PLATFORMS {
+        let arch = platform.arch;
+        let mut files = Vec::new();
+        for role in ROLES {
+            if dir.join(platform.image_file(role)).exists() {
+                files.push((role, File::read(dir, platform.image_file(role))?));
+            }
+        }
+        let has = |role: &str| files.iter().find(|(r, _)| *r == role).map(|(_, f)| f);
+        let Some((_, held)) = files.first() else {
+            continue;
+        };
+        let (kernel, initramfs) = match (has(KERNEL), has(INITRAMFS)) {
+            (Some(kernel), Some(initramfs)) => (kernel, initramfs),
+            (kernel, _) => {
+                let missing = if kernel.is_some() { INITRAMFS } else { KERNEL };
+                return Err(format!(
+                    "release: {} holds {} but not {}: an image has a kernel and an initramfs",
+                    dir.display(),
+                    held.name,
+                    platform.image_file(missing)
+                ));
+            }
+        };
+        let Some(binary) = binaries.iter().find(|b| b.platform.arch == arch) else {
+            return Err(format!(
+                "release: {} holds the linux-vm image for {arch} but no {}: an image ships with its binary",
+                dir.display(),
+                platform.file()
+            ));
+        };
+        // An image without contents says nothing here of the relay in it;
+        // `release check` holds the relay itself to the binary either way.
+        if let Some(contents) = has(CONTENTS) {
+            let path = dir.join(&contents.name);
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let of = [kernel, initramfs].map(|f| (f.size, &f.sha256[..]));
+            let Some((relay, same)) =
+                crate::appliance::described(&text, platform.alpine_arch(), of)
+            else {
+                return Err(format!(
+                    "release: {} gives no sbin/relay: it is the manifest.json that `cargo xtask appliance build` wrote beside the image",
+                    contents.name
+                ));
+            };
+            if relay != binary.file.sha256 {
+                return Err(format!(
+                    "release: {} gives sbin/relay sha256 {relay}, and {} is {}: build the image from that binary",
+                    contents.name, binary.file.name, binary.file.sha256
+                ));
+            }
+            if !same {
+                return Err(format!(
+                    "release: {} does not describe the {} and {} beside it: take the three files of one build",
+                    contents.name, kernel.name, initramfs.name
+                ));
+            }
+        }
+        images.push(Image { platform, files });
+    }
+    Ok(images)
+}
+
 /// The manifest (FORM-3). No string in it needs escaping: [`version`] and
-/// go.mod's versions hold no quote, backslash or control character. It gives
-/// no `memory_mib`, which nothing has measured, and no `shapes`, of which
-/// version 1 defines none.
-fn manifest(version: &str, specs: &[String], binaries: &[Binary]) -> String {
+/// go.mod's versions hold no quote, backslash or control character. A binary
+/// gives no `memory_mib`, which nothing has measured; an image's is the
+/// memory it is tested with. With no image there is no `shapes`.
+fn manifest(version: &str, specs: &[String], binaries: &[Binary], images: &[Image]) -> String {
     let list =
         |items: &mut dyn Iterator<Item = String>, sep: &str| items.collect::<Vec<_>>().join(sep);
     let specs = list(&mut specs.iter().map(|s| format!("    \"{s}\"")), ",\n");
@@ -301,13 +425,46 @@ fn manifest(version: &str, specs: &[String], binaries: &[Binary]) -> String {
         "sha256": "{}"
       }}
     }}"#,
-                b.platform.file(),
-                b.size,
-                b.sha256
+                b.file.name, b.file.size, b.file.sha256
             )
         }),
         ",\n",
     );
+    let images = list(
+        &mut images.iter().map(|i| {
+            let Platform { os, arch, .. } = i.platform;
+            let files = list(
+                &mut i.files.iter().map(|(role, f)| {
+                    format!(
+                        r#"        "{role}": {{
+          "name": "{}",
+          "size": {},
+          "sha256": "{}"
+        }}"#,
+                        f.name, f.size, f.sha256
+                    )
+                }),
+                ",\n",
+            );
+            format!(
+                r#"    {{
+      "shape": "{SHAPE}",
+      "os": "{os}",
+      "arch": "{arch}",
+      "memory_mib": {MEMORY_MIB},
+      "files": {{
+{files}
+      }}
+    }}"#
+            )
+        }),
+        ",\n",
+    );
+    let shapes = if images.is_empty() {
+        String::new()
+    } else {
+        format!(",\n  \"shapes\": [\n{images}\n  ]")
+    };
     format!(
         r#"{{
   "manifest_version": 1,
@@ -318,17 +475,18 @@ fn manifest(version: &str, specs: &[String], binaries: &[Binary]) -> String {
   ],
   "binaries": [
 {binaries}
-  ]
+  ]{shapes}
 }}
 "#
     )
 }
 
-/// Runs the relay-release-forms suite on the release at `source`, a
-/// directory or, for a published one, its https base location. The suite
-/// starts the binary of a Linux host in the harness's sandbox, which needs
-/// root or unprivileged user namespaces; elsewhere it reports the cases
-/// that start one not applicable.
+/// Runs each suite of [`RELEASE_SUITES`] on the release at `source`, a
+/// directory or, for a published one, its https base location. On Linux they
+/// start the host's binary in the harness's sandbox, which needs root or
+/// unprivileged user namespaces, and boot the host's image there, which needs
+/// root and qemu; elsewhere they report those cases not applicable, as they
+/// do a shape's that the release does not carry.
 pub fn check(root: &Path, source: &str) -> Result {
     let source = if source.starts_with("https://") {
         source.to_owned()
@@ -339,14 +497,35 @@ pub fn check(root: &Path, source: &str) -> Result {
             .to_string()
     };
     let text = target(&source)?;
-    let suite = build_suite(root, RELEASE_SUITE)?;
+    let suites = RELEASE_SUITES
+        .iter()
+        .map(|suite| build_suite(root, suite))
+        .collect::<Result<Vec<_>>>()?;
     let file = root.join("target/conformance/release.toml");
     std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    Cmd::new(&suite.display().to_string(), root)
-        .args(["run", "-target"])
-        .args([file.as_os_str()])
-        .run()
-        .map_err(|e| format!("{e}: the release {source} does not pass {RELEASE_SUITE}"))
+    // The harness takes KVM or emulation as `appliance check` does, and tells
+    // only of a boot that fails.
+    if cfg!(target_os = "linux") {
+        println!(
+            "release: an image for this host's architecture boots by {}",
+            crate::appliance::check::accelerator().1
+        );
+    }
+    let mut failed = Vec::new();
+    for (name, suite) in RELEASE_SUITES.iter().zip(&suites) {
+        let run = Cmd::new(&suite.display().to_string(), root)
+            .args(["run", "-target"])
+            .args([file.as_os_str()])
+            .run();
+        if let Err(e) = run {
+            failed.push(format!("{e}: the release {source} does not pass {name}"));
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("\n"))
+    }
 }
 
 /// The harness's target file for a release: its source, as a TOML literal
@@ -592,7 +771,7 @@ require (
             "relay-claim/v0.2.0".into(),
         ];
         assert_eq!(
-            manifest("0.1.0-dev.2", &specs, &binaries),
+            manifest("0.1.0-dev.2", &specs, &binaries, &[]),
             r#"{
   "manifest_version": 1,
   "relay": "buildwarden-relay",
@@ -628,6 +807,192 @@ require (
         );
     }
 
+    // What a shape is made of, and the relay's sum, which its contents give:
+    // the manifest.json of a build, as far as a release reads it.
+    #[cfg(unix)]
+    fn contents(arch: &str, relay: &str) -> String {
+        format!(
+            r#"{{
+  "arch": "{arch}",
+  "kernel": {{
+    "file": "vmlinuz",
+    "size": 6,
+    "sha256": "{KERNEL_SUM}"
+  }},
+  "initramfs": {{
+    "file": "initramfs",
+    "size": 4,
+    "sha256": "{ROOT_SUM}",
+    "files": [
+      {{ "path": "init", "size": 1, "sha256": "00",
+        "origin": "x" }},
+      {{ "path": "sbin/relay", "size": 5, "sha256": "{relay}",
+        "origin": "x" }}
+"#
+        )
+    }
+    // The sums of "kernel", "root" and "linux".
+    #[cfg(unix)]
+    const KERNEL_SUM: &str = "6923dd1bc0460082c5d55a831908c24a282860b7f1cd6c2b79cf1bc8857c639c";
+    #[cfg(unix)]
+    const ROOT_SUM: &str = "4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2";
+    #[cfg(unix)]
+    const RELAY_SUM: &str = "caf90169eefa5f807d577486b9f795ab86ae2983c5c20806cff959117e90af18";
+
+    #[cfg(unix)]
+    fn release_of(name: &str, files: &[(&str, &str)]) -> Result<String> {
+        let dir = Dir::new(name, files);
+        let binaries = binaries(&dir.0)?;
+        let images = images(&dir.0, &binaries)?;
+        Ok(manifest("0.1.0-dev.2", &[], &binaries, &images))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_image_is_a_shape_beside_its_binary() {
+        let contents = contents("x86_64", RELAY_SUM);
+        let text = release_of(
+            "image",
+            &[
+                ("relay_linux_amd64", "linux"),
+                ("relay_linux_arm64", "arm"),
+                ("linux-vm_amd64_kernel", "kernel"),
+                ("linux-vm_amd64_initramfs", "root"),
+                ("linux-vm_amd64_contents.json", &contents),
+                // An operator's may leave the contents out.
+                ("linux-vm_arm64_kernel", "kernel"),
+                ("linux-vm_arm64_initramfs", "root"),
+            ],
+        )
+        .unwrap();
+        let (_, shapes) = text.split_once("\n  ],\n  \"shapes\": ").unwrap();
+        let sum = {
+            let dir = Dir::new("image-contents", &[("c", &contents)]);
+            crate::appliance::sha256(&dir.0.join("c")).unwrap()
+        };
+        assert_eq!(
+            shapes,
+            format!(
+                r#"[
+    {{
+      "shape": "linux-vm/v1",
+      "os": "linux",
+      "arch": "amd64",
+      "memory_mib": 512,
+      "files": {{
+        "kernel": {{
+          "name": "linux-vm_amd64_kernel",
+          "size": 6,
+          "sha256": "{KERNEL_SUM}"
+        }},
+        "initramfs": {{
+          "name": "linux-vm_amd64_initramfs",
+          "size": 4,
+          "sha256": "{ROOT_SUM}"
+        }},
+        "contents": {{
+          "name": "linux-vm_amd64_contents.json",
+          "size": {},
+          "sha256": "{sum}"
+        }}
+      }}
+    }},
+    {{
+      "shape": "linux-vm/v1",
+      "os": "linux",
+      "arch": "arm64",
+      "memory_mib": 512,
+      "files": {{
+        "kernel": {{
+          "name": "linux-vm_arm64_kernel",
+          "size": 6,
+          "sha256": "{KERNEL_SUM}"
+        }},
+        "initramfs": {{
+          "name": "linux-vm_arm64_initramfs",
+          "size": 4,
+          "sha256": "{ROOT_SUM}"
+        }}
+      }}
+    }}
+  ]
+}}
+"#,
+                contents.len()
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    fn named(text: &str) -> (&str, &str) {
+        ("linux-vm_amd64_contents.json", text)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_image_that_is_not_whole_or_not_its_binary_s_is_refused() {
+        let binary = ("relay_linux_amd64", "linux");
+        let kernel = ("linux-vm_amd64_kernel", "kernel");
+        let initramfs = ("linux-vm_amd64_initramfs", "root");
+        let good = contents("x86_64", RELAY_SUM);
+        let other_relay = contents("x86_64", ROOT_SUM);
+        let other_arch = contents("aarch64", RELAY_SUM);
+        let other_relay_why = format!(
+            "release: linux-vm_amd64_contents.json gives sbin/relay sha256 {ROOT_SUM}, and relay_linux_amd64 is {RELAY_SUM}: build the image from that binary"
+        );
+        for (files, why) in [
+            (
+                &[binary, kernel][..],
+                "holds linux-vm_amd64_kernel but not linux-vm_amd64_initramfs: an image has a kernel and an initramfs",
+            ),
+            (
+                &[binary, initramfs],
+                "holds linux-vm_amd64_initramfs but not linux-vm_amd64_kernel: an image has",
+            ),
+            (
+                &[binary, named(&good)],
+                "holds linux-vm_amd64_contents.json but not linux-vm_amd64_kernel: an image has",
+            ),
+            (
+                &[("relay_linux_arm64", "arm"), kernel, initramfs],
+                "holds the linux-vm image for amd64 but no relay_linux_amd64: an image ships with its binary",
+            ),
+            (
+                &[binary, kernel, initramfs, named(&other_relay)],
+                &other_relay_why,
+            ),
+            (
+                &[binary, kernel, initramfs, named(&other_arch)],
+                "take the three files of one build",
+            ),
+            // The same length, so that the sum alone tells.
+            (
+                &[
+                    binary,
+                    ("linux-vm_amd64_kernel", "kernal"),
+                    initramfs,
+                    named(&good),
+                ],
+                "take the three files of one build",
+            ),
+            (
+                &[binary, kernel, initramfs, named("{}")],
+                "gives no sbin/relay",
+            ),
+            (
+                &[binary, kernel, initramfs, ("linux-vm_amd64_disk", "x")],
+                "linux-vm_amd64_disk is no file of a release",
+            ),
+            (
+                &[binary, ("linux-vm_riscv64_kernel", "x")],
+                "linux-vm_riscv64_kernel is no file of a release",
+            ),
+        ] {
+            let err = release_of("bad-image", files).unwrap_err();
+            assert!(err.contains(why), "{err}\nnot\n{why}");
+        }
+    }
+
     #[test]
     fn a_directory_that_is_no_release_is_refused() {
         let empty = Dir::new("empty", &[(MANIFEST, "{}")]);
@@ -645,8 +1010,8 @@ require (
         }
     }
 
-    // This repository's own pins, the manifest's `specs`: all six
-    // specifications of a relay and of its release.
+    // This repository's own pins, the manifest's `specs`: all seven
+    // specifications of a relay, of its release and of the shape in it.
     #[test]
     fn this_repository_s_pins_are_the_specs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -663,9 +1028,47 @@ require (
                 "collector-outputs",
                 "relay-claim",
                 "relay-guest-api",
-                RELEASE_SUITE
+                "relay-release-forms",
+                "relay-shape-linux-vm"
             ]
         );
+    }
+
+    // What the publish job checks and uploads, and the notes tell a user to
+    // check, is every file of the manifest, the images' as the binaries',
+    // and a manifest with no image is taken too. Linux alone: the workflow's
+    // runners have jq, as a Linux contributor's gate then needs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_publish_job_takes_every_file_of_the_manifest() {
+        const FILTER: &str = r#"(.binaries[].file, .shapes[]?.files[]) | "\(.sha256)  \(.name)""#;
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        assert!(workflow.contains(&format!(
+            "jq -r '{FILTER}' relay-release.json > ../SHA256SUMS"
+        )));
+        // The notes' command, in the words of a shell's double quotes.
+        let shown = FILTER.replace('\\', "\\\\").replace('"', "\\\"");
+        assert!(workflow.contains(&format!("jq -r '{shown}' relay-release.json | sha256sum")));
+
+        let binary = ("relay_linux_amd64", "linux");
+        let contents = contents("x86_64", RELAY_SUM);
+        let image = [
+            binary,
+            ("linux-vm_amd64_kernel", "kernel"),
+            ("linux-vm_amd64_initramfs", "root"),
+            named(&contents),
+        ];
+        for files in [&image[..], &[binary]] {
+            let text = release_of("publish-manifest", files).unwrap();
+            let dir = Dir::new("publish", &[(MANIFEST, &text)]);
+            let sums = Cmd::new("jq", &dir.0)
+                .args(["-r", FILTER, MANIFEST])
+                .read()
+                .unwrap();
+            let names: Vec<&str> = sums.lines().filter_map(|l| l.get(66..)).collect();
+            let want: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+            assert_eq!(names, want);
+        }
     }
 
     #[test]

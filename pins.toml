@@ -1,6 +1,7 @@
 # What the relay is built with, in one place. `cargo xtask check-pins` holds
 # rust-toolchain.toml and the workflows to it, and with --online checks each
-# fork's tag against its commit and the Hermit channel against hermit-rs.
+# fork's tag against its commit, the Hermit channel against hermit-rs, and the
+# sha256 of each file of the appliance's kernel source by download.
 
 [toolchains]
 # The host toolchain, one exact stable release (rust-toolchain.toml).
@@ -44,14 +45,28 @@ cargo-deny = "0.22.3"
 # architecture: one Alpine point release of its latest stable branch and its
 # netboot tarball, by URL and sha256, which the kernel and its modules are
 # taken from. Pinned only so that a release known to carry a critical CVE
-# can be moved past surgically; `cargo xtask appliance update` rewrites these
-# tables, which stay the last of this file.
+# can be moved past surgically. Besides, the version of that kernel and the
+# upstream files Alpine builds it from, by URL and sha256: the build fetches
+# none of them, and holds the version to the kernel's; they are what the
+# image and a release's notes give as its source, and offer (Alpine's recipe
+# gives their sha512). `cargo xtask appliance update` rewrites these tables,
+# which stay the last of this file.
 [appliance]
 
 [appliance.x86_64]
 alpine = "3.25.0"
 netboot = { url = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-netboot-3.25.0-x86_64.tar.gz", sha256 = "9ca4996d1626e902db1a842fe987daef68ffb4b88d3aecefe723e8072e479481" }
+linux = "7.3.7"
+source = [
+  { url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz", sha256 = "87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953" },
+  { url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/patch-7.3.7.xz", sha256 = "7a53f55a22c96e36e092bc48b503762825fcb8992c24cae7dc25be5175ead9dc" },
+]
 
 [appliance.aarch64]
 alpine = "3.25.0"
 netboot = { url = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-netboot-3.25.0-aarch64.tar.gz", sha256 = "2ecb7511d85cbd3ac9f65f3e59b59526cc8585f6f6b41e48824e7045510f105d" }
+linux = "7.3.7"
+source = [
+  { url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz", sha256 = "87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953" },
+  { url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/patch-7.3.7.xz", sha256 = "7a53f55a22c96e36e092bc48b503762825fcb8992c24cae7dc25be5175ead9dc" },
+]

@@ -4,7 +4,7 @@ The seam specifications of
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)
 each ship a black-box conformance suite. This directory pins the five suites
 that run against a relay, the same five buildwarden runs against its Go relay,
-and the one that checks a relay's release:
+and the two that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
@@ -14,15 +14,19 @@ and the one that checks a relay's release:
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.3` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.3` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.4` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | a commit, until its first tag is made |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-All six require the harness, buildwarden-specs' `conformance`, at
+The five of a relay require the harness, buildwarden-specs' `conformance`, at
 `v0.3.0-dev.5`, and so do `parity/driver` and `bench`: `cargo xtask
-check-pins` holds those two to the harness the pins require.
+check-pins` holds those two to the harness those pins require. The two of a
+release may each require another version, since they run on a release's files
+and beside no other: `relay-release-forms` requires the same one, and
+`relay-shape-linux-vm` the next, `v0.3.0-dev.6`.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -53,8 +57,8 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 
 `cargo xtask conformance` builds each command from its own module with
 `GOWORK=off`, so each carries the harness its own release names, then runs
-every suite but relay-release-forms, which `cargo xtask release check` runs on
-a release's files, against each target file in [`targets/`](targets/) whose `os`
+every suite but the two of a release, which `cargo xtask release check` runs on
+its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
 kernel links on Linux, by frame links on macOS, under qemu or Apple's
 Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
