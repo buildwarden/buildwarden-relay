@@ -1,11 +1,11 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-use super::{Connector, Egress, Resolving};
+use super::{Connector, Egress, Refused, Resolving};
 
 use crate::clock::{Clock, SystemClock};
 use crate::dns::resolver::Resolver;
@@ -22,14 +22,17 @@ fn runtime() -> Runtime {
 }
 
 /// A resolver that answers every A query with 203.0.113.1 and 10.0.0.7.
-struct Dns(Mutex<Option<Vec<u8>>>);
+struct Dns {
+    at: SocketAddr,
+    answer: Mutex<Option<Vec<u8>>>,
+}
 
 impl Datagrams for Dns {
     fn recv(&self) -> BoxFuture<'_, std::io::Result<(Vec<u8>, SocketAddr)>> {
-        let answer = self.0.lock().unwrap().take();
+        let (at, answer) = (self.at, self.answer.lock().unwrap().take());
         Box::pin(async move {
             match answer {
-                Some(a) => Ok((a, SocketAddr::from(([192, 0, 2, 1], 53)))),
+                Some(a) => Ok((a, at)),
                 None => std::future::pending().await,
             }
         })
@@ -46,7 +49,7 @@ impl Datagrams for Dns {
                 out.extend_from_slice(&addr);
             }
         }
-        *self.0.lock().unwrap() = Some(out);
+        *self.answer.lock().unwrap() = Some(out);
         Box::pin(async { Ok(()) })
     }
 }
@@ -54,8 +57,11 @@ impl Datagrams for Dns {
 struct Udp;
 
 impl DatagramDialer for Udp {
-    fn open(&self, _: SocketAddr) -> BoxFuture<'_, std::io::Result<Box<dyn Datagrams>>> {
-        Box::pin(async { Ok(Box::new(Dns(Mutex::new(None))) as Box<dyn Datagrams>) })
+    fn open(&self, at: SocketAddr) -> BoxFuture<'_, std::io::Result<Box<dyn Datagrams>>> {
+        Box::pin(async move {
+            let answer = Mutex::new(None);
+            Ok(Box::new(Dns { at, answer }) as Box<dyn Datagrams>)
+        })
     }
 }
 
@@ -77,10 +83,18 @@ fn connector(
     egress: Egress,
     tls: Option<Arc<rustls::ClientConfig>>,
 ) -> (Connector, Dialed, Arc<Lines>) {
+    connector_through(Ipv4Addr::new(192, 0, 2, 1), egress, tls)
+}
+
+fn connector_through(
+    resolver: Ipv4Addr,
+    egress: Egress,
+    tls: Option<Arc<rustls::ClientConfig>>,
+) -> (Connector, Dialed, Arc<Lines>) {
     let (tx, streams) = mpsc::unbounded_channel();
     let memory: Arc<dyn Dialer> = Arc::new(Memory(tx));
     let resolver = Resolver::new(
-        vec![Ipv4Addr::new(192, 0, 2, 1)],
+        vec![resolver],
         Arc::new(Udp),
         Arc::clone(&memory),
         1,
@@ -98,22 +112,32 @@ fn connector(
 fn link() -> Egress {
     Egress {
         link: Some((Ipv4Addr::new(10, 0, 0, 0), 24)),
-        frames: false,
+        allow: Vec::new(),
     }
 }
 
+fn refused(egress: &Egress, addr: &str) -> Option<Refused> {
+    egress.refuses(addr.parse().unwrap())
+}
+
+/// The rule of every relay with a build link, vm and host mode alike. A
+/// vm-mode relay carried private addresses until this rule was its own too
+/// (GUEST-46 as relay-refuses-self-dial amends it).
 #[test]
-fn a_frame_link_refuses_the_host_s_own_ranges_and_the_metadata_addresses() {
-    let frames = Egress {
+fn a_relay_with_a_build_link_refuses_the_private_and_local_ranges_and_the_metadata_addresses() {
+    let egress = Egress {
         link: Some((Ipv4Addr::new(10, 100, 0, 0), 30)),
-        frames: true,
+        allow: Vec::new(),
     };
-    for refused in [
-        "10.100.0.1",
+    for addr in ["10.100.0.1", "10.100.0.3", "::ffff:10.100.0.1"] {
+        assert_eq!(refused(&egress, addr), Some(Refused::Link), "{addr}");
+    }
+    for addr in [
         "127.0.0.1",
         "127.255.0.9",
         "0.0.0.0",
         "10.1.2.3",
+        "10.100.0.4",
         "172.16.0.1",
         "172.31.255.255",
         "192.168.1.1",
@@ -131,14 +155,11 @@ fn a_frame_link_refuses_the_host_s_own_ranges_and_the_metadata_addresses() {
         "::ffff:127.0.0.1",
         "::ffff:192.168.0.1",
     ] {
-        let addr: IpAddr = refused.parse().unwrap();
-        assert!(frames.refuses(addr), "{refused}");
-        assert!(
-            !link().refuses(addr) || refused.starts_with("10."),
-            "{refused} on an ip link"
-        );
+        assert_eq!(refused(&egress, addr), Some(Refused::Range), "{addr}");
+        // In container mode, with no build link, nothing is refused.
+        assert_eq!(refused(&Egress::default(), addr), None, "{addr}");
     }
-    for allowed in [
+    for addr in [
         "203.0.113.1",
         "192.0.2.53",
         "8.8.8.8",
@@ -149,24 +170,73 @@ fn a_frame_link_refuses_the_host_s_own_ranges_and_the_metadata_addresses() {
         "ff05::1",
         "::ffff:203.0.113.1",
     ] {
-        assert!(!frames.refuses(allowed.parse().unwrap()), "{allowed}");
+        assert_eq!(refused(&egress, addr), None, "{addr}");
     }
 }
 
-/// The unikernel's case: its build link carries frames, but its upstream
-/// network is a VM's own, where a private address is an ordinary one.
 #[test]
-fn a_vm_mode_relay_on_frames_refuses_the_build_link_s_prefix_and_no_private_address() {
-    let unikernel = Egress {
-        link: Some((Ipv4Addr::new(10, 100, 0, 0), 24)),
-        frames: false,
+fn an_exception_opens_the_addresses_it_lists_and_never_the_build_link() {
+    let egress = Egress {
+        link: Some((Ipv4Addr::new(10, 100, 0, 0), 30)),
+        allow: vec![
+            (Ipv4Addr::new(10, 100, 0, 0), 16),
+            (Ipv4Addr::new(192, 168, 7, 80), 32),
+            (Ipv4Addr::new(169, 254, 169, 254), 32),
+        ],
     };
-    for refused in ["10.100.0.1", "10.100.0.255"] {
-        assert!(unikernel.refuses(refused.parse().unwrap()), "{refused}");
+    for addr in [
+        "10.100.0.4",
+        "10.100.255.255",
+        "::ffff:10.100.1.1",
+        "192.168.7.80",
+        "169.254.169.254",
+    ] {
+        assert_eq!(refused(&egress, addr), None, "{addr}");
     }
-    for allowed in ["10.100.1.1", "10.1.2.3", "172.16.0.1", "192.168.1.1"] {
-        assert!(!unikernel.refuses(allowed.parse().unwrap()), "{allowed}");
+    for addr in ["10.100.0.0", "10.100.0.2", "::ffff:10.100.0.2"] {
+        assert_eq!(refused(&egress, addr), Some(Refused::Link), "{addr}");
     }
+    for addr in [
+        "10.99.255.255",
+        "10.101.0.0",
+        "192.168.7.79",
+        "192.168.7.81",
+        "169.254.169.253",
+        "100.100.100.200",
+        "127.0.0.1",
+        "fd00::1",
+    ] {
+        assert_eq!(refused(&egress, addr), Some(Refused::Range), "{addr}");
+    }
+}
+
+/// both.test resolves to 203.0.113.1 and 10.0.0.7. The resolver is at a
+/// private address the rule refuses, and is asked all the same: its queries
+/// are the relay's own.
+#[test]
+fn a_name_is_refused_for_an_unlisted_private_address_and_reached_once_it_is_listed() {
+    runtime().block_on(async {
+        let resolver = Ipv4Addr::new(192, 168, 9, 53);
+        let mut egress = Egress {
+            link: Some((Ipv4Addr::new(10, 100, 0, 0), 30)),
+            allow: Vec::new(),
+        };
+        let (c, mut dialed, _) = connector_through(resolver, egress.clone(), None);
+        assert_eq!(
+            c.connect("both.test", 80, false).await.err().unwrap(),
+            "both.test resolves to 10.0.0.7, which is refused: a private or local address that upstream_allow does not list"
+        );
+        assert!(dialed.try_recv().is_err());
+
+        egress.allow = vec![(Ipv4Addr::new(10, 0, 0, 7), 32)];
+        let (c, mut dialed, _) = connector_through(resolver, egress, None);
+        c.connect("both.test", 80, false).await.unwrap();
+        let (host, _, _) = dialed.recv().await.unwrap();
+        assert_eq!(host, "203.0.113.1");
+        c.connect("10.0.0.7", 8443, false).await.unwrap();
+        let (host, port, _) = dialed.recv().await.unwrap();
+        assert_eq!((host.as_str(), port), ("10.0.0.7", 8443));
+    });
 }
 
 #[test]
@@ -175,7 +245,7 @@ fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_on
         let (c, mut dialed, _) = connector(link(), None);
         for host in ["10.0.0.1", "10.0.0.200", "both.test"] {
             let err = c.connect(host, 80, false).await.err().unwrap();
-            assert!(err.contains("is refused"), "{host}: {err}");
+            assert!(err.ends_with("which is refused"), "{host}: {err}");
         }
         assert!(dialed.try_recv().is_err());
 
@@ -192,7 +262,6 @@ fn every_address_inside_the_build_link_is_refused_and_a_name_that_resolves_to_on
         );
         let (host, _, _) = dialed.recv().await.unwrap();
         assert_eq!(host, "203.0.113.1");
-        assert!(!Egress::default().refuses(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
     });
 }
 

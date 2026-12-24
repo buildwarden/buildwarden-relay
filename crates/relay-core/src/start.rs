@@ -81,18 +81,14 @@ pub struct Segment {
     /// The build link's network and prefix length, inside which no
     /// upstream address is dialled (CLAIM-41): the claim's `build_link`
     /// (CLAIM-37), or the network of the address a vm-mode relay keeps
-    /// (CLAIM-38). None in container mode.
+    /// (CLAIM-38). None in container mode, where no upstream address is
+    /// refused at all (GUEST-46).
     pub link: Option<(Ipv4Addr, u8)>,
-    /// Whether the relay runs on the host's own network (host mode), where
-    /// it refuses the host's own ranges upstream (GUEST-46). A unikernel's
-    /// build link carries frames too, but its upstream network is a VM's:
-    /// it is false there, as in every vm-mode form.
-    pub frames: bool,
 }
 
 /// What the log says of a claim taken: the collector and the capture
 /// mode, the resolvers, the upstream roots, the relay's address and build
-/// link, and the CA.
+/// link, the exceptions to what is refused upstream, and the CA.
 fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
     let collector = match &claim.collector {
         Collector::Tunnel => "the tunnel".to_owned(),
@@ -133,6 +129,20 @@ fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
         Level::Info,
         &format!("relay address {}, build link {link}", segment.relay),
     );
+    let exceptions: Vec<String> = claim
+        .upstream_allow
+        .iter()
+        .map(|(net, len)| match len {
+            32 => net.to_string(),
+            _ => format!("{net}/{len}"),
+        })
+        .collect();
+    let exceptions = if exceptions.is_empty() {
+        "none".to_owned()
+    } else {
+        exceptions.join(", ")
+    };
+    log.event(Level::Info, &format!("upstream exceptions: {exceptions}"));
     log.event(
         Level::Info,
         &format!(
@@ -283,7 +293,7 @@ impl Start {
             Arc::clone(&dialer),
             Egress {
                 link: segment.link,
-                frames: segment.frames,
+                allow: claim.upstream_allow.clone(),
             },
             roots,
             Arc::clone(&log),
