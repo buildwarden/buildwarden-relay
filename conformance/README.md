@@ -8,12 +8,12 @@ and the one that checks a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | `v0.2.0-dev.3` |
-| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.2` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.3` |
-| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.2` |
-| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.2` |
-| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.3` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `e72daec`, after `v0.2.0-dev.3` |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `e72daec`, after `v0.2.0-dev.2` |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `e72daec`, after `v0.2.0-dev.3` |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `e72daec`, after `v0.2.0-dev.2` |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `e72daec`, after `v0.2.0-dev.2` |
+| `relay-release-forms/` | the relay's release forms | buildwarden-specs `e72daec`, after `v0.1.0-dev.3` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -21,8 +21,10 @@ no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
 All six require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.4`, and so do `parity/driver` and `bench`: `cargo xtask
-check-pins` holds those two to the harness the pins require.
+`v0.3.0-dev.5`, which has no tag yet: until it is made, each module maps it
+to the head of buildwarden-specs#24, as below. So do `parity/driver` and
+`bench`: `cargo xtask check-pins` holds those two to the harness the pins
+require.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -56,11 +58,15 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 every suite but relay-release-forms, which `cargo xtask release check` runs on
 a release's files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
-kernel links on Linux, by frame links on macOS) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
+kernel links on Linux, by frame links on macOS, under qemu or Apple's
+Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask
-gate`; CI's `conformance` job runs it.
+gate`; CI's `conformance` job runs it. On a Mac `build` also needs `swiftc` and
+`codesign`: it compiles and signs the harness's `vzrun`, which starts a VM for
+the framework, from the harness module the pins resolve to, to
+`target/conformance/bin/vzrun`.
 
 ## Moving a pin
 

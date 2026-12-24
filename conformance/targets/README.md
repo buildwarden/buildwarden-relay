@@ -26,6 +26,12 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   the cases for a relay that reads them itself, GUEST-4 to GUEST-7, are not
   applicable, and those for a relay on a kernel interface, GUEST-2 and DNS
   over TCP, run as on the appliance's Linux targets.
+- `relay-appliance-aarch64-vz.toml`: the same image on macOS under Apple's
+  Virtualization framework in place of qemu, its console `hvc0`, on the same
+  links and so with the same cases not applicable. Its `runner` is the
+  harness's `vzrun`, which `conformance build` compiles and signs there. The
+  framework's NAT, which the vz driver uses, has a check of its own, `cargo
+  xtask appliance check-vz` (CONTRIBUTING.md, "The appliance").
 - `relay-unikernel-x86_64.toml`, `relay-unikernel-x86_64-frames.toml`,
   `relay-unikernel-aarch64.toml`: the unikernel (docs/running.md, "The
   unikernel"), booted by qemu: on Linux with its build NIC on a kernel
@@ -37,7 +43,7 @@ The first four run the relay's own binary, which is for Linux only; a Mac
 (`darwin`) runs targets of an image alone.
 
 `cargo xtask conformance build` stages the binary and builds the image, where
-a target of the host's system runs either;
+a target of the host's system runs either, and on a Mac builds `vzrun`;
 `cargo xtask appliance build` builds the host architecture's appliance, which
 a Mac takes from CI instead, and
 `cargo xtask unikernel build` its unikernel;

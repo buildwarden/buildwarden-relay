@@ -21,8 +21,10 @@
 //! file system cannot.
 //!
 //! `appliance check` holds the files to their manifest and boots them
-//! ([`check`]), wherever they were built, and `appliance check-firewall`
-//! holds the init's rules to appliance/firewall.nft ([`firewall`]).
+//! ([`check`]), wherever they were built, `appliance check-vz` the same on a
+//! Mac under Apple's Virtualization framework ([`check_vz`]), and `appliance
+//! check-firewall` holds the init's rules to appliance/firewall.nft
+//! ([`firewall`]).
 //!
 //! `appliance update` rewrites the `[appliance]` pins to Alpine's latest
 //! stable release, checking each new sha256 by download. `appliance
@@ -31,6 +33,7 @@
 //! alone.
 
 pub mod check;
+pub mod check_vz;
 pub mod firewall;
 
 use std::collections::BTreeSet;

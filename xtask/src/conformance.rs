@@ -11,7 +11,9 @@
 //! static (no `PT_INTERP`, no `DT_NEEDED`), stages it at
 //! `target/conformance/relay`, checks that it refuses each malformed launch
 //! with exit status 2 before it listens (FORM-29), and builds the image
-//! `buildwarden-relay:conformance` when a target launches one.
+//! `buildwarden-relay:conformance` when a target launches one. On a Mac, where
+//! a target's launcher is `vz`, it builds and signs that launcher's runner
+//! ([`VZRUN`]).
 //! `conformance run`, as root where the targets need it, runs every suite against each target file in `conformance/targets/` whose
 //! `os` names this host's and that needs no image, with no cargo,
 //! rustup or `go build` in it. A target of an image, the appliance or the
@@ -39,6 +41,10 @@ pub const RELEASE_SUITE: &str = "relay-release-forms";
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
+
+/// The harness's runner of a VM under Apple's Virtualization framework, which
+/// the `vz` targets name and `appliance check-vz` starts too.
+pub const VZRUN: &str = "target/conformance/bin/vzrun";
 
 pub fn build(root: &Path) -> Result {
     let dir = root.join("conformance");
@@ -71,12 +77,53 @@ pub fn build(root: &Path) -> Result {
     if oci {
         crate::relay::image(root, IMAGE)?;
     }
+    if launches(&targets, host, "vz") {
+        build_vzrun(root, &dir.join(&suites[0]))?;
+    }
+    Ok(())
+}
+
+/// Builds and signs the harness's vzrun from the source in the harness module
+/// that the pin module `pin` resolves to, never from a copy: its command line
+/// is between it and the launcher of the same commit. All the pins name one
+/// harness, so any of them will do; building its suite has fetched it. The
+/// signature is ad hoc, with the one entitlement the framework asks for, so
+/// it needs no certificate.
+fn build_vzrun(root: &Path, pin: &Path) -> Result {
+    let version = Cmd::new("swiftc", root).args(["--version"]).output();
+    // Without Xcode's command line tools macOS has a swiftc that only says so.
+    if !version.is_ok_and(|out| out.status.success()) {
+        return Err("conformance: swiftc is not here: run xcode-select --install".into());
+    }
+    let harness = format!("{SPECS}/conformance");
+    let module = Cmd::new("go", pin)
+        .env("GOWORK", "off")
+        .args(["list", "-m", "-f", "{{.Dir}}", &harness])
+        .read()?;
+    if module.trim().is_empty() {
+        return Err(format!(
+            "conformance: go has no directory for {harness}, which {} requires, so vzrun has no source",
+            pin.display()
+        ));
+    }
+    let source = Path::new(module.trim()).join("vzrun");
+    Cmd::new("swiftc", root)
+        .args(["-O", "-o", VZRUN])
+        .args([source.join("main.swift").as_os_str()])
+        .args(["-framework", "Virtualization"])
+        .run()?;
+    Cmd::new("codesign", root)
+        .args(["-s", "-", "-f", "--entitlements"])
+        .args([source.join("vzrun.entitlements").as_os_str()])
+        .args([VZRUN])
+        .run()?;
+    println!("conformance: built and signed {VZRUN}");
     Ok(())
 }
 
 /// Whether a target of `host` is started by `launcher`. `exec` and `oci` run
-/// the staged binary, as a process and in its image; `qemu` boots an image
-/// that is built, or taken from CI, on its own, so a system with no other
+/// the staged binary, as a process and in its image; `qemu` and `vz` boot an
+/// image that is built, or taken from CI, on its own, so a system with no other
 /// launcher, as a Mac, needs no relay built.
 fn launches(targets: &[Target], host: &str, launcher: &str) -> bool {
     targets
@@ -146,7 +193,7 @@ pub fn smoke_cases(suite: &str, arch: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// A kind of image a `qemu` target boots.
+/// A kind of image a `qemu` or `vz` target boots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// `target/appliance/<arch>/`, `cargo xtask appliance build`'s.
@@ -173,7 +220,7 @@ impl Kind {
     }
 }
 
-/// The image a `qemu` target boots.
+/// The image a `qemu` or `vz` target boots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Image {
     kind: Kind,
@@ -181,9 +228,10 @@ struct Image {
 }
 
 impl Image {
-    /// The image of a `qemu` target: its kernel is `target/<kind>/<arch>/<file>`.
-    fn of(doc: &toml::Table) -> Option<Self> {
-        let kernel = doc.get("qemu")?.get("kernel")?.as_str()?;
+    /// The image of a target of `launcher`, whose table is of that name: its
+    /// kernel is `target/<kind>/<arch>/<file>`.
+    fn of(doc: &toml::Table, launcher: &str) -> Option<Self> {
+        let kernel = doc.get(launcher)?.get("kernel")?.as_str()?;
         let mut parts = kernel.rsplit('/').skip(1);
         let arch = parts.next()?.to_string();
         let kind = match parts.next()? {
@@ -235,7 +283,7 @@ impl Select {
 struct Target {
     name: String,
     os: Vec<String>,
-    /// How the harness starts it: `exec`, `oci` or `qemu`.
+    /// How the harness starts it: `exec`, `oci`, `qemu` or `vz`.
     launcher: String,
     /// The image it boots; `None` for a target that needs none.
     image: Option<Image>,
@@ -352,22 +400,22 @@ fn select(
     Ok((run, lines))
 }
 
-/// The target files at paths, as `conformance run` selects them. A qemu
-/// target whose image is of neither kind is refused.
+/// The target files at paths, as `conformance run` selects them. A qemu or
+/// vz target whose image is of neither kind is refused.
 fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
     let mut targets = Vec::new();
     for path in paths {
         let doc = read_toml(path)?;
-        // A qemu target whose image is neither kind is refused: nothing says
+        // One whose image is neither kind is refused: nothing says
         // what builds it.
         let launcher = doc
             .get("launcher")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let image = if launcher == "qemu" {
-            Some(Image::of(&doc).ok_or_else(|| {
+        let image = if matches!(launcher, "qemu" | "vz") {
+            Some(Image::of(&doc, launcher).ok_or_else(|| {
                 format!(
-                    "{}: its qemu.kernel is not under target/appliance/<arch>/ or target/unikernel/<arch>/",
+                    "{}: its {launcher}.kernel is not under target/appliance/<arch>/ or target/unikernel/<arch>/",
                     path.display()
                 )
             })?)
@@ -518,7 +566,10 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[];
+const INTERIM: &[&str] = &[
+    // buildwarden-specs#24 (minimal-vm-vz): the vz launcher and its runner.
+    "e72daec54c30",
+];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -753,10 +804,10 @@ mod tests {
         let targets = own_targets();
         for (host, launchers) in [
             ("linux", &["exec", "oci", "qemu"][..]),
-            ("darwin", &["qemu"]),
+            ("darwin", &["qemu", "vz"]),
             ("windows", &[]),
         ] {
-            for launcher in ["exec", "oci", "qemu"] {
+            for launcher in ["exec", "oci", "qemu", "vz"] {
                 assert_eq!(
                     launches(&targets, host, launcher),
                     launchers.contains(&launcher),
@@ -782,6 +833,35 @@ mod tests {
             err,
             "no target in conformance/targets/ that needs no image declares os darwin, so no suite ran; a target of an image runs when named with -target"
         );
+    }
+
+    // This repository's vz target boots the image CI built, as the qemu one
+    // does: found by its own table, and refused with no image or on Linux.
+    #[test]
+    fn the_vz_target_runs_when_named_on_a_mac_with_its_image() {
+        let targets = own_targets();
+        let name = "relay-appliance-aarch64-vz";
+        let vz = targets.iter().find(|t| t.name == name).unwrap();
+        let image = Image {
+            kind: Kind::Appliance,
+            arch: "aarch64".to_string(),
+        };
+        assert_eq!((vz.launcher.as_str(), &vz.image), ("vz", &Some(image)));
+        let pick = |host: &str, built: bool| {
+            let named = Select::Named(vec![name.to_string()]);
+            select(&targets, &named, host, "aarch64", |_| built)
+                .map(|(chosen, _)| names(&targets, &chosen))
+        };
+        assert_eq!(pick("darwin", true).unwrap(), [name]);
+        let err = pick("darwin", false).unwrap_err();
+        assert!(
+            err.starts_with(&format!(
+                "{name}'s appliance, target/appliance/aarch64, is not built"
+            )),
+            "{err}"
+        );
+        let err = pick("linux", true).unwrap_err();
+        assert!(err.contains("declares os [\"darwin\"]"), "{err}");
     }
 
     #[test]
@@ -900,7 +980,7 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(
-            Image::of(&doc),
+            Image::of(&doc, "qemu"),
             Some(Image {
                 kind: Kind::Appliance,
                 arch: "aarch64".to_string()
@@ -910,7 +990,7 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(
-            Image::of(&doc),
+            Image::of(&doc, "qemu"),
             Some(Image {
                 kind: Kind::Unikernel,
                 arch: "x86_64".to_string()
@@ -919,7 +999,7 @@ mod tests {
         let doc: toml::Table = "[qemu]\nkernel = \"../../target/other/x86_64/bzImage\"\n"
             .parse()
             .unwrap();
-        assert_eq!(Image::of(&doc), None);
+        assert_eq!(Image::of(&doc, "qemu"), None);
     }
 
     const PIN: &str = "module github.com/buildwarden/buildwarden-relay/conformance/relay-claim
