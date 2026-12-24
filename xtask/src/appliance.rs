@@ -108,7 +108,7 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .filter(|v| point_release(v).is_some())
         .ok_or_else(|| format!("{at} alpine is not a point release X.Y.Z"))?
         .to_string();
-    let netboot = download(t.get("netboot"), &format!("{at} netboot"))?;
+    let netboot = download(t.get("netboot"), &format!("{at} netboot"), MIRROR)?;
     // The one URL Alpine's layout gives the release and the architecture.
     let want = netboot_url(&alpine, arch);
     if netboot.url != want {
@@ -124,7 +124,9 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
     })
 }
 
-fn download(value: Option<&Value>, at: &str) -> Result<Download> {
+/// The pinned download at `at`, a table of exactly `url`, under `under`, and
+/// `sha256`.
+pub fn download(value: Option<&Value>, at: &str, under: &str) -> Result<Download> {
     let t = value
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is not a table"))?;
@@ -136,8 +138,8 @@ fn download(value: Option<&Value>, at: &str) -> Result<Download> {
     }
     let url = t.get("url").and_then(Value::as_str).unwrap_or_default();
     let sha256 = t.get("sha256").and_then(Value::as_str).unwrap_or_default();
-    if !url.starts_with(&format!("{MIRROR}/")) {
-        return Err(format!("{at} url {url:?} is not under {MIRROR}/"));
+    if !url.starts_with(&format!("{under}/")) {
+        return Err(format!("{at} url {url:?} is not under {under}/"));
     }
     if sha256.len() != 64 || !sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
         return Err(format!(
@@ -167,7 +169,7 @@ fn branch(release: &str) -> String {
 }
 
 /// The three numbers of a point release `X.Y.Z`.
-fn point_release(v: &str) -> Option<(u32, u32, u32)> {
+pub fn point_release(v: &str) -> Option<(u32, u32, u32)> {
     let mut parts = v.split('.').map(|p| {
         (!p.is_empty()
             && p.chars().all(|c| c.is_ascii_digit())
@@ -374,7 +376,7 @@ pub fn host_arch() -> Result<&'static str> {
 
 /// The cached file of d, fetched if it is not there, and checked against
 /// its sha256 either way.
-fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
+pub fn fetch(cache: &Path, d: &Download) -> Result<PathBuf> {
     let name = format!(
         "{}-{}",
         d.sha256.get(..16).unwrap_or_default(),

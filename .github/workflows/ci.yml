@@ -137,7 +137,8 @@ jobs:
   # The appliance (appliance/, docs/running.md "The appliance") of each
   # architecture, built from pins.toml [appliance] and booted by qemu: the
   # smoke set (CONTRIBUTING.md, "Test tiers"), x86_64 under KVM, aarch64
-  # under emulation. On x86_64 also the unikernel (docs/running.md "The
+  # under emulation; on x86_64 the appliance under firecracker too, so the
+  # runner needs KVM there. On x86_64 also the unikernel (docs/running.md "The
   # unikernel"): both architectures' are built, and x86_64's runs the smoke
   # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
   # Before the smoke set, the appliance's own two checks: its boots by DHCP

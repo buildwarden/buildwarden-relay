@@ -32,6 +32,11 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   harness's `vzrun`, which `conformance build` compiles and signs there. The
   framework's NAT, which the vz driver uses, has a check of its own, `cargo
   xtask appliance check-vz` (CONTRIBUTING.md, "The appliance").
+- `relay-appliance-x86_64-firecracker.toml`: x86_64's appliance under
+  firecracker in place of qemu, on KVM alone, its files booted as they are, on
+  the same links. Its `binary` is the pinned firecracker, which `conformance
+  build` fetches on Linux on x86_64; `reboot=k` has firecracker exit when the
+  guest resets, as `-no-reboot` has qemu.
 - `relay-unikernel-x86_64.toml`, `relay-unikernel-x86_64-frames.toml`,
   `relay-unikernel-aarch64.toml`: the unikernel (docs/running.md, "The
   unikernel"), booted by qemu: on Linux with its build NIC on a kernel
@@ -43,7 +48,8 @@ The first four run the relay's own binary, which is for Linux only; a Mac
 (`darwin`) runs targets of an image alone.
 
 `cargo xtask conformance build` stages the binary and builds the image, where
-a target of the host's system runs either, and on a Mac builds `vzrun`;
+a target of the host's system runs either, on a Mac builds `vzrun`, and on
+Linux on x86_64 fetches the pinned firecracker;
 `cargo xtask appliance build` builds the host architecture's appliance, which
 a Mac takes from CI instead, and
 `cargo xtask unikernel build` its unikernel;
@@ -53,6 +59,7 @@ target whose `os` is the host's and that needs neither, naming each
 target it leaves out. A target of either image runs only when asked for:
 `run -target <name>` (repeatable) runs every suite against the targets named,
 and `run -smoke` only the smoke cases (CONTRIBUTING.md, "Test tiers") against
-the appliance and, on its kernel interface, the unikernel of the host's
-architecture, on Linux. Either refuses a target that cannot run on this host, and an
+the appliance, under qemu and, on x86_64, under firecracker, and, on its
+kernel interface, the unikernel of the host's architecture, on Linux; on
+x86_64 it then needs `/dev/kvm`. Either refuses a target that cannot run on this host, and an
 image that is not built.

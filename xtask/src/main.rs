@@ -6,6 +6,7 @@ mod appliance;
 mod bench;
 mod cmd;
 mod conformance;
+mod firecracker;
 mod fixtures;
 mod gate;
 mod parity;
@@ -76,8 +77,10 @@ const USAGE: &str = "usage: cargo xtask <command>
                         build: the pinned suites and, where a target of the
                         host's system runs its binary, the static relay for
                         the host's musl triple, with its image when a target
-                        needs one, and on a Mac vzrun, which starts the vz
-                        target's VM; run: each suite against every target in
+                        needs one, on a Mac vzrun, which starts the vz
+                        target's VM, and on Linux on x86_64 the pinned
+                        firecracker, which starts the firecracker target's;
+                        run: each suite against every target in
                         conformance/targets that needs no appliance or
                         unikernel, as root; -target <name>, repeatable, runs
                         every suite against the targets named instead;
