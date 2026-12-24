@@ -576,7 +576,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 /// head of; the commit that moves the pins to the tags takes it out again.
 const INTERIM: &[&str] = &[
     // buildwarden-specs#25, relay-shape-linux-vm.
-    "50750b3bfb22",
+    "08dd50ccb867",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own

@@ -186,7 +186,11 @@ pub fn fetch(cache: &Path, alpine: &str) -> Result<(String, Vec<Download>)> {
 mod tests {
     use super::*;
 
-    const OFFER: &str = include_str!("../../../appliance/source-offer.txt");
+    /// The offer's text. A checkout on Windows, where no image is built, ends
+    /// its lines otherwise.
+    fn text() -> String {
+        include_str!("../../../appliance/source-offer.txt").replace("\r\n", "\n")
+    }
 
     fn pinned() -> Arch {
         let doc = include_str!("../../../pins.toml").parse().unwrap();
@@ -227,7 +231,7 @@ mod tests {
     fn the_offer_names_the_licence_the_source_and_its_terms() {
         let p = pinned();
         let kernel = format!("{}-1-virt", p.linux);
-        let text = fill(OFFER, &p, &kernel).unwrap();
+        let text = fill(&text(), &p, &kernel).unwrap();
         for want in [
             "GNU General Public License, version 2",
             "three years",
@@ -251,10 +255,11 @@ mod tests {
     #[test]
     fn a_text_the_build_cannot_fill_in_is_refused() {
         let p = pinned();
+        let good = text();
         for (bad, why) in [
-            (OFFER.replace("{files}", ""), "does not hold {files}"),
-            (format!("{OFFER}{{release}}"), "holds a brace"),
-            (format!("{OFFER}\"as is\""), "holds a quote"),
+            (good.replace("{files}", ""), "does not hold {files}"),
+            (format!("{good}{{release}}"), "holds a brace"),
+            (format!("{good}\"as is\""), "holds a quote"),
         ] {
             let err = fill(&bad, &p, "7.3.7-1-virt").unwrap_err();
             assert!(err.contains(why), "{err}");
