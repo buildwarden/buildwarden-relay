@@ -40,6 +40,15 @@ buildwarden = "480069a287922c760d3c7f17e5a5018a4edf2841"
 [tools]
 cargo-deny = "0.22.3"
 
+# The firecracker the conformance harness's firecracker launcher runs
+# (conformance/targets/relay-appliance-x86_64-firecracker.toml): one release,
+# the oldest the firecracker driver takes, and its x86_64 archive by URL and
+# sha256. `cargo xtask conformance build` fetches it on Linux on x86_64 and
+# checks the sha256 before it opens the archive.
+[firecracker]
+version = "1.17.0"
+x86_64 = { url = "https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz", sha256 = "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558" }
+
 # The appliance's inputs (appliance/, `cargo xtask appliance build`), per
 # architecture: one Alpine point release of its latest stable branch and its
 # netboot tarball, by URL and sha256, which the kernel and its modules are
