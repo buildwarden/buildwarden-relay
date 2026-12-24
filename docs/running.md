@@ -243,6 +243,16 @@ too. The server must send its replies to the broadcast address, as the
 messages' broadcast flag asks: one sent to the offered address is not
 received.
 
+Once the firewall stands, the init announces the upstream address: it sends
+one empty UDP datagram from it to the gateway's discard port, 9, and so an
+ARP request for the gateway from that address, from which the host and its
+switch learn where the address is. Without it a host learns it only when it
+first connects to the claim port, and Hyper-V's switch then takes about a
+minute. With `warden.net=static` the init first waits, up to 20 s, until the
+link sends, as for DHCP. It says `init: nat-if=eth1 announced to its gateway
+<gateway>`, or `init: nat-if=eth1 not announced: <reason>`, and a boot that
+cannot announce goes on: the host still learns the address, later.
+
 `warden.net=static` needs all three of its keys. `warden.dns`, and any other
 `warden.` key, is refused: the relay's resolvers are the claim's
 `upstream_dns`. The token is on the command line, as the Go relay's: visible

@@ -1,9 +1,11 @@
 //! The links: up, an address, a default route, over route netlink.
 
-use std::net::Ipv4Addr;
+use std::ffi::OsString;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use netlink_sys::protocols::NETLINK_ROUTE;
+use nix::sys::socket::{self, sockopt};
 
 use crate::netlink::{ACK, Bytes, CREATE, EXCL, Netlink, REQUEST};
 
@@ -53,6 +55,35 @@ pub fn ready(name: &str) -> Result<(), String> {
             .map(|text| text.trim().to_owned())
             .map_err(|e| format!("reading {path}: {e}"))
     })
+}
+
+/// The discard port: what is sent there is a frame and nothing else.
+const DISCARD: u16 = 9;
+
+/// Sends one empty UDP datagram from `address` on the interface `name` to
+/// `gateway`'s discard port. The kernel sends it only once it knows the
+/// gateway's MAC, so it first asks for it by ARP, from `address`: that
+/// request is what makes the address known on the link. Nothing answers the
+/// datagram but, at most, an ICMP error the socket is gone for.
+///
+/// # Errors
+///
+/// That the socket cannot be opened or bound, or the kernel refuses to send.
+pub fn announce(name: &str, address: Ipv4Addr, gateway: Ipv4Addr) -> Result<(), String> {
+    let socket = UdpSocket::bind((address, 0))
+        .map_err(|e| format!("binding a UDP socket to {address}: {e}"))?;
+    // Bound to the interface too, so the datagram leaves on it whatever the
+    // routes say.
+    socket::setsockopt(&socket, sockopt::BindToDevice, &OsString::from(name)).map_err(|e| {
+        format!(
+            "binding a UDP socket to {name}: {}",
+            std::io::Error::from(e)
+        )
+    })?;
+    socket
+        .send_to(&[], (gateway, DISCARD))
+        .map(drop)
+        .map_err(|e| format!("sending to {gateway}:{DISCARD}: {e}"))
 }
 
 fn awaited(

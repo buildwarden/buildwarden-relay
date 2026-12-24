@@ -108,6 +108,9 @@ trait Net {
     /// `lease`'s router.
     fn address(&mut self, name: &str, lease: &Lease) -> Result<(), String>;
     fn firewall(&mut self) -> Result<(), String>;
+    /// Sends one datagram from `lease`'s address to its router, on the
+    /// interface, which has them both.
+    fn announce(&mut self, name: &str, lease: &Lease) -> Result<(), String>;
 }
 
 struct Kernel(Links);
@@ -138,6 +141,10 @@ impl Net for Kernel {
     fn firewall(&mut self) -> Result<(), String> {
         firewall::set(BUILD_IF, NAT_IF).map_err(|e| format!("firewall: {e}"))
     }
+
+    fn announce(&mut self, name: &str, lease: &Lease) -> Result<(), String> {
+        links::announce(name, lease.address, lease.router)
+    }
 }
 
 /// Brings the links up and the firewall in force, in the order that lets
@@ -159,6 +166,7 @@ fn network(net: &mut impl Net, upstream: Upstream) -> Result<Ipv4Addr, String> {
     net.up(NAT_IF)?;
     // The lease comes before the firewall, whose last rule drops new
     // upstream traffic, the DHCP server's answer included.
+    let leased = matches!(upstream, Upstream::Dhcp);
     let (how, given) = match upstream {
         Upstream::Static {
             address,
@@ -172,10 +180,8 @@ fn network(net: &mut impl Net, upstream: Upstream) -> Result<Ipv4Addr, String> {
                 router: gateway,
             },
         ),
-        // The DISCOVER is the one frame the VM sends unasked. With a static
-        // address it sends none on either link until it is asked, for the
-        // claim's connection first, and an asker asks again: there a link
-        // that is late stops nothing.
+        // A static address waits for the link only to announce itself,
+        // below, and a link that is late does not stop the boot.
         Upstream::Dhcp => {
             net.ready(NAT_IF)?;
             ("dhcp", net.lease(NAT_IF)?)
@@ -187,6 +193,22 @@ fn network(net: &mut impl Net, upstream: Upstream) -> Result<Ipv4Addr, String> {
     say("firewall: nf_tables");
     net.firewall()?;
     say("firewall set");
+    // The host learns the upstream address only from a frame sent from it.
+    // With none, its first connection to the claim port waits for the
+    // host's neighbour resolution, which Hyper-V's switch answers only after
+    // about a minute. One datagram to the router makes the kernel resolve
+    // the router, and that request carries the address. Behind the firewall,
+    // so that what comes back is held to its rules. A boot that cannot send
+    // it goes on: the host still learns the address, later.
+    // The DHCP lease waited for the link already.
+    let ready = if leased { Ok(()) } else { net.ready(NAT_IF) };
+    match ready.and_then(|()| net.announce(NAT_IF, &given)) {
+        Ok(()) => say(&format!(
+            "nat-if={NAT_IF} announced to its gateway {}",
+            given.router
+        )),
+        Err(why) => say(&format!("nat-if={NAT_IF} not announced: {why}")),
+    }
     // Only behind the firewall.
     net.setting("/proc/sys/net/ipv4/ip_forward", "1")?;
     Ok(given.address)
@@ -259,11 +281,14 @@ fn code(status: ExitStatus) -> i32 {
 mod tests {
     use super::*;
 
-    /// The steps taken, and whether the kernel refuses the firewall.
+    /// The steps taken, and whether the kernel refuses the firewall, the
+    /// announcement, and whether the upstream link never sends.
     #[derive(Default)]
     struct Record {
         steps: Vec<String>,
         refuses: bool,
+        mute: bool,
+        dark: bool,
     }
 
     impl Record {
@@ -285,6 +310,9 @@ mod tests {
 
         fn ready(&mut self, name: &str) -> Result<(), String> {
             self.step(format!("{name} ready"));
+            if self.dark {
+                return Err("no carrier".into());
+            }
             Ok(())
         }
 
@@ -314,12 +342,21 @@ mod tests {
             }
             Ok(())
         }
+
+        fn announce(&mut self, name: &str, lease: &Lease) -> Result<(), String> {
+            self.step(format!("{name} from {} to {}", lease.address, lease.router));
+            if self.mute {
+                return Err("unsent".into());
+            }
+            Ok(())
+        }
     }
 
     /// No IPv6 before a link is up, since no rule is of it; the lease once the
     /// link sends, or its first DISCOVER can be lost, and before the firewall,
-    /// which would drop it; and no forwarding but behind the firewall, so none
-    /// when the kernel refuses it.
+    /// which would drop it; the announcement once the address and its route
+    /// are set, behind the firewall; and no forwarding but behind the
+    /// firewall, so none when the kernel refuses it.
     #[test]
     fn the_network_comes_up_in_the_order_that_lets_nothing_past() {
         let order = [
@@ -332,6 +369,7 @@ mod tests {
             "eth1 lease",
             "eth1 10.0.2.15/24 via 10.0.2.2",
             "firewall",
+            "eth1 from 10.0.2.15 to 10.0.2.2",
             "/proc/sys/net/ipv4/ip_forward 1",
         ];
         let mut net = Record::default();
@@ -345,6 +383,69 @@ mod tests {
         };
         assert_eq!(network(&mut net, Upstream::Dhcp).unwrap_err(), "refused");
         assert_eq!(net.steps, order[..9]);
+    }
+
+    const STATIC: Upstream = Upstream::Static {
+        address: Ipv4Addr::new(192, 0, 2, 5),
+        prefix: 24,
+        gateway: Ipv4Addr::new(192, 0, 2, 1),
+    };
+
+    /// A static address has no lease to wait for the link, so the
+    /// announcement waits for it: a frame sent before it sends is lost.
+    #[test]
+    fn a_static_address_is_announced_once_its_link_sends() {
+        let mut net = Record::default();
+        let address = network(&mut net, STATIC).unwrap();
+        assert_eq!(address, Ipv4Addr::new(192, 0, 2, 5));
+        assert_eq!(
+            net.steps[4..],
+            [
+                "eth1 up",
+                "eth1 192.0.2.5/24 via 192.0.2.1",
+                "firewall",
+                "eth1 ready",
+                "eth1 from 192.0.2.5 to 192.0.2.1",
+                "/proc/sys/net/ipv4/ip_forward 1",
+            ]
+        );
+    }
+
+    /// The host learns the address later without it, so a boot that cannot
+    /// announce it goes on to the relay.
+    #[test]
+    fn an_announcement_that_fails_does_not_stop_the_boot() {
+        let mut net = Record {
+            mute: true,
+            ..Record::default()
+        };
+        assert_eq!(
+            network(&mut net, STATIC).unwrap(),
+            Ipv4Addr::new(192, 0, 2, 5)
+        );
+        assert_eq!(
+            net.steps.last().map(String::as_str),
+            Some("/proc/sys/net/ipv4/ip_forward 1")
+        );
+    }
+
+    /// A static address needs no link to be set, so a link that never sends
+    /// is reported and the boot goes on to the relay, with nothing announced:
+    /// the host learns the address once the link sends.
+    #[test]
+    fn a_static_link_that_never_sends_does_not_stop_the_boot() {
+        let mut net = Record {
+            dark: true,
+            ..Record::default()
+        };
+        assert_eq!(
+            network(&mut net, STATIC).unwrap(),
+            Ipv4Addr::new(192, 0, 2, 5)
+        );
+        assert_eq!(
+            net.steps[7..],
+            ["eth1 ready", "/proc/sys/net/ipv4/ip_forward 1"]
+        );
     }
 
     #[test]
