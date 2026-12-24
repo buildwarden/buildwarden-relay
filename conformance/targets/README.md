@@ -9,15 +9,9 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   process, with the build link the harness gives it.
 - `relay-container.toml`: the same binary in container mode, its address
   given by the launcher.
-- `relay-host.toml`: the same binary in host mode, on Linux and macOS
-  (`darwin`): the harness hands it the frames link, a datagram socket, as
-  its file descriptor 3. On Linux it runs in the harness's sandbox; on
-  macOS as a process of the host, unprivileged, its upstream at the
-  documentation addresses the test machine holds as `lo0` aliases, with
-  `pf` redirecting their ports 53, 80 and 443 to the ports the harness's
-  servers bind unprivileged; root sets both up once as the machine's
-  provisioning (buildwarden-specs' conformance README gives the command
-  and a launchd job).
+- `relay-host.toml`: the same binary in host mode, in the harness's sandbox:
+  the harness hands it the frames link, a datagram socket, as its file
+  descriptor 3.
 - `relay-oci.toml`: the image `buildwarden-relay:conformance`, which holds
   only that binary, in container mode.
 - `relay-appliance-x86_64.toml`, `relay-appliance-aarch64.toml`: the
@@ -39,7 +33,11 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   harness's own stack; on macOS (`darwin`) with both NICs on such links,
   under HVF and unprivileged.
 
-`cargo xtask conformance build` stages the binary and builds the image;
+The first four run the relay's own binary, which is for Linux only; a Mac
+(`darwin`) runs targets of an image alone.
+
+`cargo xtask conformance build` stages the binary and builds the image, where
+a target of the host's system runs either;
 `cargo xtask appliance build` builds the host architecture's appliance, which
 a Mac takes from CI instead, and
 `cargo xtask unikernel build` its unikernel;

@@ -8,8 +8,8 @@
 //! WARDEN_CLAIM_TOKEN=<token>
 //! ```
 //!
-//! On Linux it runs the three modes; on macOS, host mode alone; elsewhere
-//! it refuses to run.
+//! It runs on Linux only: elsewhere it reads its launch values, and refuses
+//! them, in the same way, and then refuses to run.
 //!
 //! It reads its launch values, and refuses them as FORM-29 requires: every
 //! problem on its own line of the standard error, then the usage, and exit
@@ -28,7 +28,7 @@
 #![deny(unsafe_code)]
 
 mod args;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod unix;
 
 use std::io::Write as _;
@@ -54,15 +54,15 @@ fn main() -> ExitCode {
     serve(launch)
 }
 
-/// Serves the claim and the build (Linux and macOS).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Serves the claim and the build.
+#[cfg(target_os = "linux")]
 fn serve(launch: args::Launch) -> ExitCode {
     unix::serve(launch)
 }
 
 /// Elsewhere the binary builds and refuses to run.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(target_os = "linux"))]
 fn serve(_: args::Launch) -> ExitCode {
-    let _ = writeln!(std::io::stderr(), "relay: runs on Linux and macOS only");
+    let _ = writeln!(std::io::stderr(), "relay: runs on Linux only");
     ExitCode::FAILURE
 }

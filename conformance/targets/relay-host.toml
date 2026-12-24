@@ -1,11 +1,8 @@
-# relay-native in host mode, launched by the harness as a process: on Linux
-# in its sandbox, on macOS (darwin) as a process of the host, its claim
-# endpoint on loopback and its upstream at the documentation addresses,
-# which the test machine holds as lo0 aliases, their ports 53, 80 and 443
-# redirected by pf (buildwarden-specs' conformance README, "The sandbox"). Either way the harness hands it the
-# frames link, a datagram socket, as its file descriptor 3.
+# relay-native in host mode, launched by the harness as a process in its
+# sandbox. The harness hands it the frames link, a datagram socket, as its
+# file descriptor 3.
 role = "relay"
-os = ["linux", "darwin"]
+os = ["linux"]
 launcher = "exec"
 
 [exec]

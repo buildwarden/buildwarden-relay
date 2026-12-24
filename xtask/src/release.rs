@@ -32,8 +32,9 @@ struct Platform {
     modes: &'static [&'static str],
 }
 
-/// Every platform of a release. No Windows: the relay refuses to run there.
-const PLATFORMS: [Platform; 3] = [
+/// Every platform of a release. Linux alone: elsewhere the relay refuses to
+/// run.
+const PLATFORMS: [Platform; 2] = [
     Platform {
         os: "linux",
         arch: "amd64",
@@ -43,11 +44,6 @@ const PLATFORMS: [Platform; 3] = [
         os: "linux",
         arch: "arm64",
         modes: &["host", "container", "vm"],
-    },
-    Platform {
-        os: "darwin",
-        arch: "arm64",
-        modes: &["host"],
     },
 ];
 
@@ -584,7 +580,7 @@ require (
         let dir = Dir::new(
             "manifest",
             &[
-                ("relay_darwin_arm64", "mac"),
+                ("relay_linux_arm64", "arm"),
                 ("relay_linux_amd64", "linux"),
                 // An earlier manifest is replaced, not refused.
                 (MANIFEST, "stale"),
@@ -617,13 +613,13 @@ require (
       }
     },
     {
-      "os": "darwin",
+      "os": "linux",
       "arch": "arm64",
-      "modes": ["host"],
+      "modes": ["host", "container", "vm"],
       "file": {
-        "name": "relay_darwin_arm64",
+        "name": "relay_linux_arm64",
         "size": 3,
-        "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+        "sha256": "ddf7ff5ebd9d66ce161466c1c0262430fa04de32b0e420ee3f489e2e2112e386"
       }
     }
   ]
@@ -637,9 +633,16 @@ require (
         let empty = Dir::new("empty", &[(MANIFEST, "{}")]);
         let err = binaries(&empty.0).err().unwrap();
         assert!(err.contains("holds no binary"), "{err}");
-        let stray = Dir::new("stray", &[("relay_windows_amd64.exe", "MZ")]);
-        let err = binaries(&stray.0).err().unwrap();
-        assert!(err.contains("is no file of a release"), "{err}");
+        // A Mac's binary, which releases before this one had, is as stray as
+        // Windows's: the relay is for Linux only.
+        for file in ["relay_windows_amd64.exe", "relay_darwin_arm64"] {
+            let stray = Dir::new("stray", &[("relay_linux_amd64", "linux"), (file, "MZ")]);
+            let err = binaries(&stray.0).err().unwrap();
+            assert!(
+                err.contains(&format!("{file} is no file of a release")),
+                "{err}"
+            );
+        }
     }
 
     // This repository's own pins, the manifest's `specs`: all six

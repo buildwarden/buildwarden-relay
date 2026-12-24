@@ -38,7 +38,12 @@ check a change and send it.
   `bench/go.mod` names.
 - **Docker**, only for the conformance hook's `oci` target, which runs the
   relay's image. The musl targets the hook builds for come with the
-  toolchain: `rust-toolchain.toml` names them.
+  toolchain: `rust-toolchain.toml` names them, and the Mac's, which the gate
+  checks xtask for.
+
+The relay runs on Linux only, and no relay is built for a Mac. A Mac is still
+for testing the image built on Linux ("The appliance"), so `cargo xtask` runs
+there too.
 
 If `pins.toml` has moved since this page was written, the gate's message names
 the command for the version it needs.
@@ -55,9 +60,10 @@ It runs, in order, and stops at the first failure, naming the step:
 `cargo test --workspace`, and on the Hermit channel, for both Hermit targets,
 relay-core's build and clippy with `-D warnings` on relay-core and
 relay-hermit, then relay-core's tests; then the debug build of relay-native
-and the appliance's init for both Linux musl targets, linked by rust-lld. A tool it lacks
-is a failure that says how to install it, never a skipped step. CI runs the
-same gate, the tests on Linux (x86_64 and arm64) and Windows, the
+and the appliance's init for both Linux musl targets, linked by rust-lld;
+then a compile check of xtask for `aarch64-apple-darwin`, since no CI job runs
+on a Mac. A tool or a target it lacks is a failure that says how to install it,
+never a skipped step. CI runs the same gate, the tests on Linux (x86_64 and arm64) and Windows, the
 conformance hook, the smoke tier of the appliance and the unikernel, and the
 parity run.
 
@@ -69,19 +75,27 @@ sudo env "PATH=$PATH" target/debug/xtask conformance run
 ```
 
 `build`, as yourself, builds the relay for the host (a static binary for its
-musl triple on Linux, `aarch64-apple-darwin` on macOS), stages it at
-`target/conformance/relay`, checks that it refuses each malformed launch
+musl triple), stages it at `target/conformance/relay`, checks that it refuses each malformed launch
 (FORM-29) with exit status 2 before it listens, builds the image
-`buildwarden-relay:conformance` (`image/Dockerfile`) on Linux, and builds each
+`buildwarden-relay:conformance` (`image/Dockerfile`), and builds each
 pinned suite; it also checks that the relay's start line gives the version it
-was built as ("Releasing"). `run` needs root: the harness makes network namespaces, binds the low
+was built as ("Releasing"). Where no target of the system runs the relay's
+binary, as on a Mac, it builds the suites alone and says so.
+
+`run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/` whose `os` is the host's and that needs no
 appliance or unikernel, with no cargo, rustup or Go build in it, and names each target it
 leaves out. It leaves out the relay-release-forms suite too, which checks a
 release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
-this host is refused.
+this host is refused. On a Mac every target is an image's, so `run` there needs
+no root and fails unless one is named:
+
+```sh
+cargo xtask conformance build
+target/debug/xtask conformance run -target relay-appliance-aarch64-frames
+```
 
 ## The appliance
 
@@ -225,10 +239,9 @@ A tag makes a release, and only a maintainer pushes one, one to a push:
 
 `release.yml` refuses any other tag, a tag on another branch, and one whose
 `conformance/*/go.mod` pins a specification at a commit, before it builds
-anything. Then it builds the static relay for Linux on amd64 and arm64 and
-the host-mode relay for macOS on arm64, each on a runner of its platform with
-no cache restored, runs every suite against each, writes
-`relay-release.json`, runs the relay-release-forms suite on the result, and
+anything. Then it builds the static relay for Linux on amd64 and arm64, each
+on a runner of its platform with no cache restored, runs every suite against
+each, writes `relay-release.json`, runs the relay-release-forms suite on the result, and
 publishes those same files. A platform that fails fails the release. A tag is
 never moved and a published release never replaced: a fault is fixed by a new
 version. A run that failed is run again from the Actions page.
@@ -243,8 +256,8 @@ the tag's checks and the publishing, and again at each push, which cancels
 the run of the older head.
 
 To release your own build of the relay, build it with a version of your own
-and put each platform's binary in a directory under its name, one or more of
-`relay_linux_amd64`, `relay_linux_arm64` and `relay_darwin_arm64`:
+and put each platform's binary in a directory under its name, one or both of
+`relay_linux_amd64` and `relay_linux_arm64`:
 
 ```sh
 export RELAY_VERSION=0.1.0+internal.1
