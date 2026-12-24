@@ -76,11 +76,46 @@ fn text(record: &str) -> Option<&str> {
     text.lines().next()
 }
 
+/// The sequence number of one record of the kernel's log: the second field
+/// of its prefix (`<level>,<sequence>,...;`). The kernel numbers its records
+/// from 0 at boot.
+fn sequence(record: &str) -> Option<u64> {
+    let (prefix, _) = record.split_once(';')?;
+    prefix.split(',').nth(1)?.parse().ok()
+}
+
+/// The end the kernel's log gives, from its records in the order read, or
+/// why it gives none: a log whose first record read is not the boot's first,
+/// sequence 0, has lost its first records. `/dev/kmsg` starts a new reader
+/// at the oldest record it still holds, and says nothing of the ones the
+/// ring buffer overwrote before it opened; the line that says the kernel can
+/// power off may be among them, and a reset there would boot the VM again.
+fn end_of(records: &[String]) -> Result<End, String> {
+    match records.first().map(|first| sequence(first)) {
+        Some(Some(0)) => {}
+        Some(Some(n)) => {
+            return Err(format!(
+                "reading the kernel's log, {LOG}: its first records are overwritten (it starts at record {n}), so whether the machine can power off is not known"
+            ));
+        }
+        Some(None) => {
+            return Err(format!(
+                "reading the kernel's log, {LOG}: its first record has no sequence number, so whether the machine can power off is not known"
+            ));
+        }
+        None => {
+            return Err(format!(
+                "reading the kernel's log, {LOG}: it holds no record, so whether the machine can power off is not known"
+            ));
+        }
+    }
+    Ok(End::of(records.iter().filter_map(|record| text(record))))
+}
+
 /// Reads the kernel's log as it stands, once and early in the boot: the
 /// lines that tell are among its first, and a log that runs long overwrites
-/// its first records. One that has lost any is refused, since the line that
-/// says the kernel can power off may be among them, and a reset there would
-/// boot the VM again.
+/// its first records. One that has lost any is refused ([`end_of`]), both
+/// before it opens and while it reads.
 pub fn read() -> Result<End, String> {
     let fails = |e: std::io::Error| format!("reading the kernel's log, {LOG}: {e}");
     let mut log = std::fs::File::options()
@@ -91,16 +126,13 @@ pub fn read() -> Result<End, String> {
         .map_err(fails)?;
     // A record is at most about 1 KiB; a buffer smaller than one is refused.
     let mut buf = vec![0; 8192];
-    let mut texts = Vec::new();
+    let mut records = Vec::new();
     loop {
         match log.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => {
-                if let Some(text) = text(&String::from_utf8_lossy(&buf[..n])) {
-                    texts.push(text.to_owned());
-                }
-            }
+            Ok(n) => records.push(String::from_utf8_lossy(&buf[..n]).into_owned()),
             Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+            // Records overwritten while it reads: the kernel says so only here.
             Err(e) if e.kind() == ErrorKind::BrokenPipe => {
                 return Err(format!(
                     "reading the kernel's log, {LOG}: its first records are overwritten, so whether the machine can power off is not known"
@@ -109,7 +141,7 @@ pub fn read() -> Result<End, String> {
             Err(e) => return Err(fails(e)),
         }
     }
-    Ok(End::of(texts.iter().map(String::as_str)))
+    end_of(&records)
 }
 
 #[cfg(test)]
@@ -127,6 +159,47 @@ mod tests {
             Some("virtio_net virtio0 eth0: renamed")
         );
         assert_eq!(text("no prefix"), None);
+    }
+
+    #[test]
+    fn a_record_s_sequence_is_the_second_field_of_its_prefix() {
+        assert_eq!(sequence("6,0,0,-;Linux version 6.12\n"), Some(0));
+        assert_eq!(
+            sequence("6,183,1008007,-;ACPI: PM: (supports S0 S5)\n"),
+            Some(183)
+        );
+        // A comma in the text is not the prefix's.
+        assert_eq!(sequence("6,7,9,-;a, b, c\n"), Some(7));
+        assert_eq!(sequence("6,x,9,-;text\n"), None);
+        assert_eq!(sequence("6;text\n"), None);
+        assert_eq!(sequence("no prefix"), None);
+    }
+
+    /// f1: `/dev/kmsg` opens at the oldest record it still holds, with no
+    /// error for the ones overwritten before. A log that does not start at
+    /// record 0 is refused, even when what it still holds says reset: the
+    /// S5 or PSCI line may be among the lost.
+    #[test]
+    fn a_log_that_has_lost_its_first_records_is_refused() {
+        let log = |records: &[&str]| records.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            end_of(&log(&[
+                "6,0,0,-;Linux version\n",
+                "6,1,5,-;ACPI: PM: (supports S0 S5)\n"
+            ])),
+            Ok(End::PowerOff)
+        );
+        assert_eq!(
+            end_of(&log(&[
+                "6,0,0,-;Linux version\n",
+                "6,1,5,-;ACPI: Interpreter disabled.\n"
+            ])),
+            Ok(End::Restart)
+        );
+        let refused = end_of(&log(&["6,412,9000,-;virtio_net virtio0 eth0: renamed\n"]));
+        assert!(refused.is_err_and(|why| why.contains("starts at record 412")));
+        assert!(end_of(&log(&["6,x,0,-;Linux version\n"])).is_err());
+        assert!(end_of(&[]).is_err());
     }
 
     /// The lines are the kernel's own, as qemu's q35 and virt machines and
