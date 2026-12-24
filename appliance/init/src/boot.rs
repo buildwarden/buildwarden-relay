@@ -272,13 +272,14 @@ fn code(status: ExitStatus) -> i32 {
 mod tests {
     use super::*;
 
-    /// The steps taken, and whether the kernel refuses the firewall, and
-    /// the announcement.
+    /// The steps taken, and whether the kernel refuses the firewall, the
+    /// announcement, and whether the upstream link never sends.
     #[derive(Default)]
     struct Record {
         steps: Vec<String>,
         refuses: bool,
         mute: bool,
+        dark: bool,
     }
 
     impl Record {
@@ -300,6 +301,9 @@ mod tests {
 
         fn ready(&mut self, name: &str) -> Result<(), String> {
             self.step(format!("{name} ready"));
+            if self.dark {
+                return Err("no carrier".into());
+            }
             Ok(())
         }
 
@@ -413,6 +417,25 @@ mod tests {
         assert_eq!(
             net.steps.last().map(String::as_str),
             Some("/proc/sys/net/ipv4/ip_forward 1")
+        );
+    }
+
+    /// A static address needs no link to be set, so a link that never sends
+    /// is reported and the boot goes on to the relay, with nothing announced:
+    /// the host learns the address once the link sends.
+    #[test]
+    fn a_static_link_that_never_sends_does_not_stop_the_boot() {
+        let mut net = Record {
+            dark: true,
+            ..Record::default()
+        };
+        assert_eq!(
+            network(&mut net, STATIC).unwrap(),
+            Ipv4Addr::new(192, 0, 2, 5)
+        );
+        assert_eq!(
+            net.steps[7..],
+            ["eth1 ready", "/proc/sys/net/ipv4/ip_forward 1"]
         );
     }
 
