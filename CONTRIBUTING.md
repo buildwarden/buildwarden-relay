@@ -165,7 +165,9 @@ sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
 is refused by name, and nothing is booted. Then it boots the appliance on
 qemu's user network and requires a DHCP lease
 and an answer on the claim port, the power off when the relay exits 1, and
-the stop and the power off with no DHCP server and with no claim token; with
+the stop and the power off with no DHCP server and with no claim token, and
+on x86_64 the stop and the reset with no claim token and no ACPI, so no
+power-off (`acpi=off reboot=k`), which qemu's `-no-reboot` ends; with
 no DHCP server, whose boot sends DISCOVERs for 20 s, it also requires that all
 ten left by the upstream link, though it gives that link its carrier only
 seconds after it is up, and that no IPv6 left by either, by qemu's captures of

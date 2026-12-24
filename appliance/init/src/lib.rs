@@ -15,6 +15,8 @@ pub mod keys;
 #[cfg(target_os = "linux")]
 pub mod boot;
 #[cfg(target_os = "linux")]
+mod end;
+#[cfg(target_os = "linux")]
 pub mod firewall;
 #[cfg(target_os = "linux")]
 mod lease;

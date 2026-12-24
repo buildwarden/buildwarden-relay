@@ -7,10 +7,15 @@
 //! - a relay that exits 1 powers the VM off;
 //! - with no DHCP server, and with no claim token, the boot stops and
 //!   powers the VM off;
+//! - on `x86_64`, with no ACPI and so no power-off, a boot that stops resets
+//!   the VM instead, which ends qemu (-no-reboot) as it ends Firecracker;
 //! - with no DHCP server, and an upstream link whose carrier comes seconds
 //!   after the link is up, all ten DISCOVERs are sent: the init waits for it;
 //! - until then, for the twenty seconds of those DISCOVERs, it sends no
-//!   IPv6 on either link: the firewall has no rule for any.
+//!   IPv6 on either link: the firewall has no rule for any;
+//! - with a static address, on a link where nothing else sends, it asks for
+//!   its gateway by ARP from that address, so the host learns it without
+//!   waiting for a connection to the claim port.
 //!
 //! The upstream link is qemu's user network, whose DHCP server and port
 //! forward need no privilege. It runs on Linux and macOS.
@@ -68,7 +73,7 @@ pub fn run(root: &Path) -> Result {
             "a claim whose collector cannot be reached got `{reply}`, not a 500"
         ));
     }
-    vm.stops("init: relay exited (1)")?;
+    vm.ends("init: relay exited (1)", End::PowerOff)?;
     println!("appliance check: ok: the relay exits 1 and the VM powers off");
 
     let mut vm = machine.boot(&token_word(), &Upstream::Late)?;
@@ -79,7 +84,10 @@ pub fn run(root: &Path) -> Result {
     vm.says("init: build-if=eth0 up")?;
     std::thread::sleep(Duration::from_secs(3));
     vm.monitor("set_link upstream-nic on")?;
-    vm.stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
+    vm.ends(
+        "init: stopped: no DHCP lease on eth1 (warden.net=dhcp)",
+        End::PowerOff,
+    )?;
     println!("appliance check: ok: with no DHCP server the boot stops and the VM powers off");
     machine.sent_discovers_and_no_ipv6()?;
     println!(
@@ -87,10 +95,43 @@ pub fn run(root: &Path) -> Result {
     );
     println!("appliance check: ok: it sent no IPv6 on either link");
 
-    machine
-        .boot("", &Upstream::Silent)?
-        .stops("init: stopped: warden.claim_token is missing")?;
+    // Unasked, the appliance sends nothing from a static address, so the
+    // host learns it only by asking for it, which a hypervisor's switch
+    // (Hyper-V's) can take a minute to do.
+    let (address, gateway) = (Ipv4Addr::new(192, 0, 2, 5), Ipv4Addr::new(192, 0, 2, 1));
+    let words = format!(
+        "{} warden.net=static warden.nat_ip={address} warden.nat_prefix=24 warden.nat_gw={gateway}",
+        token_word()
+    );
+    let vm = machine.boot(&words, &Upstream::Silent)?;
+    vm.says(&format!(
+        "init: nat-if=eth1 announced to its gateway {gateway}"
+    ))?;
+    machine.asked_for(&vm, address, gateway)?;
+    drop(vm);
+    println!(
+        "appliance check: ok: with a static address it asks for its gateway by ARP from that address"
+    );
+
+    machine.boot("", &Upstream::Silent)?.ends(
+        "init: stopped: warden.claim_token is missing",
+        End::PowerOff,
+    )?;
     println!("appliance check: ok: with no claim token the boot stops and the VM powers off");
+
+    // A machine with no power-off, as Firecracker's: the kernel halts on a
+    // power-off and the VM stays up, so the init resets it. On x86_64 that
+    // is no ACPI, and the reset is the keyboard controller's, which
+    // reboot=k names as a launcher of such a machine does. aarch64's virt
+    // machine powers off by PSCI, which cannot be taken away.
+    if arch == "x86_64" {
+        machine
+            .boot("acpi=off reboot=k", &Upstream::Silent)?
+            .ends("init: stopped: warden.claim_token is missing", End::Restart)?;
+        println!(
+            "appliance check: ok: with no ACPI, and so no power-off, the boot stops and the VM resets"
+        );
+    }
     Ok(())
 }
 
@@ -122,6 +163,14 @@ fn free_port() -> Result<u16> {
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
         .map_err(|e| format!("cannot take a loopback port: {e}"))
+}
+
+/// How a VM is to end: the init powers it off where the kernel can, and
+/// resets it otherwise.
+#[derive(Clone, Copy)]
+enum End {
+    PowerOff,
+    Restart,
 }
 
 /// The links, in the order of the NICs.
@@ -249,28 +298,72 @@ impl Machine<'_> {
         }
         Ok(())
     }
+
+    /// Waits until the running `vm`'s upstream link has carried an ARP
+    /// request from `address` for `gateway`. Nothing else is on the link, so
+    /// the request is the appliance's, and unanswered it is sent again.
+    fn asked_for(&self, vm: &Vm, address: Ipv4Addr, gateway: Ipv4Addr) -> Result {
+        let path = self.capture("upstream");
+        let until = Instant::now() + PATIENCE;
+        loop {
+            // qemu writes the capture as the frames pass: one read may end
+            // within a frame, and a later one has it whole.
+            let pcap = std::fs::read(&path).unwrap_or_default();
+            if records(&pcap).is_some_and(|frames| asks_for(&frames, address, gateway)) {
+                return Ok(());
+            }
+            if vm.exited() || Instant::now() >= until {
+                return vm.fails(&format!(
+                    "the appliance sent no ARP request from its static address {address} for its gateway {gateway}, so the host learns the address only when it asks for it: {}",
+                    path.display()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
 }
 
 /// How many of a capture's frames there are, and how many of them are IPv6;
-/// `None` when it is no whole capture. It is qemu's, so in the byte order of
-/// this host.
+/// `None` when it is no whole capture.
 fn frames(pcap: &[u8]) -> Option<(usize, usize)> {
     const IPV6: [u8; 2] = [0x86, 0xdd];
+    let all = records(pcap)?;
+    let ipv6 = all
+        .iter()
+        .filter(|frame| frame.get(12..14) == Some(&IPV6))
+        .count();
+    Some((all.len(), ipv6))
+}
+
+/// A capture's frames; `None` when it is no whole capture. It is qemu's, so
+/// in the byte order of this host.
+fn records(pcap: &[u8]) -> Option<Vec<&[u8]>> {
     let (header, mut rest) = pcap.split_at_checked(24)?;
     if header[..4] != 0xa1b2_c3d4_u32.to_ne_bytes() {
         return None;
     }
-    let (mut all, mut ipv6) = (0, 0);
+    let mut frames = Vec::new();
     while !rest.is_empty() {
         // A record: seconds, microseconds, the length kept, the length sent.
         let (record, more) = rest.split_at_checked(16)?;
         let len = u32::from_ne_bytes(record[8..12].try_into().ok()?);
         let (frame, more) = more.split_at_checked(usize::try_from(len).ok()?)?;
-        all += 1;
-        ipv6 += usize::from(frame.get(12..14) == Some(&IPV6));
+        frames.push(frame);
         rest = more;
     }
-    Some((all, ipv6))
+    Some(frames)
+}
+
+/// Whether one of `frames` is an ARP request from `address` for `gateway`.
+fn asks_for(frames: &[&[u8]], address: Ipv4Addr, gateway: Ipv4Addr) -> bool {
+    // Ethernet's type, then ARP's: Ethernet and IPv4, their lengths, a
+    // request; the sender's MAC and IPv4 address, the target's.
+    const REQUEST: [u8; 10] = [0x08, 0x06, 0, 1, 0x08, 0, 6, 4, 0, 1];
+    frames.iter().any(|frame| {
+        frame.get(12..22) == Some(&REQUEST)
+            && frame.get(28..32) == Some(&address.octets())
+            && frame.get(38..42) == Some(&gateway.octets())
+    })
 }
 
 /// Adds what `stream` gives to `console`, until it ends.
@@ -378,9 +471,11 @@ impl Vm {
         }
     }
 
-    /// Waits until the console has `line` and the VM has powered off. A
-    /// kernel that panics ends qemu too, so the console must have none.
-    fn stops(&self, line: &str) -> Result {
+    /// Waits until the console has `line` and the VM has ended as `end`
+    /// says, by the kernel's own last line: qemu ends on a reset too
+    /// (-no-reboot), so its exit alone does not tell the two apart. A kernel
+    /// that panics ends qemu too, so the console must have none.
+    fn ends(&self, line: &str, end: End) -> Result {
         self.says(line)?;
         let until = Instant::now() + PATIENCE;
         while !self.exited() {
@@ -389,8 +484,18 @@ impl Vm {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        if self.console().contains("Kernel panic") {
-            return self.fails("the kernel panicked where the init was to power the VM off");
+        let console = self.console();
+        if console.contains("Kernel panic") {
+            return self.fails("the kernel panicked where the init was to end the VM");
+        }
+        let (said, how) = match end {
+            End::PowerOff => ("reboot: Power down", "powered off"),
+            End::Restart => ("reboot: Restarting system", "reset"),
+        };
+        if !console.contains(said) {
+            return self.fails(&format!(
+                "the VM ended after `{line}`, but was not {how}: the kernel did not say `{said}`"
+            ));
         }
         Ok(())
     }
@@ -459,5 +564,25 @@ mod tests {
         assert_eq!(frames(&pcap), Some((3, 1)));
         assert_eq!(frames(&pcap[..pcap.len() - 1]), None);
         assert_eq!(frames(b"no capture, but long enough"), None);
+    }
+
+    #[test]
+    fn an_arp_request_is_found_by_its_addresses() {
+        let (address, gateway) = (Ipv4Addr::new(192, 0, 2, 5), Ipv4Addr::new(192, 0, 2, 1));
+        let mut request = [0_u8; 60];
+        request[..6].fill(0xff);
+        request[12..22].copy_from_slice(&[0x08, 0x06, 0, 1, 0x08, 0, 6, 4, 0, 1]);
+        request[28..32].copy_from_slice(&address.octets());
+        request[38..42].copy_from_slice(&gateway.octets());
+        assert!(asks_for(&[&request], address, gateway));
+        // For another address, from another, a reply, or not ARP.
+        assert!(!asks_for(&[&request], address, address));
+        assert!(!asks_for(&[&request], gateway, gateway));
+        for (at, byte) in [(21, 2), (13, 0)] {
+            let mut other = request;
+            other[at] = byte;
+            assert!(!asks_for(&[&other], address, gateway));
+        }
+        assert!(!asks_for(&[], address, gateway));
     }
 }
