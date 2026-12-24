@@ -1,14 +1,10 @@
-//! The relay on Linux and macOS: its runtime, its sockets, its signals.
-//! vm and container mode are Linux's alone; host mode runs on both.
+//! The relay on Linux: its runtime, its sockets, its signals.
 
 mod frames;
 mod host;
-#[cfg(target_os = "linux")]
 mod kernel;
 mod net;
-#[cfg(target_os = "linux")]
 mod netlink;
-#[cfg(target_os = "linux")]
 mod vm;
 
 use std::io::Write as _;
@@ -28,7 +24,7 @@ use crate::args;
 /// how it ended.
 static COMPLETION: OnceLock<Arc<Completion>> = OnceLock::new();
 
-/// The build-facing ports' servers, on this system's sockets.
+/// The build-facing ports' servers, on the kernel's sockets.
 fn server() -> Server {
     Server {
         log: Arc::new(Stderr),
@@ -174,19 +170,18 @@ fn platform_of(
             server().keep_serving(format!("the frame socket fd {fd}"), running);
             Ok((Mode::Host, Arc::new(host::Host::new(link))))
         }
-        #[cfg(target_os = "linux")]
         (args::Mode::Container, args::BuildLink::Interface(name), _) => Ok((
             Mode::Container,
             Arc::new(kernel::Container {
                 build_if: name.clone(),
             }),
         )),
-        #[cfg(target_os = "linux")]
         (args::Mode::Vm, args::BuildLink::Interface(name), _) => {
             Ok((Mode::Vm, Arc::new(vm::Vm::new(name)?)))
         }
+        // args::parse gives each mode its own kind of link, so none gets here.
         (mode, _, _) => Err(format!(
-            "--mode={} is not a mode this binary runs on this system",
+            "--mode={} was started without the build link it takes",
             mode.name()
         )),
     }

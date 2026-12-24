@@ -4,16 +4,15 @@
 //! while no tag is made for it, at one commit: `INTERIM`) and
 //! names its command, `bw-conformance-<directory>`, in a tool directive.
 //!
-//! `conformance build`, unprivileged, builds relay-native as a release
-//! binary for the host's triple (on Linux its musl triple, checked to be
-//! static: no `PT_INTERP`, no `DT_NEEDED`; on macOS aarch64-apple-darwin),
-//! stages it at `target/conformance/relay`,
-//! checks that it refuses each malformed launch with exit status 2 before
-//! it listens (FORM-29),
-//! builds the image `buildwarden-relay:conformance` when a target launches
-//! one, and builds each suite's command from its own pin module, with
-//! `GOWORK=off`. `conformance run`, as root where the targets need it, runs
-//! every suite against each target file in `conformance/targets/` whose
+//! `conformance build`, unprivileged, builds each suite's command from its
+//! own pin module, with `GOWORK=off`. Where a target of the host's system runs
+//! the relay's binary ([`launches`]), which is on Linux, it also builds
+//! relay-native as a release binary for the host's musl triple, checked to be
+//! static (no `PT_INTERP`, no `DT_NEEDED`), stages it at
+//! `target/conformance/relay`, checks that it refuses each malformed launch
+//! with exit status 2 before it listens (FORM-29), and builds the image
+//! `buildwarden-relay:conformance` when a target launches one.
+//! `conformance run`, as root where the targets need it, runs every suite against each target file in `conformance/targets/` whose
 //! `os` names this host's and that needs no image, with no cargo,
 //! rustup or `go build` in it. A target of an image, the appliance or the
 //! unikernel ([`Kind`]), runs only when asked for ([`Select`]):
@@ -59,25 +58,30 @@ pub fn build(root: &Path) -> Result {
     for suite in &suites {
         build_suite(root, suite)?;
     }
-    let targets = targets(&dir.join("targets"))?;
-    if !targets.is_empty() {
-        crate::relay::stage(root)?;
-    }
-    // The image, for an oci target of the host's system only.
+    let targets = read_targets(&targets(&dir.join("targets"))?)?;
     let host = host_os();
-    let mut oci = false;
-    for target in &targets {
-        let doc = read_toml(target)?;
-        let here = doc
-            .get("os")
-            .and_then(Value::as_array)
-            .is_some_and(|os| os.iter().any(|o| o.as_str() == Some(host)));
-        oci |= here && doc.get("launcher").and_then(Value::as_str) == Some("oci");
+    let oci = launches(&targets, host, "oci");
+    if oci || launches(&targets, host, "exec") {
+        crate::relay::stage(root)?;
+    } else {
+        println!(
+            "conformance: no target for this system runs the relay's binary, so none is built"
+        );
     }
     if oci {
         crate::relay::image(root, IMAGE)?;
     }
     Ok(())
+}
+
+/// Whether a target of `host` is started by `launcher`. `exec` and `oci` run
+/// the staged binary, as a process and in its image; `qemu` boots an image
+/// that is built, or taken from CI, on its own, so a system with no other
+/// launcher, as a Mac, needs no relay built.
+fn launches(targets: &[Target], host: &str, launcher: &str) -> bool {
+    targets
+        .iter()
+        .any(|t| t.launcher == launcher && t.os.iter().any(|os| os == host))
 }
 
 /// Builds one suite's command from its pin module, and returns where it is.
@@ -231,6 +235,8 @@ impl Select {
 struct Target {
     name: String,
     os: Vec<String>,
+    /// How the harness starts it: `exec`, `oci` or `qemu`.
+    launcher: String,
     /// The image it boots; `None` for a target that needs none.
     image: Option<Image>,
     /// Whether its build link is a frame link.
@@ -339,7 +345,7 @@ fn select(
             )
         } else {
             format!(
-                "no target in conformance/targets/ that needs no image declares os {host}, so no suite ran"
+                "no target in conformance/targets/ that needs no image declares os {host}, so no suite ran; a target of an image runs when named with -target"
             )
         });
     }
@@ -354,7 +360,11 @@ fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
         let doc = read_toml(path)?;
         // A qemu target whose image is neither kind is refused: nothing says
         // what builds it.
-        let image = if doc.get("launcher").and_then(Value::as_str) == Some("qemu") {
+        let launcher = doc
+            .get("launcher")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let image = if launcher == "qemu" {
             Some(Image::of(&doc).ok_or_else(|| {
                 format!(
                     "{}: its qemu.kernel is not under target/appliance/<arch>/ or target/unikernel/<arch>/",
@@ -380,6 +390,7 @@ fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
                         .collect()
                 })
                 .unwrap_or_default(),
+            launcher: launcher.to_string(),
             image,
             frames: doc
                 .get("relay")
@@ -655,6 +666,7 @@ mod tests {
         Target {
             name: name.to_string(),
             os: vec!["linux".to_string()],
+            launcher: if appliance.is_some() { "qemu" } else { "exec" }.to_string(),
             image: appliance.map(|arch| Image {
                 kind: Kind::Appliance,
                 arch: arch.to_string(),
@@ -665,6 +677,7 @@ mod tests {
 
     fn unikernel(name: &str, frames: bool) -> Target {
         Target {
+            launcher: "qemu".to_string(),
             image: Some(Image {
                 kind: Kind::Unikernel,
                 arch: "x86_64".to_string(),
@@ -728,6 +741,51 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("so no suite ran"), "{err}");
+    }
+
+    /// This repository's own targets.
+    fn own_targets() -> Vec<Target> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/targets");
+        read_targets(&super::targets(&dir).unwrap()).unwrap()
+    }
+
+    // The relay runs on Linux only: `conformance build` builds it there, and
+    // on a Mac, whose targets all boot an image, and on a system with no
+    // target it builds none.
+    #[test]
+    fn the_relay_is_built_only_where_a_target_runs_its_binary() {
+        let targets = own_targets();
+        for (host, launchers) in [
+            ("linux", &["exec", "oci", "qemu"][..]),
+            ("darwin", &["qemu"]),
+            ("windows", &[]),
+        ] {
+            for launcher in ["exec", "oci", "qemu"] {
+                assert_eq!(
+                    launches(&targets, host, launcher),
+                    launchers.contains(&launcher),
+                    "{host}, {launcher}"
+                );
+            }
+        }
+    }
+
+    // A Mac has image targets alone: a run that names none must fail and say
+    // how to name one, never pass with nothing run or pick one itself.
+    #[test]
+    fn a_run_that_names_no_target_on_a_mac_fails_and_says_how_to() {
+        let err = select(
+            &own_targets(),
+            &Select::Default,
+            "darwin",
+            "aarch64",
+            |_| true,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "no target in conformance/targets/ that needs no image declares os darwin, so no suite ran; a target of an image runs when named with -target"
+        );
     }
 
     #[test]

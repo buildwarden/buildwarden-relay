@@ -227,8 +227,9 @@ to keep: a feature-complete, macro-only crate with no dependencies, no
 between smoltcp and nix. It goes when a smoltcp release moves to bitflags 2.
 Every other crate is held to one version.
 
-The graph cargo-deny checks covers every target a relay form is built for: the
-two musl Linux targets, both Hermit targets, `aarch64-apple-darwin` and
+The graph cargo-deny checks covers every target the relay's forms and its
+tooling are built for: the two musl Linux targets, both Hermit targets,
+`aarch64-apple-darwin`, for xtask and what its tests use alone, and
 `x86_64-pc-windows-msvc`; and every feature, so nothing banned waits behind
 one that a later build turns on.
 

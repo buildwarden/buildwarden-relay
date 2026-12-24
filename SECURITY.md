@@ -24,7 +24,7 @@ Include:
 ## Scope
 
 This repository is the Rust relay: `relay-core` holds its behaviour,
-`relay-native` serves it on Linux and macOS, and `relay-hermit` as a Hermit
+`relay-native` serves it on Linux, and `relay-hermit` as a Hermit
 unikernel. A vulnerability in the Go relay, which
 BuildWarden runs until the Rust relay replaces it, belongs to
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden/blob/main/SECURITY.md),

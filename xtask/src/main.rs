@@ -25,8 +25,9 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 const USAGE: &str = "usage: cargo xtask <command>
 
   gate                  every check below but conformance, then the tests,
-                        the Hermit channel's builds and clippy and the musl
-                        debug builds, stopping at the first failure
+                        the Hermit channel's builds and clippy, the musl
+                        debug builds and the compile check of xtask for a
+                        Mac, stopping at the first failure
   check-pins [--online] hold rust-toolchain.toml and the workflows to
                         pins.toml, and check the workspace's lints, the
                         members, their lints and build scripts, the lock
@@ -66,9 +67,10 @@ const USAGE: &str = "usage: cargo xtask <command>
                         one given, from the forks pins.toml names, to
                         target/unikernel/<arch>/{loader,relay}
   conformance [build|run [-smoke | -target <name>...]]
-                        build: the static relay for the host's musl triple,
-                        its image when a target needs one, and the pinned
-                        suites; run: each suite against every target in
+                        build: the pinned suites and, where a target of the
+                        host's system runs its binary, the static relay for
+                        the host's musl triple, with its image when a target
+                        needs one; run: each suite against every target in
                         conformance/targets that needs no appliance or
                         unikernel, as root; -target <name>, repeatable, runs
                         every suite against the targets named instead;
@@ -77,10 +79,10 @@ const USAGE: &str = "usage: cargo xtask <command>
                         built is refused; with neither build nor run, both
   release manifest <dir>
                         write <dir>/relay-release.json, the manifest of the
-                        relay binaries <dir> holds as relay_linux_amd64,
-                        relay_linux_arm64 and relay_darwin_arm64, one or
-                        more; its version is RELAY_VERSION, which the relay
-                        is built with too, or dev
+                        relay binaries <dir> holds as relay_linux_amd64 and
+                        relay_linux_arm64, one or both; its version is
+                        RELAY_VERSION, which the relay is built with too, or
+                        dev
   release check <dir>   run the relay-release-forms suite on the release
                         <dir>, a directory or an https base location
   release check-tag <tag>

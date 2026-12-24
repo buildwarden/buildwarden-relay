@@ -3,37 +3,24 @@
 //! values come out or every problem found, each a line for the standard
 //! error.
 //!
-//! Only `--<name>=<value>` is accepted. On Linux the binary runs container,
-//! host and vm mode; on macOS, host mode alone. No value is detected or
-//! defaulted.
+//! Only `--<name>=<value>` is accepted. The modes are container, host and vm,
+//! and the values are read alike on every system, though the binary serves on
+//! Linux alone. No value is detected or defaulted.
 
 use std::ffi::OsString;
 use std::net::SocketAddr;
 
 use relay_core::claim::token;
 
-/// The usage block written after the refusals: the modes of the system the
-/// binary runs on.
-#[cfg(not(target_os = "macos"))]
+/// The usage block written after the refusals.
 pub const USAGE: &str =
     "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
        relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN";
 
-/// The usage block written after the refusals: the modes of the system the
-/// binary runs on.
-#[cfg(target_os = "macos")]
-pub const USAGE: &str = "usage: relay --mode=host --claim-addr=<address>:<port> --fd=<n>
-       with the claim token in WARDEN_CLAIM_TOKEN";
-
-/// The modes the binary runs on this system, as `--mode` takes them.
-#[cfg(not(target_os = "macos"))]
+/// The modes the binary runs, as `--mode` takes them.
 const MODES: &[Mode] = &[Mode::Container, Mode::Host, Mode::Vm];
-
-/// The modes the binary runs on this system, as `--mode` takes them.
-#[cfg(target_os = "macos")]
-const MODES: &[Mode] = &[Mode::Host];
 
 /// The lowest descriptor `--fd` takes: 0, 1 and 2 are the launcher's
 /// streams and the relay's log.
@@ -42,13 +29,9 @@ pub const MIN_FD: i32 = 3;
 /// A relay mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// The relay sits in a virtual machine and owns the build link's segment
-    /// (Linux).
-    #[cfg(not(target_os = "macos"))]
+    /// The relay sits in a virtual machine and owns the build link's segment.
     Vm,
-    /// The relay sits in a container whose interface the launcher addresses
-    /// (Linux).
-    #[cfg(not(target_os = "macos"))]
+    /// The relay sits in a container whose interface the launcher addresses.
     Container,
     /// The relay is a process of the host and runs its own stack on the
     /// build link's frames, which it reads from a descriptor.
@@ -60,9 +43,7 @@ impl Mode {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            #[cfg(not(target_os = "macos"))]
             Self::Vm => "vm",
-            #[cfg(not(target_os = "macos"))]
             Self::Container => "container",
             Self::Host => "host",
         }
@@ -192,7 +173,6 @@ where
 /// Why `--<name>` is not an argument of `mode`, when it is not.
 fn not_taken(name: &str, mode: Option<Mode>) -> Option<String> {
     match (name, mode) {
-        #[cfg(not(target_os = "macos"))]
         ("fd", Some(Mode::Vm | Mode::Container)) => {
             Some("relay: --fd is taken in host mode only".to_owned())
         }
@@ -215,7 +195,7 @@ fn single_dash(arg: &str) -> String {
     format!("relay: unknown argument {arg:?}")
 }
 
-/// The modes this system runs, for a refusal: `container, host or vm`.
+/// The modes the binary runs, for a refusal: `container, host or vm`.
 fn listed(word: impl Fn(&str) -> String) -> String {
     let names: Vec<String> = MODES.iter().map(|m| word(m.name())).collect();
     match names.split_last() {
@@ -341,7 +321,6 @@ mod tests {
         run(args, token).expect_err("the launch values were accepted")
     }
 
-    #[cfg(not(target_os = "macos"))]
     const VM: [&str; 3] = ["--mode=vm", "--claim-addr=10.0.0.1:8301", "--build-if=eth1"];
     const HOST: [&str; 3] = ["--mode=host", "--claim-addr=127.0.0.1:8301", "--fd=3"];
 
@@ -414,37 +393,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_runs_host_mode_alone() {
-        for mode in ["vm", "container", "VM", ""] {
-            let args = [
-                &format!("--mode={mode}"),
-                "--claim-addr=127.0.0.1:1",
-                "--fd=3",
-            ];
-            assert_eq!(
-                problems(&args, Some("t")),
-                [format!(
-                    "relay: --mode={mode} is not a mode this binary runs: give host"
-                )]
-            );
-        }
-        assert_eq!(
-            problems(&[], None),
-            [
-                "relay: --mode is missing: give --mode=host",
-                "relay: --claim-addr is missing: give --claim-addr=<address>:<port>",
-                "relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it",
-            ]
-        );
-        assert_eq!(
-            USAGE,
-            "usage: relay --mode=host --claim-addr=<address>:<port> --fd=<n>\n       with the claim token in WARDEN_CLAIM_TOKEN"
-        );
-    }
-
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn accepts_each_mode() {
         let launch = run(&VM, Some("t0k3n")).expect("vm refused");
@@ -470,7 +418,6 @@ mod tests {
         assert_eq!(launch.claim_addr, "0.0.0.0:8301".parse().expect("address"));
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn claim_addresses() {
         for good in ["127.0.0.1:1", "0.0.0.0:65535", "[::1]:8301", "[fe80::1]:80"] {
@@ -506,7 +453,6 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn interface_names() {
         for good in ["e", "eth0", "a23456789012345", "br-1.2@x"] {
@@ -540,7 +486,6 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn modes_refused() {
         let args = ["--mode=VM", "--claim-addr=10.0.0.1:1", "--build-if=eth1"];
@@ -555,7 +500,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn usage_lists_the_three_modes() {
         assert_eq!(
@@ -567,7 +511,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn nothing_given() {
         assert_eq!(
@@ -580,7 +523,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn build_if_missing_names_the_mode() {
         assert_eq!(
@@ -593,7 +535,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn argument_forms() {
         let mut args = VM.to_vec();

@@ -16,7 +16,7 @@ pub const HERMIT_TARGET_DIR: &str = "target/hermit";
 
 type Step = (&'static str, fn(&Path) -> Result);
 
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 10] = [
     ("check-pins", |root| pins::check(root, false)),
     ("fmt", |root| {
         Cmd::cargo(root).args(["fmt", "--all", "--check"]).run()
@@ -37,6 +37,7 @@ const STEPS: [Step; 9] = [
     }),
     ("hermit", hermit),
     ("musl", musl),
+    ("macos", macos),
 ];
 
 pub fn run(root: &Path) -> Result {
@@ -72,6 +73,17 @@ fn musl(root: &Path) -> Result {
     Ok(())
 }
 
+/// The compile check of xtask, its tests included, for a Mac: it runs the
+/// conformance suites there against the relay's image, and no CI job runs on
+/// one. A check links nothing, so any host does it.
+fn macos(root: &Path) -> Result {
+    Cmd::cargo(root)
+        .args(["check", "--locked", "-p", "xtask", "--all-targets"])
+        .args(["--target", MACOS])
+        .run()
+        .map_err(|e| format!("{e}: `rustup target add {MACOS}` installs the target"))
+}
+
 /// The variable that names cargo's linker for a target.
 pub fn linker_variable(triple: &str) -> String {
     format!(
@@ -82,6 +94,9 @@ pub fn linker_variable(triple: &str) -> String {
 
 /// The musl targets, as rust-toolchain.toml names them.
 const MUSL: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
+
+/// The Mac's target, as rust-toolchain.toml names it.
+const MACOS: &str = "aarch64-apple-darwin";
 
 /// `cargo deny check`: advisories, bans, licences and sources, with the
 /// repository's deny.toml.

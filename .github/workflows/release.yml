@@ -1,9 +1,9 @@
 name: release
 
 # A relay release (CONTRIBUTING.md, "Releasing"): Jeff's tag builds the
-# native binary of each platform on a runner of its own, tests those exact
-# files, writes their manifest, relay-release.json, checks the whole against
-# relay-release-forms, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
+# static binary for Linux on amd64 and on arm64, each on a runner of its own,
+# tests those exact files, writes their manifest, relay-release.json,
+# checks the whole against relay-release-forms, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
 # program/componentization, are pre-releases; vX.Y.Z, on main, is a release;
 # any other tag fails before anything is built.
 #
@@ -77,8 +77,6 @@ jobs:
             file: relay_linux_amd64
           - runner: ubuntu-24.04-arm
             file: relay_linux_arm64
-          - runner: macos-15
-            file: relay_darwin_arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -94,32 +92,10 @@ jobs:
           cache: false
       - run: rustup toolchain install
       # The oci target is never skipped: a runner without Docker gets it.
-      - if: runner.os == 'Linux'
-        run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
-      # A Mac test machine's provisioning, as buildwarden-specs' README gives
-      # it ("On darwin"): the addresses of the harness's upstream as aliases
-      # of lo0, and pf redirecting their ports below 1024 to the ones its
-      # servers bind unprivileged. The harness checks each before any case,
-      # so a list that falls behind the suites' fails and names what lacks.
-      - if: runner.os == 'macOS'
-        run: |
-          addresses="192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99"
-          for a in $addresses; do
-            sudo ifconfig lo0 alias "$a" 255.255.255.255
-          done
-          for a in $addresses; do
-            echo "rdr pass on lo0 inet proto { udp tcp } from any to $a port 53 -> $a port 10053"
-            echo "rdr pass on lo0 inet proto tcp from any to $a port 80 -> $a port 10080"
-            echo "rdr pass on lo0 inet proto tcp from any to $a port 443 -> $a port 10443"
-          done | sudo pfctl -a com.apple/buildwarden-conformance -f -
-          sudo pfctl -E
+      - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
-      - if: runner.os == 'Linux'
-        run: sudo env "PATH=$PATH" target/debug/xtask conformance run
-      # On macOS the harness runs unprivileged.
-      - if: runner.os == 'macOS'
-        run: target/debug/xtask conformance run
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
       - env:
           FILE: ${{ matrix.file }}
         run: mkdir release && cp target/conformance/relay "release/$FILE"
@@ -146,8 +122,8 @@ jobs:
           pattern: relay_*
           merge-multiple: true
           path: release
-      # The manifest is of the binaries it finds; a release has all three.
-      - run: ls -l release/relay_linux_amd64 release/relay_linux_arm64 release/relay_darwin_arm64
+      # The manifest is of the binaries it finds; a release has both.
+      - run: ls -l release/relay_linux_amd64 release/relay_linux_arm64
       - run: cargo xtask release manifest release
       - run: cat release/relay-release.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -238,5 +214,5 @@ jobs:
           case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
           # Nobody sees the draft until every file is in it.
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file ../notes.md "${kind[@]}" \
-            relay_linux_amd64 relay_linux_arm64 relay_darwin_arm64 relay-release.json
+            relay_linux_amd64 relay_linux_arm64 relay-release.json
           gh release edit "$TAG" --draft=false "${kind[@]}"

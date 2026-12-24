@@ -24,11 +24,6 @@ pub fn transient(e: &io::Error) -> bool {
         return true;
     }
     e.raw_os_error().map(Errno::from_raw).is_some_and(|errno| {
-        // Linux's ENONET; macOS has none.
-        #[cfg(target_os = "linux")]
-        if errno == Errno::ENONET {
-            return true;
-        }
         matches!(
             errno,
             Errno::EMFILE
@@ -39,6 +34,7 @@ pub fn transient(e: &io::Error) -> bool {
                 | Errno::ENOPROTOOPT
                 | Errno::ENETDOWN
                 | Errno::EHOSTDOWN
+                | Errno::ENONET
                 | Errno::EHOSTUNREACH
                 | Errno::EOPNOTSUPP
                 | Errno::ENETUNREACH
@@ -77,11 +73,9 @@ impl Listener for Accepting {
 }
 
 /// A UDP socket that is not connected: a build-facing port 53 or 67 in
-/// container and vm mode, which only Linux runs.
-#[cfg(target_os = "linux")]
+/// container and vm mode.
 pub struct Udp(pub UdpSocket);
 
-#[cfg(target_os = "linux")]
 impl Datagrams for Udp {
     fn recv(&self) -> BoxFuture<'_, io::Result<(Vec<u8>, SocketAddr)>> {
         Box::pin(async move {
@@ -99,10 +93,8 @@ impl Datagrams for Udp {
 
 /// A UDP socket connected to its one peer, as [`UdpDialer`] opens it.
 ///
-/// It sends with `send`, not `send_to`: BSD, macOS included, refuses a
-/// `sendto` that names an address on a connected socket (EISCONN), where
-/// Linux accepts it. The peer is the one [`DatagramDialer::open`] was given,
-/// so `to` names it already.
+/// It sends with `send`, not `send_to`: the peer is the one
+/// [`DatagramDialer::open`] was given, so `to` names it already.
 pub struct ConnectedUdp(pub UdpSocket);
 
 impl Datagrams for ConnectedUdp {
@@ -159,8 +151,6 @@ mod tests {
     use super::{UdpDialer, transient};
 
     /// An exchange the dialer opens reaches its peer and hears its answer.
-    /// On macOS this failed with EISCONN while the dialer's socket was sent
-    /// to with an address after it was connected, which Linux allows.
     #[test]
     fn a_dialed_exchange_sends_to_its_peer_and_hears_it() {
         let runtime = tokio::runtime::Builder::new_current_thread()
