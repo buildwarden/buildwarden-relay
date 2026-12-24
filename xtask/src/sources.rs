@@ -1,5 +1,6 @@
 //! `cargo xtask lint-sources`: a syntactic scan of every `.rs` file under
-//! `crates/*/src/`. Clippy sees only the cfg branches the gate compiles, the
+//! `crates/*/src/` and, for all but the filesystem, process and socket
+//! paths, which it uses, of the appliance's init's. Clippy sees only the cfg branches the gate compiles, the
 //! host's and the Hermit targets'; this reads the tokens, so it covers every
 //! branch and every macro's input for what it scans for. It fails on a path
 //! or `use` of the filesystem and process APIs the relay may not use, on the
@@ -108,9 +109,7 @@ pub fn run(root: &Path) -> Result {
             .unwrap_or(path)
             .display()
             .to_string();
-        for finding in
-            scan_site(&text, *core, site(root, path)).map_err(|e| format!("{shown}: {e}"))?
-        {
+        for finding in scan_file(root, path, &text, *core).map_err(|e| format!("{shown}: {e}"))? {
             eprintln!(
                 "lint-sources: {shown}:{}: {} ({})",
                 finding.line, finding.text, finding.rule
@@ -120,17 +119,17 @@ pub fn run(root: &Path) -> Result {
     }
     if count > 0 {
         return Err(format!(
-            "{count} forbidden use(s) in crates/*/src (above); docs/invariants.md says why each is forbidden"
+            "{count} forbidden use(s) in crates/*/src and appliance/init/src (above); docs/invariants.md says why each is forbidden"
         ));
     }
     println!(
-        "lint-sources: {} file(s) under crates/*/src, nothing forbidden",
+        "lint-sources: {} file(s) under crates/*/src and appliance/init/src, nothing forbidden",
         files.len()
     );
     Ok(())
 }
 
-/// Every `.rs` file under `crates/*/src/`, each with whether it is
+/// Every `.rs` file under `crates/*/src/` and the init's `src/`, each with whether it is
 /// relay-core's: whether the crate's Cargo.toml names the package
 /// `pins::CORE`, as check-pins finds it, whatever its directory is called.
 pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
@@ -147,8 +146,27 @@ pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
             files.extend(found.into_iter().map(|path| (path, core)));
         }
     }
+    let init = root.join(pins::INIT).join("src");
+    if init.is_dir() {
+        let mut found = Vec::new();
+        rust_files(&init, &mut found)?;
+        files.extend(found.into_iter().map(|path| (path, false)));
+    }
     files.sort();
     Ok(files)
+}
+
+/// Scans the file at `path` under `root`, one of [`files`], as what it is:
+/// relay-core's, one with a site of [`SITES`], or the init's, which may name
+/// the filesystem, processes and sockets and is held to the rest, the
+/// feature gate included.
+pub fn scan_file(root: &Path, path: &Path, text: &str, core: bool) -> Result<Vec<Finding>> {
+    let init = path.starts_with(root.join(pins::INIT));
+    let mut findings = scan_site(text, core || init, site(root, path))?;
+    if init {
+        findings.retain(|f| [UNSAFE, FEATURE_GATE, SUPPRESSION].contains(&f.rule));
+    }
+    Ok(findings)
 }
 
 /// The [`SITES`] entry of `path`, under `root`, if it has one.
@@ -816,6 +834,23 @@ mod tests {
         ] {
             assert_eq!(rules(source), Vec::<&str>::new(), "{source}");
         }
+    }
+
+    #[test]
+    fn the_init_may_use_files_processes_and_sockets_and_nothing_else() {
+        let root = Path::new("/r");
+        let init = |source: &str| -> Vec<&'static str> {
+            let path = root.join(pins::INIT).join("src/boot.rs");
+            let found = scan_file(root, &path, source, false).unwrap();
+            found.into_iter().map(|f| f.rule).collect()
+        };
+        let uses = "use std::fs::File; use std::process::Command; use std::net::UdpSocket;";
+        assert_eq!(init(uses), Vec::<&str>::new());
+        assert_eq!(init("fn f() { unsafe {} }"), vec![UNSAFE]);
+        assert_eq!(init("#![feature(never_type)]"), vec![FEATURE_GATE]);
+        assert_eq!(init("#[allow(clippy::panic)] fn f() {}"), vec![SUPPRESSION]);
+        let relay = root.join("crates/relay-native/src/main.rs");
+        assert_eq!(scan_file(root, &relay, uses, false).unwrap().len(), 2);
     }
 
     #[test]

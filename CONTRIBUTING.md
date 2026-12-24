@@ -54,10 +54,10 @@ It runs, in order, and stops at the first failure, naming the step:
 `-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
 `cargo test --workspace`, and on the Hermit channel, for both Hermit targets,
 relay-core's build and clippy with `-D warnings` on relay-core and
-relay-hermit, then relay-core's tests; then relay-native's debug build for
-both Linux musl targets, linked by rust-lld. A tool it lacks
+relay-hermit, then relay-core's tests; then the debug build of relay-native
+and the appliance's init for both Linux musl targets, linked by rust-lld. A tool it lacks
 is a failure that says how to install it, never a skipped step. CI runs the
-same gate, the tests on Linux (x86_64 and arm64), macOS and Windows, the
+same gate, the tests on Linux (x86_64 and arm64) and Windows, the
 conformance hook, the smoke tier of the appliance and the unikernel, and the
 parity run.
 
@@ -94,23 +94,71 @@ cargo xtask conformance build
 sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
 ```
 
-`appliance build` (Linux, with network, `curl`, `tar`, `gzip`,
-`sha256sum` and `unsquashfs` from squashfs-tools) builds the host
-architecture's appliance (docs/running.md, "The appliance"): it fetches the
-Alpine netboot and minirootfs tarballs and the packages `pins.toml`
-`[appliance]` names into `target/appliance/cache`, checks each against its
-sha256 before use, layers the packages, the kernel modules of each set
-`appliance/modules` names (with those they need), `appliance/init` and the
-static relay, and writes `target/appliance/<arch>/{vmlinuz,initramfs}`. A
-firewall backend whose modules the kernel lacks is left out with a line that
-names them; `base` lacking one, or neither backend, fails the build. Its
-conformance targets (`conformance/targets/relay-appliance-<arch>.toml`)
-need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
-`/dev/kvm` opens and emulation otherwise, and says which. An appliance
-target runs only when asked for: `conformance run -smoke` runs the smoke set
-against the appliance of the host's architecture, and `conformance run
+`appliance build [-arch x86_64|aarch64]` (Linux and macOS, with network,
+`curl`, `tar`, `gzip` and `unsquashfs`: `apt-get install squashfs-tools`, on
+macOS `brew install squashfs`) builds the appliance (docs/running.md, "The
+appliance"), by default the host architecture's: it fetches the Alpine
+netboot tarball `pins.toml` `[appliance.<arch>]` names into
+`target/appliance/cache`, checks it against its sha256 before use, takes
+from it the kernel and the modules `appliance/modules` names with those they
+need, builds `appliance/init` and the static relay, and writes
+`target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. A module the
+kernel neither has nor builds in fails the build.
+
+An image is built once per architecture, on Linux, and that one is tested on
+every platform. CI's `appliance` job keeps the one that passed `appliance
+check` for 14 days, as the artifact `appliance-<arch>` of the run, built from
+the run's head commit itself (every other job of a pull request takes its merge
+with the trunk). A Mac takes aarch64's, at the pushed commit it tests:
+
+```sh
+run=$(gh run list -w ci.yml -c "$(git rev-parse HEAD)" -L 1 --json databaseId -q '.[0].databaseId')
+rm -rf target/appliance/aarch64
+gh run download "$run" -n appliance-aarch64 -D target/appliance/aarch64
+cargo xtask appliance check
+```
+
+Building it there instead is optional, and only that needs `unsquashfs`. Two
+machines' builds of one commit can differ in the relay and the init: both hold
+the path of the builder's cargo directory, and another architecture's are
+linked by another linker than the host's own. So an image is identified by the
+sha256 of its `manifest.json`, which `check` prints in the run's log and on
+the Mac alike, and not by building it again.
+
+Two checks hold what the conformance suites do not see:
+
+```sh
+cargo xtask appliance check
+sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
+```
+
+`check` (Linux and macOS, unprivileged, with qemu) first holds the files in
+`target/appliance/<arch>/`, for the host's architecture, to the
+`manifest.json` beside them: one that is missing or is not the file described
+is refused by name, and nothing is booted. Then it boots the appliance on
+qemu's user network and requires a DHCP lease
+and an answer on the claim port, the power off when the relay exits 1, and
+the stop and the power off with no DHCP server and with no claim token; with
+no DHCP server, whose boot sends DISCOVERs for 20 s, it also requires that all
+ten left by the upstream link, though it gives that link its carrier only
+seconds after it is up, and that no IPv6 left by either, by qemu's captures of
+both (`target/appliance/work/*.pcap`). It
+uses KVM when `/dev/kvm` opens and emulation otherwise, HVF on macOS, and
+says which. `check-firewall` (Linux, as root, with `nft` and `ip`) sets the
+init's own rules in one network namespace and `appliance/firewall.nft` in
+another and requires the kernel to have the same in both; then it probes
+what they let through between a build and an upstream. A change to either is
+a change to both.
+
+The appliance's conformance targets
+(`conformance/targets/relay-appliance-<arch>.toml`, and
+`relay-appliance-aarch64-frames.toml` on macOS) need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
+`/dev/kvm` opens and emulation otherwise, HVF on macOS, and says which. An
+appliance target runs only when asked for: `conformance run -smoke` runs the
+smoke set against the appliance of the host's architecture, on Linux, and `conformance run
 -target relay-appliance-<arch>` every suite against it. Either refuses an
-appliance that is not built: run `cargo xtask appliance build` first.
+appliance that is not there: take CI's or run `cargo xtask appliance build`
+first.
 
 ### Test tiers
 
@@ -120,7 +168,8 @@ appliance that is not built: run `cargo xtask appliance build` first.
   with a `build_link` and its lease (CLAIM-37), the claim without one refused
   (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
   under emulation, runs one claim to completion against its appliance. `conformance run -smoke`
-  runs exactly these, with the harness's `-case`. No case checks the
+  runs exactly these, with the harness's `-case`. Both architectures run
+  `appliance check` and `appliance check-firewall`, which alone checks the
   firewall's rules themselves (the build side's 80, 443 and 53 redirected to
   the relay, 8301 dropped from it; the upstream side's new flows dropped but
   8301's): the HTTP and HTTPS cases send to the relay's own address, and no
@@ -135,15 +184,13 @@ appliance that is not built: run `cargo xtask appliance build` first.
 
 ### The appliance update
 
-`pins.toml` `[appliance]` pins one Alpine point release and its packages,
-only so that a release known to carry a critical CVE can be moved past
-surgically. `cargo xtask appliance update` moves them to Alpine's latest
-stable release and each package's newest version in it, checking each new
-sha256 by download. `cargo xtask appliance check-update <base pins.toml>
+`pins.toml` `[appliance]` pins one Alpine point release and its netboot
+tarball, only so that a release known to carry a critical CVE can be moved
+past surgically. `cargo xtask appliance update` moves them to Alpine's
+latest stable release, checking each new sha256 by download. `cargo xtask appliance check-update <base pins.toml>
 <head pins.toml> <changed files>` says whether an update's whole diff is
 simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
-release of the same stable branch, each package at a higher version, and
-every URL Alpine's layout gives it.
+release of the same stable branch, and the URL Alpine's layout gives it.
 
 From the default branch, `appliance-update.yml` runs the update weekly and
 on demand and opens a pull request labelled `appliance-update` from

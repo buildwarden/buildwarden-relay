@@ -563,7 +563,9 @@ pub fn network(addr: Ipv4Addr, len: u8) -> Ipv4Addr {
 /// bits as given.
 fn cidr(text: &str) -> Option<(Ipv4Addr, u8)> {
     let (addr, len) = text.split_once('/')?;
-    if len.len() > 2 || !len.bytes().all(|b| b.is_ascii_digit()) {
+    // The schema's lengths have no leading zero: "/08" is no length.
+    let leading_zero = len.len() == 2 && len.starts_with('0');
+    if len.len() > 2 || leading_zero || !len.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let len = len.parse().ok().filter(|&l| l <= 32)?;

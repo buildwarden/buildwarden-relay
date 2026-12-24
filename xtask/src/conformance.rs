@@ -249,8 +249,15 @@ fn select(
 ) -> Result<(Vec<usize>, Vec<String>)> {
     let not_built = |name: &str, image: &Image| {
         let (kind, arch) = (image.kind.name(), &image.arch);
+        // CI keeps the appliance alone: it is the one a Mac boots unbuilt.
+        let or = match image.kind {
+            Kind::Appliance => format!(
+                ", or take CI's artifact appliance-{arch} (CONTRIBUTING.md, \"The appliance\")"
+            ),
+            Kind::Unikernel => String::new(),
+        };
         format!(
-            "{name}'s {kind}, target/{kind}/{arch}, is not built: run `cargo xtask {kind} build` first"
+            "{name}'s {kind}, target/{kind}/{arch}, is not built: run `cargo xtask {kind} build` first{or}"
         )
     };
     let mut run = Vec::new();
@@ -500,10 +507,11 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-///
-/// - buildwarden-specs#23 (relay-refuses-self-dial): `upstream_allow` and the
-///   private range the harness holds for its cases.
-const INTERIM: &[&str] = &["f6b57ed9b23b"];
+const INTERIM: &[&str] = &[
+    // buildwarden-specs#23 (relay-refuses-self-dial): `upstream_allow` and
+    // the private range the harness holds for its cases.
+    "2f79d8a8c432",
+];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -738,7 +746,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            "relay-appliance-x86_64's appliance, target/appliance/x86_64, is not built: run `cargo xtask appliance build` first"
+            "relay-appliance-x86_64's appliance, target/appliance/x86_64, is not built: run `cargo xtask appliance build` first, or take CI's artifact appliance-x86_64 (CONTRIBUTING.md, \"The appliance\")"
         );
         let err = select(&targets, &Select::Smoke, "linux", "riscv64", |_| true).unwrap_err();
         assert!(err.contains("no smoke case ran"), "{err}");

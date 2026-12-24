@@ -26,7 +26,7 @@ pub fn build(root: &Path) -> Result {
     let out = root.join("target/bench");
     crate::relay::stage(root)?;
     crate::parity::build_go_relay(root)?;
-    crate::appliance::build(root)?;
+    crate::appliance::build(root, None)?;
     crate::unikernel::build(root, None)?;
 
     let driver = root.join("bench");

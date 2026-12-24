@@ -42,8 +42,8 @@ WARDEN_CLAIM_TOKEN=<token> relay --mode=container --claim-addr=<address>:<port> 
 ```
 
 The relay then waits for its claim. The appliance, a kernel and an
-initramfs that qemu boots with the relay as its one service, is built by
-`cargo xtask appliance build`; docs/running.md, "The appliance", has its boot
+initramfs that qemu boots with the relay as its one service and no other
+program but its init, is built by `cargo xtask appliance build`; docs/running.md, "The appliance", has its boot
 keys, NICs, firewall and console. The unikernel, which qemu boots with no
 Linux under the relay, is built by `cargo xtask unikernel build`;
 docs/running.md, "The unikernel", has its command line and console. [`docs/running.md`](docs/running.md)
@@ -60,7 +60,7 @@ replies the relay words itself.
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
-| `appliance` | The appliance's init and the kernel modules it loads; `cargo xtask appliance` builds it from `pins.toml` `[appliance]`. |
+| `appliance` | The appliance: its init (`appliance/init`, a workspace member), its firewall in nft's words (`firewall.nft`) and the kernel modules it loads (`modules`); `cargo xtask appliance` builds it from `pins.toml` `[appliance]`, and checks it. |
 | `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
 | `bench` | The throughput of the relay's forms, side by side ([`bench/README.md`](bench/README.md)). |
 | `pins.toml` | The toolchains, the Hermit forks, the tool versions, the Go relay's commit and the appliance's Alpine release. |
