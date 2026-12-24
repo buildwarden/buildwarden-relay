@@ -4,8 +4,9 @@
 # docs/invariants.md says what each part enforces.
 
 [graph]
-# Every target a relay form is built for, so a dependency of one of them is
-# checked even when the host builds none of it.
+# Every target a relay form or its tooling is built for, so a dependency of
+# one of them is checked even when the host builds none of it. The Mac's is
+# xtask's alone, which tests the relay's image there.
 targets = [
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",

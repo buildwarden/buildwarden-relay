@@ -1,10 +1,10 @@
 //! The relay as the conformance targets run it: relay-native built as a
-//! release binary for the host's triple (on Linux its musl triple, a static
-//! binary; on macOS its apple-darwin triple, for host mode), staged at
-//! `target/conformance/relay`, and the OCI image that holds only it.
+//! release binary for the host's musl triple, a static binary, staged at
+//! `target/conformance/relay`, and the OCI image that holds only it. The relay
+//! runs on Linux only, so it is staged there alone.
 //!
 //! Before the suites run, the staged binary goes through each launch
-//! refusal of FORM-29 the host's system gives, and host mode's exit 1 for a
+//! refusal of FORM-29, and host mode's exit 1 for a
 //! `--fd` that is not open ([`smoke`]), and its start line must give the
 //! version it was built as: the relay crates cannot spawn a process, and
 //! the relay-release-forms suite (`release check`) reads neither the words
@@ -17,14 +17,12 @@ use std::process::Command;
 use crate::Result;
 use crate::cmd::Cmd;
 
-/// The host's triple the relay is staged for: its musl triple on Linux,
-/// its apple-darwin triple on macOS.
+/// The host's triple the relay is staged for: its musl triple, on Linux.
 fn triple() -> Result<String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", arch @ ("x86_64" | "aarch64")) => Ok(format!("{arch}-unknown-linux-musl")),
-        ("macos", "aarch64") => Ok("aarch64-apple-darwin".to_owned()),
         (os, arch) => Err(format!(
-            "no relay target for the host's system {os} on {arch}: the relay is staged on Linux (x86_64, aarch64) and on macOS (aarch64)"
+            "no relay target for the host's system {os} on {arch}: the relay is staged on Linux (x86_64, aarch64)"
         )),
     }
 }
@@ -62,8 +60,8 @@ pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> R
     }
 }
 
-/// Builds relay-native for the host's triple, checks on Linux that it is
-/// static, and stages it at `target/conformance/relay`.
+/// Builds relay-native for the host's triple, checks that it is static, and
+/// stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
     let version = crate::release::version()?;
@@ -82,8 +80,7 @@ pub fn stage(root: &Path) -> Result {
     let built = root.join("target").join(&triple).join("release/relay");
     let bytes =
         std::fs::read(&built).map_err(|e| format!("cannot read {}: {e}", built.display()))?;
-    let linux = std::env::consts::OS == "linux";
-    if linux && let Some(problem) = not_static(&bytes) {
+    if let Some(problem) = not_static(&bytes) {
         return Err(format!("{}: {problem}", built.display()));
     }
     let staged = root.join("target/conformance/relay");
@@ -91,8 +88,7 @@ pub fn stage(root: &Path) -> Result {
         .map_err(|e| format!("cannot create target/conformance: {e}"))?;
     std::fs::copy(&built, &staged)
         .map_err(|e| format!("cannot stage {}: {e}", staged.display()))?;
-    let kind = if linux { " (static)" } else { "" };
-    println!("conformance: staged {}{kind}", staged.display());
+    println!("conformance: staged {} (static)", staged.display());
     smoke(&staged, &version)
 }
 
@@ -105,14 +101,10 @@ struct Refusal {
     says: &'static str,
 }
 
-/// The usage block's first line on Linux, which every refusal ends with.
-const LINUX_USAGE: &str =
-    "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
+/// The usage block's first line, which every refusal ends with.
+const USAGE: &str = "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
 
-/// The usage block's first line on macOS, host mode's alone.
-const MACOS_USAGE: &str = "usage: relay --mode=host --claim-addr=<address>:<port> --fd=<n>";
-
-/// The refusals of host mode's launch, on both systems.
+/// The refusals of host mode's launch.
 const HOST_REFUSALS: &[Refusal] = &[
     Refusal {
         args: &["--mode=host", "--claim-addr={claim}"],
@@ -146,22 +138,8 @@ const HOST_REFUSALS: &[Refusal] = &[
     },
 ];
 
-/// The refusals of macOS's launch besides host mode's.
-const MACOS_REFUSALS: &[Refusal] = &[
-    Refusal {
-        args: &["--claim-addr={claim}", "--fd=3"],
-        token: Some("tok"),
-        says: "relay: --mode is missing: give --mode=host",
-    },
-    Refusal {
-        args: &["--mode=vm", "--claim-addr={claim}", "--fd=3"],
-        token: Some("tok"),
-        says: "relay: --mode=vm is not a mode this binary runs: give host",
-    },
-];
-
-/// The refusals of Linux's launch besides host mode's.
-const LINUX_REFUSALS: &[Refusal] = &[
+/// The refusals of the launch besides host mode's.
+const OTHER_REFUSALS: &[Refusal] = &[
     Refusal {
         args: &["--claim-addr={claim}", "--build-if=eth0"],
         token: Some("tok"),
@@ -227,22 +205,16 @@ const LINUX_REFUSALS: &[Refusal] = &[
     },
 ];
 
-/// Runs `relay` through each refusal of the host's system and of host
-/// mode ([`HOST_REFUSALS`]): each must exit 2 with its
-/// line and the usage on the standard error and nothing on the standard
-/// output. The claim address the arguments name is held bound here
+/// Runs `relay` through each refusal ([`OTHER_REFUSALS`] and host mode's,
+/// [`HOST_REFUSALS`]): each must exit 2 with its line and the usage on the
+/// standard error and nothing on the standard output. The claim address the arguments name is held bound here
 /// throughout, so a relay that went on to serve would fail to bind it and
 /// exit 1: an exit of 2 shows it refused before listening. Then host mode
 /// with a descriptor that is not open: exit 1, with the frame socket's
 /// line, the one start failure checked without a build link. Last, a start
 /// with every value, whose line must give `version` ([`start_log`]).
 pub fn smoke(relay: &Path, version: &str) -> Result {
-    let (own, usage) = if std::env::consts::OS == "macos" {
-        (MACOS_REFUSALS, MACOS_USAGE)
-    } else {
-        (LINUX_REFUSALS, LINUX_USAGE)
-    };
-    let refusals: Vec<&Refusal> = own.iter().chain(HOST_REFUSALS).collect();
+    let refusals: Vec<&Refusal> = OTHER_REFUSALS.iter().chain(HOST_REFUSALS).collect();
     let held = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("cannot bind a loopback port for the launch check: {e}"))?;
     let claim = held
@@ -274,7 +246,7 @@ pub fn smoke(relay: &Path, version: &str) -> Result {
                 "`{shown}` did not say {:?}: {stderr}",
                 refusal.says
             ));
-        } else if !lines.contains(&usage) {
+        } else if !lines.contains(&USAGE) {
             problems.push(format!("`{shown}` wrote no usage: {stderr}"));
         } else if !output.stdout.is_empty() {
             problems.push(format!("`{shown}` wrote to the standard output"));

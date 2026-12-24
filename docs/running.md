@@ -16,8 +16,9 @@ relay --mode=host --claim-addr=<address>:<port> --fd=<n>
 WARDEN_CLAIM_TOKEN=<token>
 ```
 
-On Linux the binary runs the three modes; on macOS, host mode alone. On
-Windows it refuses to run: `relay: runs on Linux and macOS only` (exit 1).
+The binary runs on Linux only. On any other system it reads its launch values,
+and refuses them, as below, and with good ones it refuses to run:
+`relay: runs on Linux only` (exit 1).
 
 - `--claim-addr`:
   - accepts `<IPv4>:<port>` or `[<IPv6>]:<port>`, with a port from 1 to 65535;
@@ -36,10 +37,8 @@ They go to stderr. Every problem is reported, each on its own line, then
 the usage block. The exit status is 2, and nothing is served.
 
 ```
-relay: --mode is missing: give --mode=container, --mode=host or --mode=vm     (Linux)
-relay: --mode is missing: give --mode=host                                    (macOS)
-relay: --mode=<v> is not a mode this binary runs: give container, host or vm  (Linux)
-relay: --mode=<v> is not a mode this binary runs: give host                   (macOS)
+relay: --mode is missing: give --mode=container, --mode=host or --mode=vm
+relay: --mode=<v> is not a mode this binary runs: give container, host or vm
 relay: --claim-addr is missing: give --claim-addr=<address>:<port>
 relay: --claim-addr=<v> is not <address>:<port> with a port from 1 to 65535
 relay: --build-if is missing: <mode> mode takes the build link's interface name
@@ -60,15 +59,12 @@ usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN
 ```
 
-The usage block lists the modes of the system the binary runs on: on macOS
-the host line alone.
-
 ## Exit statuses
 
 | Status | When |
 |---|---|
 | 2 | A launch refusal (FORM-29) |
-| 1 | The claim listener cannot bind; host mode's frame socket fails while the relay serves, other than for the moment (`the frame socket fd <n> died: <error>: the relay stops`); vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 1 | The system is not Linux (`relay: runs on Linux only`); the claim listener cannot bind; host mode's frame socket fails while the relay serves, other than for the moment (`the frame socket fd <n> died: <error>: the relay stops`); vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
 | 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
 | 1 | SIGTERM or SIGINT otherwise, with the reason logged |
 
