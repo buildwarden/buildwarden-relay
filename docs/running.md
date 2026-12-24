@@ -281,14 +281,36 @@ console, under Apple's Virtualization framework): `init: <step>`
 lines, then the relay's own log (Log, above); last,
 `init: relay exited (<status>)`, a relay ended by a signal as 128 plus the
 signal. A boot that stops says `init: stopped: <reason>`. Either way the VM
-then powers off: a relay that exits is not started again, and is never
-claimable again. The reasons that are not a boot key's:
+then ends: a relay that exits is not started again, and is never claimable
+again.
+
+**How the VM ends.** It powers off where the kernel can power the machine
+off, and is reset where it cannot. The kernel's last console line says which:
+`reboot: Power down` or `reboot: Restarting system`. Which it can is what the
+kernel's log says at boot, read by the init before the boot's first step:
+
+| Machine | The kernel reports | The VM |
+|---|---|---|
+| x86_64 with ACPI's S5 state (qemu's `q35`, Hyper-V) | `ACPI: PM: (supports ... S5)` | powers off |
+| aarch64 with PSCI 0.2 or later (qemu's `virt`, Apple's Virtualization framework) | `psci: PSCIv<n>.<m> detected in firmware.` | powers off |
+| Neither: x86_64 with no ACPI, or ACPI and no S5 (Firecracker) | no such line | is reset |
+
+A machine that can power off is never reset: there a reset starts the VM
+again, which would offer its claim a second time with the same token. A
+launcher of a machine with no power-off passes `reboot=k` on the command line,
+the keyboard controller's reset, which is the one Firecracker has, and ends the
+VM on a reset: Firecracker exits on it, and qemu with `-no-reboot`. Without
+`reboot=k`, the kernel's other resets fail there and it halts, and the VM
+stays up. A boot that stops before the log is read, at a mount, powers off.
+
+The reasons that are not a boot key's:
 
 | `init: stopped: ` | When |
 |---|---|
 | `loading <module>: <error>` | a kernel module does not load |
 | `no eth0 and eth1 after 10 s: ...` | the VM has fewer than two NICs |
 | `<what>: <error>` | a mount, a link, an address, a route or a kernel setting |
+| `reading the kernel's log, /dev/kmsg: <error>` | the log does not read, or has lost its first records |
 | `eth1 is up and cannot send after 20 s: its carrier is <0 or 1> and its state <operstate>` | with `warden.net=dhcp`, the upstream link has no carrier: its other end is down |
 | `no DHCP lease on eth1 (warden.net=dhcp)` | no server gives a lease in 10 DISCOVERs |
 | `the DHCP lease on eth1 has no netmask`, `... no router` | the lease lacks one |

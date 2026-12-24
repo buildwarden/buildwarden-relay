@@ -56,7 +56,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         manifest.json, whose sha256 it prints, and boot it
                         in qemu: a DHCP lease and the claim port, the stops
                         with no DHCP server and with no claim token, and the
-                        power off when the relay exits
+                        power off when the relay exits; on x86_64, the reset
+                        of a stop with no ACPI, so no power-off
   appliance check -platform hyperv
                         on Linux, with qemu and OVMF: hold the Hyper-V
                         variant to its manifest.json, read its disk back,

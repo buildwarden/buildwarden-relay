@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::check::{Vm, accelerator};
+use super::check::{End, Vm, accelerator};
 use super::{Download, Kind, MIRROR, branch, dir, disk, fetch, file_entry, sha256, verify_files};
 use crate::Result;
 use crate::cmd::Cmd;
@@ -407,7 +407,9 @@ fn boot(dir: &Path, work: &Path) -> Result<String> {
             .find(|l| l.starts_with(stop))
             .map(|l| l.trim_end().to_string())
     })?;
-    vm.stops(&line)?;
+    // OVMF gives ACPI S5, so the init powers off here, as on Hyper-V:
+    // there a reset would offer the claim again with the same token.
+    vm.ends(&line, End::PowerOff)?;
     Ok(line)
 }
 

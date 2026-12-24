@@ -1,6 +1,6 @@
 //! The boot, in order. Until the firewall stands nothing listens and nothing
-//! is forwarded; a step that fails says `init: stopped: <reason>` and powers
-//! the VM off, so no relay ever starts behind part of a boot.
+//! is forwarded; a step that fails says `init: stopped: <reason>` and ends
+//! the VM ([`End`]), so no relay ever starts behind part of a boot.
 //!
 //! NICs, in the order the hypervisor gives them: `eth0` the build link,
 //! brought up with no address, which the relay takes from the claim's
@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use nix::errno::Errno;
 use nix::kmod::{ModuleInitFlags, finit_module};
 use nix::mount::{MsFlags, mount};
-use nix::sys::reboot::{RebootMode, reboot};
 
+use crate::end::{self, End};
 use crate::firewall;
 use crate::keys::{self, Given, Source, Upstream};
 use crate::lease::{self, Lease};
@@ -39,23 +39,30 @@ fn say(line: &str) {
     let _ = writeln!(std::io::stdout(), "init: {line}");
 }
 
-/// Boots, runs the relay as the one child, and powers the VM off when it
-/// exits: it is not started again, since a relay that exits is never
-/// claimable again.
+/// Boots, runs the relay as the one child, and ends the VM when it exits:
+/// it is not started again, since a relay that exits is never claimable
+/// again.
 pub fn run() -> ! {
-    match boot().and_then(|(address, token)| relay(address, &token)) {
+    // How the VM ends is read from the kernel's log as soon as it can be,
+    // while its first lines are still in it. A boot that stops before then
+    // powers off, as every boot did before a machine with no power-off was
+    // known: a reset where power-off works would boot the VM again.
+    let (end, outcome) = match mounts().and_then(|()| end::read()) {
+        Ok(end) => (
+            end,
+            boot().and_then(|(address, token)| relay(address, &token)),
+        ),
+        Err(why) => (End::PowerOff, Err(why)),
+    };
+    match outcome {
         Ok(status) => say(&format!("relay exited ({})", code(status))),
         Err(why) => say(&format!("stopped: {why}")),
     }
-    let _ = reboot(RebootMode::RB_POWER_OFF);
-    // PID 1 may not return.
-    loop {
-        std::thread::sleep(Duration::from_secs(3600));
-    }
+    end.now()
 }
 
-/// Everything before the relay: the upstream address, and the claim token.
-fn boot() -> Result<(Ipv4Addr, String), String> {
+/// The kernel's file systems.
+fn mounts() -> Result<(), String> {
     for (kind, target) in [("devtmpfs", "/dev"), ("proc", "/proc"), ("sysfs", "/sys")] {
         match mount(
             Some(kind),
@@ -69,6 +76,12 @@ fn boot() -> Result<(Ipv4Addr, String), String> {
             Err(e) => return Err(format!("mounting {target}: {}", text(e))),
         }
     }
+    Ok(())
+}
+
+/// Everything before the relay, once the file systems are mounted: the
+/// upstream address, and the claim token.
+fn boot() -> Result<(Ipv4Addr, String), String> {
     load_modules()?;
 
     let cmdline = std::fs::read_to_string("/proc/cmdline")
