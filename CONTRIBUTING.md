@@ -41,6 +41,10 @@ check a change and send it.
   toolchain: `rust-toolchain.toml` names them, and the Mac's, which the gate
   checks xtask for.
 
+- **Xcode's command line tools**, only on a Mac and for the conformance hook,
+  which compiles the program that starts a VM under Apple's Virtualization
+  framework: `xcode-select --install`.
+
 The relay runs on Linux only, and no relay is built for a Mac. A Mac is still
 for testing the image built on Linux ("The appliance"), so `cargo xtask` runs
 there too.
@@ -80,7 +84,10 @@ musl triple), stages it at `target/conformance/relay`, checks that it refuses ea
 `buildwarden-relay:conformance` (`image/Dockerfile`), and builds each
 pinned suite; it also checks that the relay's start line gives the version it
 was built as ("Releasing"). Where no target of the system runs the relay's
-binary, as on a Mac, it builds the suites alone and says so.
+binary, as on a Mac, it builds the suites alone and says so. On a Mac it also
+compiles the harness's `vzrun` with `swiftc` and signs it with `codesign`, ad
+hoc, with the entitlement Apple's Virtualization framework asks for: it needs
+no certificate and no sudo.
 
 `run` needs root: the harness makes network namespaces, binds the low
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
@@ -95,7 +102,11 @@ no root and fails unless one is named:
 ```sh
 cargo xtask conformance build
 target/debug/xtask conformance run -target relay-appliance-aarch64-frames
+target/debug/xtask conformance run -target relay-appliance-aarch64-vz
 ```
+
+The first boots the appliance with qemu, the second under Apple's
+Virtualization framework.
 
 ## The appliance
 
@@ -164,10 +175,29 @@ another and requires the kernel to have the same in both; then it probes
 what they let through between a build and an upstream. A change to either is
 a change to both.
 
+On a Mac with Apple silicon a third check boots aarch64's appliance under
+Apple's Virtualization framework, unprivileged, with its upstream NIC on the
+framework's NAT, which the conformance suites do not use:
+
+```sh
+cargo xtask conformance build
+cargo xtask appliance check-vz
+```
+
+`check-vz` holds the files to their manifest too, then requires a DHCP lease
+from the NAT and an answer on the claim port from its own process, over the
+Mac's network. macOS asks a permission for that, Local Network, of the program
+that started it. When the VM has its lease and the last error is `no route to
+host`, the check fails and names that permission: allow the program in System
+Settings > Privacy & Security > Local Network, or run the check from Terminal,
+which macOS exempts. A program that launchd starts may not have it. No CI job
+runs on a Mac, so none runs this check or that target.
+
 The appliance's conformance targets
 (`conformance/targets/relay-appliance-<arch>.toml`, and
 `relay-appliance-aarch64-frames.toml` on macOS) need `qemu-system-x86_64` or `qemu-system-aarch64`; the harness uses KVM when
-`/dev/kvm` opens and emulation otherwise, HVF on macOS, and says which. An
+`/dev/kvm` opens and emulation otherwise, HVF on macOS, and says which. `relay-appliance-aarch64-vz.toml` needs no qemu,
+but the `vzrun` that `conformance build` makes. An
 appliance target runs only when asked for: `conformance run -smoke` runs the
 smoke set against the appliance of the host's architecture, on Linux, and `conformance run
 -target relay-appliance-<arch>` every suite against it. Either refuses an

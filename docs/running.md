@@ -189,7 +189,9 @@ The relay's Linux appliance for qemu (`appliance/`): a kernel and one
 initramfs per architecture, built by `cargo xtask appliance build [-arch
 x86_64|aarch64]` from the Alpine release `pins.toml` `[appliance]` names, to
 `target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. qemu boots the
-first two directly, on Linux and on macOS alike: `q35` on x86_64, `virt` on aarch64. It has no disk, no
+first two directly, on Linux and on macOS alike: `q35` on x86_64, `virt` on aarch64. Apple's
+Virtualization framework boots aarch64's, the same files, on a Mac with Apple
+silicon, by its Linux boot loader. It has no disk, no
 shell and no program but two: its init (`appliance/init`), PID 1, and the
 static `relay`, the init's one child. Beside them the initramfs holds the
 kernel modules they need, `/lib/modules/load-order` and the empty
@@ -262,7 +264,8 @@ check-firewall` holds the init's rules to the file and probes what they let
 through; no conformance case checks them, since no specification rule says
 them.
 
-**Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
+**Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64, and `hvc0`, a virtio
+console, under Apple's Virtualization framework): `init: <step>`
 lines, then the relay's own log (Log, above); last,
 `init: relay exited (<status>)`, a relay ended by a signal as 128 plus the
 signal. A boot that stops says `init: stopped: <reason>`. Either way the VM
@@ -414,6 +417,12 @@ build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0
 pre_claim_address = false
 no_resolver_config = true
 token_required = true
+
+# relay-appliance-aarch64-vz.toml: as the appliance's, but os = ["darwin"], link = "frames",
+#   kernel_interface = true, console=hvc0, and for [qemu]
+launcher = "vz"
+[vz]
+runner = "../../target/conformance/bin/vzrun"
 
 # relay-unikernel-x86_64.toml: as the appliance's, but
 [qemu]

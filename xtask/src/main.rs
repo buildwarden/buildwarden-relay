@@ -51,6 +51,11 @@ const USAGE: &str = "usage: cargo xtask <command>
                         in qemu: a DHCP lease and the claim port, the stops
                         with no DHCP server and with no claim token, and the
                         power off when the relay exits
+  appliance check-vz    on a Mac with Apple silicon: hold aarch64's appliance
+                        to its manifest.json and boot it under Apple's
+                        Virtualization framework, on its NAT: a DHCP lease,
+                        and an answer on the claim port over the Mac's
+                        network; it needs conformance build's vzrun
   appliance check-firewall
                         the init's firewall against appliance/firewall.nft,
                         as the kernel compiles each, and what it lets
@@ -70,7 +75,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         build: the pinned suites and, where a target of the
                         host's system runs its binary, the static relay for
                         the host's musl triple, with its image when a target
-                        needs one; run: each suite against every target in
+                        needs one, and on a Mac vzrun, which starts the vz
+                        target's VM; run: each suite against every target in
                         conformance/targets that needs no appliance or
                         unikernel, as root; -target <name>, repeatable, runs
                         every suite against the targets named instead;
@@ -120,6 +126,7 @@ fn main() -> ExitCode {
             appliance::build(&root, Some(arch))
         }
         ["appliance", "check"] => appliance::check::run(&root),
+        ["appliance", "check-vz"] => appliance::check_vz::run(&root),
         ["appliance", "check-firewall"] => appliance::firewall::check(&root),
         ["appliance", "update"] => appliance::update(&root),
         ["appliance", "check-update", base, head, changed] => {

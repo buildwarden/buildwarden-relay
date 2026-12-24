@@ -94,7 +94,8 @@ pub fn run(root: &Path) -> Result {
     Ok(())
 }
 
-fn token_word() -> String {
+/// The boot key that gives the relay the checks' claim token.
+pub(super) fn token_word() -> String {
     format!("warden.claim_token={TOKEN}")
 }
 
@@ -209,32 +210,7 @@ impl Machine<'_> {
         } else {
             command.args(["-serial", "stdio"]).stdin(Stdio::null());
         }
-        let mut child = command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("cannot run {program}: {e}"))?;
-        let console = Arc::new(Mutex::new(String::new()));
-        for stream in [
-            child
-                .stdout
-                .take()
-                .map(|s| Box::new(s) as Box<dyn Read + Send>),
-            child
-                .stderr
-                .take()
-                .map(|s| Box::new(s) as Box<dyn Read + Send>),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let console = Arc::clone(&console);
-            std::thread::spawn(move || collect(stream, &console));
-        }
-        let mut vm = Vm {
-            child: Mutex::new(child),
-            console,
-        };
+        let mut vm = Vm::start(&mut command)?;
         if late {
             // Control-A c: from the console to the monitor.
             vm.monitor("\u{1}cset_link upstream-nic off")?;
@@ -309,7 +285,7 @@ fn collect(mut stream: Box<dyn Read + Send>, console: &Mutex<String>) {
 }
 
 /// A running VM, killed when it is dropped.
-struct Vm {
+pub(super) struct Vm {
     child: Mutex<Child>,
     console: Arc<Mutex<String>>,
 }
@@ -323,6 +299,37 @@ impl Drop for Vm {
 }
 
 impl Vm {
+    /// Starts `command`, which runs one VM and ends with it, and collects
+    /// what the VM's console and the program itself say.
+    pub(super) fn start(command: &mut Command) -> Result<Self> {
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run {}: {e}", command.get_program().display()))?;
+        let console = Arc::new(Mutex::new(String::new()));
+        for stream in [
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let console = Arc::clone(&console);
+            std::thread::spawn(move || collect(stream, &console));
+        }
+        Ok(Self {
+            child: Mutex::new(child),
+            console,
+        })
+    }
+
     fn console(&self) -> String {
         self.console
             .lock()
@@ -337,30 +344,38 @@ impl Vm {
         writeln!(to, "{command}").map_err(|e| format!("qemu's monitor: {e}"))
     }
 
-    fn exited(&self) -> bool {
+    pub(super) fn exited(&self) -> bool {
         let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
         matches!(child.try_wait(), Ok(Some(_)))
     }
 
-    fn fails<T>(&self, why: &str) -> Result<T> {
+    pub(super) fn fails<T>(&self, why: &str) -> Result<T> {
         Err(format!("{why}; the console:\n{}", self.console()))
     }
 
     /// Waits until the console has `line`.
     fn says(&self, line: &str) -> Result {
+        self.awaits(line, |console| console.contains(line).then_some(()))
+    }
+
+    /// Waits until `find` finds something in the console, and returns it;
+    /// `line` is what the VM did not say when it finds nothing.
+    pub(super) fn awaits<T>(&self, line: &str, find: impl Fn(&str) -> Option<T>) -> Result<T> {
         let until = Instant::now() + PATIENCE;
-        while !self.console().contains(line) {
+        loop {
+            if let Some(found) = find(&self.console()) {
+                return Ok(found);
+            }
             if self.exited() || Instant::now() >= until {
                 // What it said last may still be on its way.
                 std::thread::sleep(Duration::from_millis(200));
-                if self.console().contains(line) {
-                    break;
-                }
-                return self.fails(&format!("the appliance did not say `{line}`"));
+                return match find(&self.console()) {
+                    Some(found) => Ok(found),
+                    None => self.fails(&format!("the appliance did not say `{line}`")),
+                };
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        Ok(())
     }
 
     /// Waits until the console has `line` and the VM has powered off. A
@@ -391,9 +406,10 @@ impl Vm {
             ""
         };
         let request = format!("{head}Host: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n{body}");
+        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let until = Instant::now() + PATIENCE;
         loop {
-            let line = ask(port, &request).unwrap_or_default();
+            let line = ask(to, &request, PATIENCE).unwrap_or_default();
             if line.starts_with("HTTP/1.1 ") {
                 return Ok(line);
             }
@@ -405,10 +421,11 @@ impl Vm {
     }
 }
 
-fn ask(port: u16, request: &str) -> std::io::Result<String> {
-    let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+/// The first line of the answer to `request` at `to`, each part of which may
+/// take `patience`.
+pub(super) fn ask(to: SocketAddr, request: &str, patience: Duration) -> std::io::Result<String> {
     let mut stream = TcpStream::connect_timeout(&to, Duration::from_secs(5))?;
-    stream.set_read_timeout(Some(PATIENCE))?;
+    stream.set_read_timeout(Some(patience))?;
     stream.write_all(request.as_bytes())?;
     let mut reply = Vec::new();
     let mut buf = [0; 1024];
