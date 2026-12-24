@@ -7,6 +7,8 @@
 //! - a relay that exits 1 powers the VM off;
 //! - with no DHCP server, and with no claim token, the boot stops and
 //!   powers the VM off;
+//! - on `x86_64`, with no ACPI and so no power-off, a boot that stops resets
+//!   the VM instead, which ends qemu (-no-reboot) as it ends Firecracker;
 //! - with no DHCP server, and an upstream link whose carrier comes seconds
 //!   after the link is up, all ten DISCOVERs are sent: the init waits for it;
 //! - until then, for the twenty seconds of those DISCOVERs, it sends no
@@ -71,7 +73,7 @@ pub fn run(root: &Path) -> Result {
             "a claim whose collector cannot be reached got `{reply}`, not a 500"
         ));
     }
-    vm.stops("init: relay exited (1)")?;
+    vm.ends("init: relay exited (1)", End::PowerOff)?;
     println!("appliance check: ok: the relay exits 1 and the VM powers off");
 
     let mut vm = machine.boot(&token_word(), &Upstream::Late)?;
@@ -82,7 +84,10 @@ pub fn run(root: &Path) -> Result {
     vm.says("init: build-if=eth0 up")?;
     std::thread::sleep(Duration::from_secs(3));
     vm.monitor("set_link upstream-nic on")?;
-    vm.stops("init: stopped: no DHCP lease on eth1 (warden.net=dhcp)")?;
+    vm.ends(
+        "init: stopped: no DHCP lease on eth1 (warden.net=dhcp)",
+        End::PowerOff,
+    )?;
     println!("appliance check: ok: with no DHCP server the boot stops and the VM powers off");
     machine.sent_discovers_and_no_ipv6()?;
     println!(
@@ -108,10 +113,25 @@ pub fn run(root: &Path) -> Result {
         "appliance check: ok: with a static address it asks for its gateway by ARP from that address"
     );
 
-    machine
-        .boot("", &Upstream::Silent)?
-        .stops("init: stopped: warden.claim_token is missing")?;
+    machine.boot("", &Upstream::Silent)?.ends(
+        "init: stopped: warden.claim_token is missing",
+        End::PowerOff,
+    )?;
     println!("appliance check: ok: with no claim token the boot stops and the VM powers off");
+
+    // A machine with no power-off, as Firecracker's: the kernel halts on a
+    // power-off and the VM stays up, so the init resets it. On x86_64 that
+    // is no ACPI, and the reset is the keyboard controller's, which
+    // reboot=k names as a launcher of such a machine does. aarch64's virt
+    // machine powers off by PSCI, which cannot be taken away.
+    if arch == "x86_64" {
+        machine
+            .boot("acpi=off reboot=k", &Upstream::Silent)?
+            .ends("init: stopped: warden.claim_token is missing", End::Restart)?;
+        println!(
+            "appliance check: ok: with no ACPI, and so no power-off, the boot stops and the VM resets"
+        );
+    }
     Ok(())
 }
 
@@ -143,6 +163,14 @@ fn free_port() -> Result<u16> {
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
         .map_err(|e| format!("cannot take a loopback port: {e}"))
+}
+
+/// How a VM is to end: the init powers it off where the kernel can, and
+/// resets it otherwise.
+#[derive(Clone, Copy)]
+enum End {
+    PowerOff,
+    Restart,
 }
 
 /// The links, in the order of the NICs.
@@ -443,9 +471,11 @@ impl Vm {
         }
     }
 
-    /// Waits until the console has `line` and the VM has powered off. A
-    /// kernel that panics ends qemu too, so the console must have none.
-    fn stops(&self, line: &str) -> Result {
+    /// Waits until the console has `line` and the VM has ended as `end`
+    /// says, by the kernel's own last line: qemu ends on a reset too
+    /// (-no-reboot), so its exit alone does not tell the two apart. A kernel
+    /// that panics ends qemu too, so the console must have none.
+    fn ends(&self, line: &str, end: End) -> Result {
         self.says(line)?;
         let until = Instant::now() + PATIENCE;
         while !self.exited() {
@@ -454,8 +484,18 @@ impl Vm {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        if self.console().contains("Kernel panic") {
-            return self.fails("the kernel panicked where the init was to power the VM off");
+        let console = self.console();
+        if console.contains("Kernel panic") {
+            return self.fails("the kernel panicked where the init was to end the VM");
+        }
+        let (said, how) = match end {
+            End::PowerOff => ("reboot: Power down", "powered off"),
+            End::Restart => ("reboot: Restarting system", "reset"),
+        };
+        if !console.contains(said) {
+            return self.fails(&format!(
+                "the VM ended after `{line}`, but was not {how}: the kernel did not say `{said}`"
+            ));
         }
         Ok(())
     }
