@@ -26,7 +26,7 @@ The five of a relay require the harness, buildwarden-specs' `conformance`, at
 check-pins` holds those two to the harness those pins require. The two of a
 release may each require another version, since they run on a release's files
 and beside no other: `relay-release-forms` requires the same one, and
-`relay-shape-linux-vm` the next, `v0.3.0-dev.6`.
+`relay-shape-linux-vm` a later one, `v0.3.0-dev.7`.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
