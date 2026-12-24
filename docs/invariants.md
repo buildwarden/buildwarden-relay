@@ -251,16 +251,16 @@ confirm one by building it again; none is released.
 `appliance/init` (`relay-init`) is the first process of the relay's VM. It
 does what the relay may not: it mounts the kernel's file systems, reads the
 image's modules and the kernel command line, writes kernel settings, opens
-sockets for DHCP and netlink, and starts one process, the relay. On the
-Hyper-V variant it also mounts the relay seed's CD read-only, reads one file
-of it, at most 4 KiB, and unmounts it before any link is up (docs/running.md,
-"The Hyper-V variant"). So the
+sockets for DHCP and netlink, and starts one process, the relay. So the
 filesystem and process bans, and relay-core's on sockets, do not hold it,
 and it is no relay code: no relay crate may depend on it, and it is in no
 form of the relay but the appliance. Everything else here holds it, since it
 runs as root before the firewall stands: it has no `unsafe`, returns its
 errors (a panic in PID 1 ends the kernel), lowers no lint, has no build
 script and adds no crate to the lock file.
+On the Hyper-V variant it also mounts the relay seed's CD read-only, reads
+one file of it, at most 4 KiB, and unmounts it before any link is up
+(docs/running.md, "The Hyper-V variant").
 
 | Check | Where |
 |---|---|
