@@ -123,8 +123,9 @@ const SOURCES: [(&str, bool, &str); 14] = [
 /// `unsafe-beside-adoption` and `unsafe-beside-packet-socket`, each `unsafe`
 /// block the scan allows, the frame socket's adoption and the packet
 /// socket's opening, has a second `unsafe` beside it in its own file, which
-/// must still be reported.
-const SOURCE_TREES: [(&str, &str, &str); 3] = [
+/// must still be reported. In `init-allow` the appliance's init, which may
+/// read files and start a process, does both and suppresses a lint.
+const SOURCE_TREES: [(&str, &str, &str); 4] = [
     (
         "core-moved",
         "crates/core/src/lib.rs",
@@ -139,6 +140,11 @@ const SOURCE_TREES: [(&str, &str, &str); 3] = [
         "unsafe-beside-packet-socket",
         sources::SITES[1].file,
         sources::UNSAFE,
+    ),
+    (
+        "init-allow",
+        "appliance/init/src/main.rs",
+        sources::SUPPRESSION,
     ),
 ];
 
@@ -156,7 +162,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 23] = [
+const PINS: [(&str, &str, &str); 24] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -224,6 +230,11 @@ const PINS: [(&str, &str, &str); 23] = [
         "tooling-dependency",
         "crates/a/Cargo.toml",
         "depends on lint-fixtures",
+    ),
+    (
+        "init-dependency",
+        "crates/a/Cargo.toml",
+        "depends on relay-init",
     ),
     ("build-script", "crates/a/build.rs", "a build script"),
     ("build-script", "crates/b/Cargo.toml", "`package.build`"),
@@ -481,7 +492,7 @@ fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
     };
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan_site(&text, core, sources::site(tree, &path))?;
+    let findings = sources::scan_file(tree, &path, &text, core)?;
     if findings.iter().any(|f| f.rule == rule) {
         Ok(())
     } else {

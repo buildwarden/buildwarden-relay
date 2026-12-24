@@ -48,22 +48,21 @@ pub fn run(root: &Path) -> Result {
     Ok(())
 }
 
-/// relay-native's debug build for each Linux musl target, linked by
-/// rust-lld on any host, so that what the conformance targets and the
-/// image run builds for both architectures.
+/// The debug builds of relay-native and of the appliance's init for each
+/// Linux musl target, linked by rust-lld on any host, so that what the
+/// conformance targets, the image and the appliance run builds for both
+/// architectures.
 fn musl(root: &Path) -> Result {
     for triple in MUSL {
-        let linker = format!(
-            "CARGO_TARGET_{}_LINKER",
-            triple.to_ascii_uppercase().replace('-', "_")
-        );
         Cmd::cargo(root)
-            .env(&linker, "rust-lld")
+            .env(&linker_variable(triple), "rust-lld")
             .args([
                 "build",
                 "--locked",
                 "-p",
                 "relay-native",
+                "-p",
+                "relay-init",
                 "--target",
                 triple,
             ])
@@ -71,6 +70,14 @@ fn musl(root: &Path) -> Result {
             .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
     }
     Ok(())
+}
+
+/// The variable that names cargo's linker for a target.
+pub fn linker_variable(triple: &str) -> String {
+    format!(
+        "CARGO_TARGET_{}_LINKER",
+        triple.to_ascii_uppercase().replace('-', "_")
+    )
 }
 
 /// The musl targets, as rust-toolchain.toml names them.

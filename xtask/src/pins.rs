@@ -269,10 +269,17 @@ struct Member {
     build_key: bool,
 }
 
+/// Where the appliance's init sits: the one member that is neither relay
+/// code nor tooling. It reads files and starts the relay, which relay code
+/// may not, so no relay crate depends on it; lint-sources reads its source
+/// for everything else (docs/invariants.md, "The appliance's init").
+pub const INIT: &str = "appliance/init";
+
 /// Whether a member may sit at dir: relay code under `crates/<name>`, where
-/// lint-sources reads it, or the tooling's own two members.
+/// lint-sources reads it, the appliance's init, or the tooling's own two
+/// members.
 fn member_dir_allowed(dir: &str) -> bool {
-    matches!(dir, "xtask" | "lint-fixtures")
+    matches!(dir, "xtask" | "lint-fixtures" | INIT)
         || dir
             .strip_prefix("crates/")
             .is_some_and(|name| !name.is_empty() && !name.contains('/'))
@@ -520,27 +527,30 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
     Ok(members)
 }
 
-/// No relay crate has a build script (Jeff, q3): neither a `build.rs` beside
-/// its Cargo.toml, which cargo runs unless told otherwise, nor a
-/// `package.build` key, which names one elsewhere or turns detection on or
-/// off. A build script runs code at build time and prints directives to
+/// No relay crate has a build script (Jeff, q3), and nor has the init:
+/// neither a `build.rs` beside its Cargo.toml, which cargo runs unless told
+/// otherwise, nor a `package.build` key, which names one elsewhere or turns
+/// detection on or off. A build script runs code at build time and prints directives to
 /// cargo; `cargo::rustc-env=CLIPPY_CONF_DIR=...` alone points clippy, for
 /// its crate, at a configuration without the bans. Adding one is a change to
 /// the relay's design.
 fn build_scripts(root: &Path, members: &[Member]) -> Vec<Problem> {
     let mut problems = Vec::new();
-    for member in members.iter().filter(|m| m.dir.starts_with("crates/")) {
+    for member in members
+        .iter()
+        .filter(|m| m.dir.starts_with("crates/") || m.dir == INIT)
+    {
         let script = format!("{}/build.rs", member.dir);
         if root.join(&script).exists() {
             problems.push(Problem {
                 file: script,
-                text: "is a build script in a relay crate, and cargo runs it: remove it; a build script can change what rustc or clippy enforces for its crate, so adding one is a change to the relay's design (docs/invariants.md)".into(),
+                text: "is a build script in a relay crate or the init, and cargo runs it: remove it; a build script can change what rustc or clippy enforces for its crate, so adding one is a change to the relay's design (docs/invariants.md)".into(),
             });
         }
         if member.build_key {
             problems.push(Problem {
                 file: format!("{}/Cargo.toml", member.dir),
-                text: "sets `package.build`: remove it; a relay crate has no build script, and adding one is a change to the relay's design (docs/invariants.md)".into(),
+                text: "sets `package.build`: remove it; neither a relay crate nor the init has a build script, and adding one is a change to the relay's design (docs/invariants.md)".into(),
             });
         }
     }
@@ -558,11 +568,10 @@ fn build_scripts(root: &Path, members: &[Member]) -> Vec<Problem> {
 /// crate elsewhere that takes a member's name has another version, and is
 /// found.
 ///
-/// And no relay crate depends on a member outside `crates/`, xtask or
-/// lint-fixtures: xtask is held to the lints but not to the filesystem and
-/// process bans, and lint-sources reads neither, so code a relay crate
-/// linked from one would escape them. Cargo.lock lists each package's
-/// dependencies by name, adding the version when the name is not unique and
+/// And no relay crate depends on a member outside `crates/`, xtask,
+/// lint-fixtures or the init: none is held to the filesystem and process
+/// bans, so code a relay crate linked from one would escape them. Cargo.lock
+/// lists each package's dependencies by name, adding the version when the name is not unique and
 /// the source when the pair is not: one without a source that names a
 /// tooling member's name, and its version if it gives one, is that member.
 fn lock_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
@@ -613,7 +622,7 @@ fn lock_packages(root: &Path, members: &[Member]) -> Result<Vec<Problem>> {
                 problems.push(Problem {
                     file: format!("{}/Cargo.toml", member.dir),
                     text: format!(
-                        "depends on {}, the workspace's {} member, which is not relay code: lint-sources does not read it and the filesystem and process bans do not hold it; remove the dependency, and put code the relay needs in a crate under crates/ (docs/invariants.md)",
+                        "depends on {}, the workspace's {} member, which is not relay code: the filesystem and process bans do not hold it; remove the dependency, and put code the relay needs in a crate under crates/ (docs/invariants.md)",
                         tooling.name, tooling.dir
                     ),
                 });
@@ -638,8 +647,8 @@ fn tooling_member<'a>(dependency: &str, members: &'a [Member]) -> Option<&'a Mem
 
 /// Clippy reads the first `.clippy.toml` or `clippy.toml` it finds from a
 /// member's directory up, so one nearer a member than the root's replaces it
-/// for that member, bans and all. Only the root's and xtask's may exist, and
-/// no `.clippy.toml`, which clippy reads first.
+/// for that member, bans and all. Only the root's, xtask's and the init's
+/// may exist, and no `.clippy.toml`, which clippy reads first.
 fn clippy_configs(root: &Path, members: &[Member]) -> Vec<Problem> {
     let mut dirs = std::collections::BTreeSet::from([String::new()]);
     for member in members {
@@ -652,6 +661,11 @@ fn clippy_configs(root: &Path, members: &[Member]) -> Vec<Problem> {
             }
         }
     }
+    let admitted = [
+        "clippy.toml",
+        "xtask/clippy.toml",
+        &format!("{INIT}/clippy.toml"),
+    ];
     let mut problems = Vec::new();
     for dir in dirs {
         for name in [".clippy.toml", "clippy.toml"] {
@@ -660,7 +674,7 @@ fn clippy_configs(root: &Path, members: &[Member]) -> Vec<Problem> {
             } else {
                 format!("{dir}/{name}")
             };
-            if root.join(&file).exists() && file != "clippy.toml" && file != "xtask/clippy.toml" {
+            if root.join(&file).exists() && !admitted.contains(&&file[..]) {
                 problems.push(Problem {
                     file,
                     text: "replaces the root clippy.toml, and its bans, for the members under it: remove it; an exception is a change to the relay's design (docs/invariants.md)".into(),

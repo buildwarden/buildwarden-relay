@@ -1,0 +1,20 @@
+[package]
+name = "relay-init"
+description = "PID 1 of the relay's appliance: loads the kernel's modules, sets the links and the firewall over netlink, and runs the relay."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Both are relay-native's already, so the init brings no crate of its own.
+# On another system the package builds with neither: the boot keys and the
+# DHCP messages, and their tests, need no kernel of Linux's.
+[target.'cfg(target_os = "linux")'.dependencies]
+# mount, finit_module, reboot and SO_BINDTODEVICE, with no `unsafe` here.
+nix = { version = "0.32.0", default-features = false, features = ["kmod", "mount", "reboot", "socket"] }
+netlink-sys = { version = "0.9.0", default-features = false }
+
+[lints]
+workspace = true

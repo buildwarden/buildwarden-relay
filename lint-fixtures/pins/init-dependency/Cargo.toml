@@ -1,0 +1,10 @@
+# A pin-check fixture: a relay crate depending on the appliance's init.
+[workspace]
+resolver = "3"
+members = ["crates/a", "appliance/init"]
+
+[workspace.package]
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

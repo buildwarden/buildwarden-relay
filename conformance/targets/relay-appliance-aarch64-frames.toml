@@ -1,0 +1,27 @@
+# relay-appliance-aarch64.toml on macOS (darwin), booted by qemu under HVF,
+# unprivileged: both NICs are datagram socket pairs to the harness's own
+# network stacks. The guest's Linux reads the build link's frames and the
+# relay serves its interface, which kernel_interface says: the cases for a
+# relay that reads the frames itself (GUEST-4 to GUEST-7) are not applicable,
+# and those for a relay on a kernel interface (GUEST-2, DNS over TCP) are.
+role = "relay"
+os = ["darwin"]
+launcher = "qemu"
+
+[qemu]
+binary = "qemu-system-aarch64"
+machine = "virt"
+kernel = "../../target/appliance/aarch64/vmlinuz"
+initrd = "../../target/appliance/aarch64/initramfs"
+memory_mib = 512
+append = "console=ttyAMA0 quiet panic=-1 warden.net=static warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = "relay .* started: mode vm, "
+
+[relay]
+mode = "vm"
+link = "frames"
+kernel_interface = true
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true

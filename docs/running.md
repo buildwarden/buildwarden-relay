@@ -169,11 +169,28 @@ They are joined with `; ` when there are several.
 ## The appliance
 
 The relay's Linux appliance for qemu (`appliance/`): a kernel and one
-initramfs per architecture, built by `cargo xtask appliance build` from the
-Alpine release `pins.toml` `[appliance]` names, to
-`target/appliance/<arch>/{vmlinuz,initramfs}`. qemu boots them directly:
-`q35` on x86_64, `virt` on aarch64. It has no disk; its init is a busybox
-script, PID 1, and relay-native is its one child.
+initramfs per architecture, built by `cargo xtask appliance build [-arch
+x86_64|aarch64]` from the Alpine release `pins.toml` `[appliance]` names, to
+`target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. qemu boots the
+first two directly, on Linux and on macOS alike: `q35` on x86_64, `virt` on aarch64. It has no disk, no
+shell and no program but two: its init (`appliance/init`), PID 1, and the
+static `relay`, the init's one child. Beside them the initramfs holds the
+kernel modules they need, `/lib/modules/load-order` and the empty
+directories `/dev`, `/proc` and `/sys`, and nothing else.
+
+CI keeps the image it built and checked as the artifact `appliance-<arch>`,
+and a Mac boots that one: it has no image to build (CONTRIBUTING.md, "The
+appliance").
+
+**`manifest.json`** says what the two files are. Every key is always there.
+`cargo xtask appliance check` holds the files to it before it boots them.
+
+| Key | Value |
+|---|---|
+| `arch` | `x86_64` or `aarch64` |
+| `distribution` | `name` and `release`: the Alpine release the kernel is from |
+| `kernel` | `file`, `size` and `sha256` of `vmlinuz`; the `package` and `version` of Alpine's kernel; its `source`, the netboot tarball's `url` and `sha256`, the kernel's `path` in it and that file's `path_sha256`; and `unpacked`, true where `vmlinuz` is the plain `Image` from inside that file (aarch64) and not the file itself |
+| `initramfs` | `file`, `size` and `sha256` of `initramfs`; its `directories`; and its `files`, each with its `path`, `size`, `sha256` and `origin`: `buildwarden-relay <version>, <directory>`, `linux-virt <version>, boot/modloop-virt`, or `written by the build` |
 
 **NICs**, in the order the hypervisor gives them:
 
@@ -193,12 +210,25 @@ missing or malformed one stops the boot.
 | `warden.nat_gw` | static: its gateway, a dotted quad |
 | `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
 
+`warden.net=dhcp` takes the address, the netmask and the router of a lease and
+does not renew it. It first waits, up to 20 s, until the link has a carrier
+and sends: the kernel drops a frame sent before that. Then it sends up to 10
+DISCOVERs, 2 s apart, then up to 3 REQUESTs, 2 s apart, of the first offer;
+when that server refuses or gives no answer, it goes on with the DISCOVERs.
+All are one transaction, so a server slower than 2 s is still heard. The boot
+stops after 20 s of asking with no server, and after 80 s at most with one
+that offers and never leases. A lease without a netmask or a router stops it
+too. The server must send its replies to the broadcast address, as the
+messages' broadcast flag asks: one sent to the offered address is not
+received.
+
 `warden.net=static` needs all three of its keys. `warden.dns`, and any other
 `warden.` key, is refused: the relay's resolvers are the claim's
 `upstream_dns`. The token is on the command line, as the Go relay's: visible
 in the host's process list and the guest's `/proc/cmdline` (BOOT-06).
 
-**Firewall**: the Go relay's rules, unchanged. Forwarded traffic is dropped
+**Firewall**: the Go relay's rules, unchanged, in nft's words in
+`appliance/firewall.nft`. Forwarded traffic is dropped
 but established; the build side's TCP 80 and 443 and DNS 53 are redirected
 to the relay; from the build side TCP 8301 and ICMP are dropped and 8300
 accepted; the upstream side is masqueraded, and on it only established
@@ -206,24 +236,32 @@ traffic (replies to the relay's own connections and their ICMP errors) and
 new TCP 8301, the claim, are accepted, and every other new flow is dropped,
 so from the upstream network the appliance answers nothing but its claim
 port, and that only until the claim (GUEST-57: another build's relay may
-share the upstream network). IPv6 is disabled.
+share the upstream network). IPv6 is disabled before a link is up.
 
-The rules run on one of two backends, chosen at boot by what the kernel
-offers, the newer first: iptables on nf_tables (`iptables-nft`) when the
-kernel's nf_tables modules load, legacy iptables (`iptables-legacy`)
-otherwise. The console says which, `init: firewall: nf_tables` or
-`init: firewall: legacy`, and names a backend left out and why
-(`init: no legacy backend: ...`). With neither, or when a rule fails, the
-boot stops and no relay starts. CI proves the nf_tables path; the legacy
-path is untested until a kernel with legacy xtables boots it (Alpine 3.25's
-has none). No conformance case checks the rules themselves yet: no
-specification rule says them.
+The init sends the rules to the kernel's nf_tables itself, in one
+transaction: all of them are in force or none is. When the kernel refuses
+one, the boot stops and no relay starts. `cargo xtask appliance
+check-firewall` holds the init's rules to the file and probes what they let
+through; no conformance case checks them, since no specification rule says
+them.
 
 **Console** (`ttyS0` on x86_64, `ttyAMA0` on aarch64): `init: <step>`
 lines, then the relay's own log (Log, above); last,
-`init: relay exited (<status>)`. A boot that stops says
-`init: stopped: <reason>`. Either way the VM then powers off: a relay that
-exits is not started again, and is never claimable again.
+`init: relay exited (<status>)`, a relay ended by a signal as 128 plus the
+signal. A boot that stops says `init: stopped: <reason>`. Either way the VM
+then powers off: a relay that exits is not started again, and is never
+claimable again. The reasons that are not a boot key's:
+
+| `init: stopped: ` | When |
+|---|---|
+| `loading <module>: <error>` | a kernel module does not load |
+| `no eth0 and eth1 after 10 s: ...` | the VM has fewer than two NICs |
+| `<what>: <error>` | a mount, a link, an address, a route or a kernel setting |
+| `eth1 is up and cannot send after 20 s: its carrier is <0 or 1> and its state <operstate>` | with `warden.net=dhcp`, the upstream link has no carrier: its other end is down |
+| `no DHCP lease on eth1 (warden.net=dhcp)` | no server gives a lease in 10 DISCOVERs |
+| `the DHCP lease on eth1 has no netmask`, `... no router` | the lease lacks one |
+| `firewall: <rule or chain>: <error>` | the kernel refuses the rules |
+| `cannot run /sbin/relay: <error>` | the relay does not start |
 
 ## The unikernel
 
