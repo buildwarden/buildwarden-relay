@@ -19,5 +19,3 @@ require (
 	golang.org/x/time v0.15.0 // indirect
 	gvisor.dev/gvisor v0.0.0-20260907062237-d1e35511e5a4 // indirect
 )
-
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6.0.20261224213719-fca57036a883
