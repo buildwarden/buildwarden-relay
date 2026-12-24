@@ -7,7 +7,7 @@ tool github.com/buildwarden/buildwarden-specs/relay-shape-linux-vm/cmd/bw-confor
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 // indirect
-	github.com/buildwarden/buildwarden-specs/relay-shape-linux-vm v0.0.0-20261224192834-08dd50ccb867 // indirect
+	github.com/buildwarden/buildwarden-specs/relay-shape-linux-vm v0.0.0-20261224201251-b88188346b1a // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
@@ -20,4 +20,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20260907062237-d1e35511e5a4 // indirect
 )
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5.0.20261224192834-08dd50ccb867
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5.0.20261224201251-b88188346b1a
