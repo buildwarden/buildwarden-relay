@@ -250,7 +250,8 @@ confirm one by building it again; none is released.
 
 `appliance/init` (`relay-init`) is the first process of the relay's VM. It
 does what the relay may not: it mounts the kernel's file systems, reads the
-image's modules and the kernel command line, writes kernel settings, opens
+image's modules, the kernel's log and the kernel command line, writes kernel
+settings, opens
 sockets for DHCP and netlink, and starts one process, the relay. So the
 filesystem and process bans, and relay-core's on sockets, do not hold it,
 and it is no relay code: no relay crate may depend on it, and it is in no
@@ -267,7 +268,8 @@ script and adds no crate to the lock file.
 | No build script | `cargo xtask check-pins` |
 | Its dependencies are the lock file's | `deny.toml`; `cargo xtask gate`'s cargo-deny step |
 | Its firewall is `appliance/firewall.nft`, as the kernel compiles both, and does what that file says (no fixture) | `cargo xtask appliance check-firewall`, in CI's `images` job |
-| A boot that cannot finish powers the VM off, and so does a relay that exits (no fixture) | `cargo xtask appliance check`, in CI's `images` and `appliance` jobs |
+| A boot that cannot finish powers the VM off, and so does a relay that exits, where the kernel has a power-off; on `x86_64` with none, the VM is reset instead (no fixture) | `cargo xtask appliance check`, in CI's `images` and `appliance` jobs |
+| Which of the two the kernel's log gives | `appliance/init/src/end.rs`'s tests, in `cargo xtask gate` |
 | It sends no IPv6, which no rule of the firewall is of (no fixture) | the same, by a capture of both links |
 | IPv6 is off before a link is up, and forwarding is on only once the firewall stands (no fixture) | `appliance/init/src/boot.rs`'s test of the order, in `cargo xtask gate` |
 

@@ -50,7 +50,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         manifest.json, whose sha256 it prints, and boot it
                         in qemu: a DHCP lease and the claim port, the stops
                         with no DHCP server and with no claim token, and the
-                        power off when the relay exits
+                        power off when the relay exits; on x86_64, the reset
+                        of a stop with no ACPI, so no power-off
   appliance check-vz    on a Mac with Apple silicon: hold aarch64's appliance
                         to its manifest.json and boot it under Apple's
                         Virtualization framework, on its NAT: a DHCP lease,
