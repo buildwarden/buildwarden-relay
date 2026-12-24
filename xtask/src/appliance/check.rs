@@ -101,7 +101,7 @@ pub(super) fn token_word() -> String {
 
 /// qemu's accelerator and how the check names it: the host's own where it
 /// opens, emulation otherwise.
-fn accelerator() -> (&'static str, &'static str) {
+pub(super) fn accelerator() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
         return ("hvf", "HVF");
     }
@@ -380,7 +380,7 @@ impl Vm {
 
     /// Waits until the console has `line` and the VM has powered off. A
     /// kernel that panics ends qemu too, so the console must have none.
-    fn stops(&self, line: &str) -> Result {
+    pub(super) fn stops(&self, line: &str) -> Result {
         self.says(line)?;
         let until = Instant::now() + PATIENCE;
         while !self.exited() {

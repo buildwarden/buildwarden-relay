@@ -23,9 +23,10 @@ use nix::mount::{MsFlags, mount};
 use nix::sys::reboot::{RebootMode, reboot};
 
 use crate::firewall;
-use crate::keys::{Given, Upstream};
+use crate::keys::{self, Given, Source, Upstream};
 use crate::lease::{self, Lease};
 use crate::links::{self, Links};
+use crate::seed;
 
 const BUILD_IF: &str = "eth0";
 const NAT_IF: &str = "eth1";
@@ -72,13 +73,21 @@ fn boot() -> Result<(Ipv4Addr, String), String> {
 
     let cmdline = std::fs::read_to_string("/proc/cmdline")
         .map_err(|e| format!("reading the kernel command line: {e}"))?;
-    let given = Given::read(&cmdline)?;
+    let (given, from) = match keys::source(&cmdline)? {
+        Source::CommandLine(given) => (given, ""),
+        // Hyper-V's: the seed is read, and its CD unmounted, here, before
+        // any link is up (crate::seed).
+        Source::Seed => (
+            Given::read_seed(&seed::read(&mut seed::Cdrom)?)?,
+            " from the relay seed",
+        ),
+    };
     let names = if given.names.is_empty() {
         "none".to_owned()
     } else {
         given.names.join(" ")
     };
-    say(&format!("keys: {names}"));
+    say(&format!("keys{from}: {names}"));
     let (upstream, token) = given.settle()?;
 
     nics()?;

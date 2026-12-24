@@ -46,11 +46,22 @@ const USAGE: &str = "usage: cargo xtask <command>
                         one given, from the Alpine release pins.toml
                         [appliance] names, to target/appliance/<arch>/
                         {vmlinuz,initramfs,manifest.json}
+  appliance build -platform hyperv [-arch x86_64]
+                        on Linux: the common x86_64 appliance, then its
+                        Hyper-V variant to target/appliance/x86_64-hyperv/
+                        {initramfs,BOOTX64.EFI,appliance.vhdx,manifest.json}:
+                        appliance/modules-hyperv's modules too, one UKI on
+                        pins.toml's systemd-efistub, on a fixed VHDX
   appliance check       hold the host architecture's appliance to its
                         manifest.json, whose sha256 it prints, and boot it
                         in qemu: a DHCP lease and the claim port, the stops
                         with no DHCP server and with no claim token, and the
                         power off when the relay exits
+  appliance check -platform hyperv
+                        on Linux, with qemu and OVMF: hold the Hyper-V
+                        variant to its manifest.json, read its disk back,
+                        and boot it under UEFI with no VMBus, to its stop at
+                        hv_utils and the power off
   appliance check-vz    on a Mac with Apple silicon: hold aarch64's appliance
                         to its manifest.json and boot it under Apple's
                         Virtualization framework, on its NAT: a DHCP lease,
@@ -61,7 +72,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         as the kernel compiles each, and what it lets
                         through; Linux, as root, with nft and ip
   appliance update      move pins.toml [appliance] to Alpine's latest
-                        stable release
+                        stable release, and x86_64's efistub to the newest
+                        build of systemd-efistub in its branch
   appliance check-update <base pins.toml> <head pins.toml> <changed files>
                         whether an update's whole diff is simple: a higher
                         point release of one stable branch, in
@@ -125,7 +137,15 @@ fn main() -> ExitCode {
         ["appliance", "build", "-arch", arch] if appliance::ARCHES.contains(arch) => {
             appliance::build(&root, Some(arch))
         }
+        ["appliance", "build", "-platform", "hyperv"] => appliance::hyperv::build(&root, None),
+        ["appliance", "build", "-platform", "hyperv", "-arch", arch]
+        | ["appliance", "build", "-arch", arch, "-platform", "hyperv"]
+            if appliance::ARCHES.contains(arch) =>
+        {
+            appliance::hyperv::build(&root, Some(arch))
+        }
         ["appliance", "check"] => appliance::check::run(&root),
+        ["appliance", "check", "-platform", "hyperv"] => appliance::hyperv::check(&root),
         ["appliance", "check-vz"] => appliance::check_vz::run(&root),
         ["appliance", "check-firewall"] => appliance::firewall::check(&root),
         ["appliance", "update"] => appliance::update(&root),

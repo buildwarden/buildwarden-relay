@@ -204,6 +204,49 @@ smoke set against the appliance of the host's architecture, on Linux, and `confo
 appliance that is not there: take CI's or run `cargo xtask appliance build`
 first.
 
+### The Hyper-V variant
+
+```sh
+cargo xtask appliance build -platform hyperv
+cargo xtask appliance check -platform hyperv
+```
+
+`appliance build -platform hyperv` (Linux, x86_64 alone: `-arch aarch64` is
+refused) builds the common x86_64 image, then its Hyper-V variant
+(docs/running.md, "The Hyper-V variant") from the same kernel, init and
+relay, with `appliance/modules-hyperv`'s modules too. It fetches the
+`systemd-efistub` package `pins.toml` `[appliance.x86_64]` `efistub` names,
+checks its sha256, takes its stub alone, and writes
+`target/appliance/x86_64-hyperv/{initramfs,BOOTX64.EFI,appliance.vhdx,manifest.json}`.
+It needs no tool beyond `appliance build`'s: xtask writes the UKI, the FAT32
+file system, the GPT and the fixed VHDX itself, with no time and no random
+identifier in them, so the same UKI gives the same disk. Alpine keeps only a
+package's newest build, so a pinned stub can stop resolving; the build then
+stops and names `cargo xtask appliance update`, which moves the stub with
+the release.
+
+`check -platform hyperv` (Linux, unprivileged, with `qemu-system-x86_64`
+and OVMF: `apt-get install ovmf`) holds the four files to the manifest,
+reads the disk back (one GPT partition, one file in its FAT, the UKI's
+command line, kernel and initramfs the manifest's), and boots the VHDX,
+read-only, under OVMF with no CD and no NIC. With no VMBus there the
+variant's first module cannot load, so it requires
+`init: stopped: loading hv_utils: <error>` and the power off: the firmware,
+the stub, the command line, the kernel and the init's start, on the
+variant's own initramfs. The relay seed's path is the init's unit tests'.
+
+CI's `appliance` job builds and checks the variant on its x86_64 leg, after
+the common image's artifact, and keeps it as the artifact
+`appliance-x86_64-hyperv`, of the run's head commit; the `images` job checks
+it on the merge with the trunk. windows-hyperv boots that artifact: it
+builds no image. Its `appliance.vhdx` is the hyperv driver's relay disk,
+`hyperv-relay-boot.vhdx`, with the stamp `WARDEN_LINK_CHANNEL=2` beside it:
+
+```sh
+run=$(gh run list -w ci.yml -c "$(git rev-parse HEAD)" -L 1 --json databaseId -q '.[0].databaseId')
+gh run download "$run" -n appliance-x86_64-hyperv -D target/appliance/x86_64-hyperv
+```
+
 ### Test tiers
 
 - **Smoke**, CI's `images` job on every pull request and trunk push,
@@ -230,8 +273,13 @@ first.
 
 `pins.toml` `[appliance]` pins one Alpine point release and its netboot
 tarball, only so that a release known to carry a critical CVE can be moved
-past surgically. `cargo xtask appliance update` moves them to Alpine's
-latest stable release, checking each new sha256 by download. `cargo xtask appliance check-update <base pins.toml>
+past surgically; on x86_64 also the branch's `systemd-efistub` package, of
+the Hyper-V variant. `cargo xtask appliance update` moves them to Alpine's
+latest stable release, checking each new sha256 by download, and the stub to
+its package's newest build in that release's branch, whose sha256 is its
+download's: Alpine's index gives none. A stub that moves with the release is
+part of a simple update; one that moves alone, or changes its sha256 at the
+same version, is not. `cargo xtask appliance check-update <base pins.toml>
 <head pins.toml> <changed files>` says whether an update's whole diff is
 simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
 release of the same stable branch, and the URL Alpine's layout gives it.

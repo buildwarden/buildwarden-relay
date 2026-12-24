@@ -11,6 +11,7 @@
 
 pub mod dhcp;
 pub mod keys;
+pub mod seed;
 
 #[cfg(target_os = "linux")]
 pub mod boot;
