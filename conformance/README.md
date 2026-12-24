@@ -8,12 +8,12 @@ and the one that checks a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `2f79d8a`, after `v0.2.0-dev.2`, with CLAIM-56 |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `2f79d8a`, after `v0.2.0-dev.1`, with the amended GUEST-46 |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `2f79d8a`, after `v0.2.0-dev.2` |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `2f79d8a`, after `v0.2.0-dev.1` |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `2f79d8a`, after `v0.2.0-dev.1` |
-| `relay-release-forms/` | the relay's release forms | buildwarden-specs `2f79d8a`, after `v0.1.0-dev.2` |
+| `relay-claim/` | the relay's claim | `v0.2.0-dev.3` |
+| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.2` |
+| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.3` |
+| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.2` |
+| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.2` |
+| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.3` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -21,10 +21,8 @@ no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
 All six require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.4`, which has no tag yet: until it is made, each module maps it
-to the head of buildwarden-specs#23, as below. So do `parity/driver` and
-`bench`: `cargo xtask check-pins` holds those two to the harness the pins
-require.
+`v0.3.0-dev.4`, and so do `parity/driver` and `bench`: `cargo xtask
+check-pins` holds those two to the harness the pins require.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -32,8 +30,7 @@ specifications' pull request instead, so that the new suites run in this
 repository's CI while the item is built and reviewed. The item lists the
 commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
-otherwise; now it holds the head of buildwarden-specs#23
-(`relay-refuses-self-dial`). Every module then names that one commit: each specification is
+otherwise. Every module then names that one commit: each specification is
 required at its pseudo-version, and the harness version the specification's
 `go.mod` requires, which has no tag yet either, is mapped by one `replace`
 line to the same harness at the same commit:

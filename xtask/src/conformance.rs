@@ -518,11 +518,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[
-    // buildwarden-specs#23 (relay-refuses-self-dial): `upstream_allow` and
-    // the private range the harness holds for its cases.
-    "2f79d8a8c432",
-];
+const INTERIM: &[&str] = &[];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
