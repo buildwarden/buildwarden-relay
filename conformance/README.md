@@ -8,12 +8,12 @@ and the one that checks a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `9c995e8`, after `v0.2.0-dev.4` |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `9c995e8`, after `v0.2.0-dev.3` |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `9c995e8`, after `v0.2.0-dev.4` |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `9c995e8`, after `v0.2.0-dev.3` |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `9c995e8`, after `v0.2.0-dev.3` |
-| `relay-release-forms/` | the relay's release forms | buildwarden-specs `9c995e8`, after `v0.1.0-dev.4` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `fca5703`, after `v0.2.0-dev.4` |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `fca5703`, after `v0.2.0-dev.3` |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `fca5703`, after `v0.2.0-dev.4` |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `fca5703`, after `v0.2.0-dev.3` |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `fca5703`, after `v0.2.0-dev.3` |
+| `relay-release-forms/` | the relay's release forms | buildwarden-specs `fca5703`, after `v0.1.0-dev.4` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -21,7 +21,7 @@ no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
 All six require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.6`, which has no tag yet: until it is made, each module maps it
+`v0.3.0-dev.7`, which has no tag yet: until it is made, each module maps it
 to the head of buildwarden-specs#26, as below. So do `parity/driver` and
 `bench`: `cargo xtask check-pins` holds those two to the harness the pins
 require.

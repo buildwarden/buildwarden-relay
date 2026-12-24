@@ -6,8 +6,8 @@ tool github.com/buildwarden/buildwarden-specs/collector-inputs/cmd/bw-conformanc
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/buildwarden/buildwarden-specs/collector-inputs v0.2.0-dev.3.0.20261224212121-9c995e831029 // indirect
-	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 // indirect
+	github.com/buildwarden/buildwarden-specs/collector-inputs v0.2.0-dev.3.0.20261224213719-fca57036a883 // indirect
+	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
@@ -20,4 +20,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20260907062237-d1e35511e5a4 // indirect
 )
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5.0.20261224212121-9c995e831029
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6.0.20261224213719-fca57036a883
