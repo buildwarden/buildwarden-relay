@@ -21,8 +21,7 @@ struct Compiled {
 }
 
 /// Cases clippy must fail on the host toolchain. lint-fixtures has the
-/// workspace's lints, as xtask does and as relay-native
-/// writes them out, so these cases test that table.
+/// workspace's lints, as xtask and relay-native do, so these cases test that table.
 const CLIPPY: [Compiled; 12] = [
     Compiled {
         feature: "unsafe-code",
@@ -96,21 +95,13 @@ const SOURCES: [(&str, bool, &str); 14] = [
 /// Source-scan cases on a tree, scanned as lint-sources scans the root: the
 /// directory under lint-fixtures/sources, the file in it that must be
 /// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
-/// so the scan must find it by its package name. In
-/// `unsafe-beside-adoption`, the one `unsafe` block the scan allows, the
-/// frame socket's adoption, has a second `unsafe` beside it in its own file,
-/// which must still be reported. In `init-allow` the appliance's init, which may
+/// so the scan must find it by its package name. In `init-allow` the appliance's init, which may
 /// read files and start a process, does both and suppresses a lint.
-const SOURCE_TREES: [(&str, &str, &str); 3] = [
+const SOURCE_TREES: [(&str, &str, &str); 2] = [
     (
         "core-moved",
         "crates/core/src/lib.rs",
         sources::FEATURE_GATE,
-    ),
-    (
-        "unsafe-beside-adoption",
-        sources::SITES[0].file,
-        sources::UNSAFE,
     ),
     (
         "init-allow",
@@ -133,7 +124,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 23] = [
+const PINS: [(&str, &str, &str); 22] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -180,11 +171,6 @@ const PINS: [(&str, &str, &str); 23] = [
         "core-lints",
         "crates/core/Cargo.toml",
         "is relay-core's, and has a `[lints]` table that differs",
-    ),
-    (
-        "native-lints",
-        "crates/native/Cargo.toml",
-        "is relay-native's, and has a `[lints]` table that differs",
     ),
     ("no-core", "Cargo.toml", "no member named relay-core"),
     (

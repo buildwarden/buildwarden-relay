@@ -4,7 +4,7 @@
 //! 10 s to connect, and TLS under the claim's roots with 10 s for the
 //! handshake (O3).
 //!
-//! With a build link (vm and host mode) every address inside it is refused,
+//! With a build link (vm mode) every address inside it is refused,
 //! the relay's own included, and every loopback, unspecified, private,
 //! link-local and cloud metadata address besides, but one that the claim's
 //! `upstream_allow` lists; in container mode nothing is (the driver's to

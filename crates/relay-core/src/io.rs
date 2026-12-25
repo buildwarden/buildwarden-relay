@@ -1,7 +1,7 @@
 //! What relay-core reads and writes through: byte streams and the dialer
-//! that opens them, datagrams, and a frame link's frames. relay-core opens no socket itself (design, Decision 9):
-//! the entry point gives it these, over the kernel's sockets on the host and
-//! over the relay's own stack on frames, and the tests give it memory.
+//! that opens them, and datagrams. relay-core opens no socket itself: the
+//! entry point gives it these over the kernel's sockets, and the tests give
+//! it memory.
 
 use std::future::Future;
 use std::io;
@@ -48,16 +48,6 @@ pub trait Datagrams: Send + Sync {
 pub trait DatagramDialer: Send + Sync {
     /// A fresh socket whose [`Datagrams::recv`] gives only what `to` sends.
     fn open(&self, to: SocketAddr) -> BoxFuture<'_, io::Result<Box<dyn Datagrams>>>;
-}
-
-/// A frame link (host mode's build link): one Ethernet frame per call, each
-/// way, as the datagrams of a frame socket carry them.
-pub trait Frames: Send + Sync {
-    /// The next frame.
-    fn recv(&self) -> BoxFuture<'_, io::Result<Vec<u8>>>;
-    /// Sends `frame`. A link that drops it for the moment, as a lossy link
-    /// would, answers `Ok`.
-    fn send<'a>(&'a self, frame: &'a [u8]) -> BoxFuture<'a, io::Result<()>>;
 }
 
 /// A TLS stream whose write ends once the stream under it has taken every

@@ -48,11 +48,6 @@ rustls = { version = "0.23.48", default-features = false, features = ["std", "tl
 rustls-graviola = { version = "0.4.6", default-features = false }
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
-# The frame path's TCP/IP stack (host mode):
-# IPv4 and TCP sockets with their wakers, under an Ethernet layer of the
-# frame path's own (ARP, framing); pure Rust, 0BSD. It
-# brings bitflags 1.3.2, the one crate deny.toml admits at a second version.
-smoltcp = { version = "0.14.0", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp", "async"] }
 # The runtime relay-core's tasks run on (design, Decision 9): no `net` (the
 # entry point owns the sockets), no `macros` (its attributes break
 # forbid(expect_used)), and no `fs` or `process` (deny.toml).

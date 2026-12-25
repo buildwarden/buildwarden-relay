@@ -12,7 +12,6 @@ replies it words itself. The seam specifications it is held to are
 ```
 relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
 relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-relay --mode=host --claim-addr=<address>:<port> --fd=<n>
 WARDEN_CLAIM_TOKEN=<token>
 ```
 
@@ -26,8 +25,6 @@ and refuses them, as below, and with good ones it refuses to run:
   - refuses a host name.
 - `--build-if` is a Linux interface name of 1 to 15 bytes, with no `/`, NUL or white space, and not `.` or `..`.
 - `WARDEN_CLAIM_TOKEN` must be non-empty, valid UTF-8, and of RFC 6750 b64token characters.
-- `--fd` is a decimal number from 3 to 2147483647, with no sign and no leading zero, taken in host mode only. 0, 1 and 2 are the launcher's streams and the relay's log.
-- `--build-if` is taken in vm and container mode only.
 - Only the `--name=value` form is accepted. Repeated, positional and unknown arguments are refused. There is no `--help` and no `--version`.
 - No other environment variable is read: no `RUST_LOG`, no `*_PROXY`, no `SSL_CERT_*`.
 
@@ -37,16 +34,12 @@ They go to stderr. Every problem is reported, each on its own line, then
 the usage block. The exit status is 2, and nothing is served.
 
 ```
-relay: --mode is missing: give --mode=container, --mode=host or --mode=vm
-relay: --mode=<v> is not a mode this binary runs: give container, host or vm
+relay: --mode is missing: give --mode=container or --mode=vm
+relay: --mode=<v> is not a mode this binary runs: give container or vm
 relay: --claim-addr is missing: give --claim-addr=<address>:<port>
 relay: --claim-addr=<v> is not <address>:<port> with a port from 1 to 65535
 relay: --build-if is missing: <mode> mode takes the build link's interface name
 relay: --build-if=<v> is not an interface name
-relay: --fd is taken in host mode only
-relay: --fd is missing: host mode takes the build link's frame descriptor
-relay: --fd=<v> is not a descriptor number from 3 to 2147483647
-relay: --build-if is taken in vm and container mode only
 relay: -mode is not an argument: write --mode=<value>
 relay: --mode is given twice
 relay: unknown argument "<arg>"
@@ -54,7 +47,6 @@ relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it
 relay: WARDEN_CLAIM_TOKEN is empty
 relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
 usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-       relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN
 ```
@@ -64,7 +56,7 @@ usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
 | Status | When |
 |---|---|
 | 2 | A launch refusal (FORM-29) |
-| 1 | The system is not Linux (`relay: runs on Linux only`); the claim listener cannot bind; host mode's frame socket fails while the relay serves, other than for the moment (`the frame socket fd <n> died: <error>: the relay stops`); vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 1 | The system is not Linux (`relay: runs on Linux only`); the claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
 | 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
 | 1 | SIGTERM or SIGINT otherwise, with the reason logged |
 
@@ -77,8 +69,7 @@ stdout carries nothing. stderr carries one event per line:
 level control.
 
 What is logged:
-- At start: the version (a release's, or `dev` for a build that is not one), mode, claim address and build interface, or in host mode `fd <n>`.
-- In host mode, the first time a frame is read: `build environment MAC <mac>`.
+- At start: the version (a release's, or `dev` for a build that is not one), mode, claim address and build interface.
 - Each claim refusal and its reason.
 - At the claim:
   - the collector (the tunnel, or the URL's host) and the capture mode;
@@ -99,30 +90,12 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 - The claim endpoint is TCP at `--claim-addr`, from start until the 200. Only the tunnel stays open after that.
 - Build-facing, on the relay's address only: 53/udp, 53/tcp, 80, 443 and 8300.
 - In vm mode with a `build_link`: 67/udp on `--build-if`.
-- In host mode, on the frame link alone and only from the claim; before it,
-  frames are read and dropped, and nothing is answered:
-  - ARP for the relay's address, and no other; the relay's MAC is
-    `02:bd:00:00:00:01`, and it announces its address by gratuitous ARP
-    reply, broadcast, every 500 ms for the first 60 s after the claim;
-  - TCP to any address and any port, served by the destination port alone:
-    443 TLS interception, 8300 the control plane, 53 DNS over TCP, every
-    other port (80 among them) the HTTP proxy;
-  - 53/udp at the relay's address, and 67/udp, the lease;
-  - ICMP echo, answered for any address, as smoltcp answers it;
-  - nothing else: no other UDP port or address, no IPv6, and no frame that
-    is neither ARP nor IPv4. The IP MTU is 1500.
-  Its frames go to the source MAC of the first frame read, and before one
-  is read to the broadcast address. It holds at most 256 TCP connections,
-  closing ones among them, each with 64 KiB of buffer each way; a SYN past
-  them is answered with a RST. A connection the relay has closed waits at
-  most 60 s for its peer to finish. A frame the socket cannot take for the
-  moment (`EAGAIN`, `ENOBUFS`) is dropped, as a lossy link drops it.
 - The environment gives the low ports, and `CAP_NET_ADMIN` in vm mode (FORM-36).
 
 ## Upstream
 
-In vm and host mode, whatever form the relay takes (the binary, the
-appliance), it answers `502 upstream unreachable` to a request
+In vm mode, whether as the binary or in the
+appliance, the relay answers `502 upstream unreachable` to a request
 for an address inside its build link, and for a loopback, unspecified,
 private (RFC 1918, RFC 4193) or link-local address, 169.254.169.254 or
 100.100.100.200 (GUEST-46). A name is refused when any address it resolves to
@@ -154,7 +127,6 @@ is its launcher's to bound.
 400 invalid claim: upstream_allow: [<i>] "<entry>" is inside the build_link
 400 claim refused: build_link: container mode does not take one
 400 claim refused: upstream_allow: container mode does not take one
-400 claim refused: build_link: host mode needs one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
 400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
 ```

@@ -1,7 +1,0 @@
-# A pin-check fixture: relay-native with `unsafe_code` at allow in its
-# written-out lints, where check-pins holds it at deny.
-[toolchains]
-host = "1.100.1"
-
-[tools]
-cargo-deny = "0.22.3"

@@ -38,9 +38,8 @@ bytes sent; at the end the build completes, and the whole ledger verifies.
 
 ## What may be compared
 
-Rows are grouped by the network stack on the build's side, which costs as much
-as the relay may: Linux's for a form whose build link is a kernel interface,
-the harness's in-process one for a frame link. Compare within a group.
+The build side of every row runs on Linux's network stack, which costs as much
+as the relay may, so any two rows compare.
 
 A VM has one CPU, a process all of the host's: the table says which. The
 harness, its origin and its TLS run on the same machine as the form, and

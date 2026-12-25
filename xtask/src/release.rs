@@ -40,12 +40,12 @@ const PLATFORMS: [Platform; 2] = [
     Platform {
         os: "linux",
         arch: "amd64",
-        modes: &["host", "container", "vm"],
+        modes: &["container", "vm"],
     },
     Platform {
         os: "linux",
         arch: "arm64",
-        modes: &["host", "container", "vm"],
+        modes: &["container", "vm"],
     },
 ];
 
@@ -483,9 +483,9 @@ fn manifest(version: &str, specs: &[String], binaries: &[Binary], images: &[Imag
 
 /// Runs each suite of [`RELEASE_SUITES`] on the release at `source`, a
 /// directory or, for a published one, its https base location. On Linux they
-/// start the host's binary in the harness's sandbox, which needs root or
-/// unprivileged user namespaces, and boot the host's image there, which needs
-/// root and qemu; elsewhere they report those cases not applicable, as they
+/// start the host's binary on this host's loopback with this command's
+/// privileges, which needs none, and boot the host's image in the harness's
+/// sandbox, which needs root and qemu; elsewhere they report those cases not applicable, as they
 /// do a shape's that the release does not carry.
 pub fn check(root: &Path, source: &str) -> Result {
     let source = if source.starts_with("https://") {
@@ -784,7 +784,7 @@ require (
     {
       "os": "linux",
       "arch": "amd64",
-      "modes": ["host", "container", "vm"],
+      "modes": ["container", "vm"],
       "file": {
         "name": "relay_linux_amd64",
         "size": 5,
@@ -794,7 +794,7 @@ require (
     {
       "os": "linux",
       "arch": "arm64",
-      "modes": ["host", "container", "vm"],
+      "modes": ["container", "vm"],
       "file": {
         "name": "relay_linux_arm64",
         "size": 3,

@@ -204,7 +204,8 @@ jobs:
 
   # The relay-release-forms and relay-shape-linux-vm suites on the assembled
   # files, as an operator runs them: they start the binary and boot the image
-  # of their host's architecture alone, so once on each.
+  # of their host's architecture alone, so once on each. The binary's start,
+  # container mode on loopback, needs neither root nor user namespaces.
   verify:
     needs: assemble
     strategy:
@@ -233,7 +234,7 @@ jobs:
       - run: sha256sum release/*
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }}
       - run: cargo build --locked -p xtask
-      # As root, which the boots need; it builds the two suites itself.
+      # As root, which the image's boots need; it builds the two suites itself.
       - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   publish:

@@ -397,9 +397,10 @@ its kernel, its initramfs or the binary of its architecture, and one whose
 `contents` file may be left out; `check` still finds the binary in the image.
 `check` needs Go, and runs the relay-release-forms and relay-shape-linux-vm
 suites on the directory, or on the https base location of a published release.
-On Linux it starts the host's binary in the harness's sandbox, which needs
-unprivileged user namespaces or root, and boots the image for the host's
-architecture, which needs root and qemu (`sudo apt-get install qemu-system-x86`,
+On Linux it runs the release's binary for the host's architecture on this
+host, with the check's own privileges, in container mode on loopback and never
+claimed, which needs neither root nor user namespaces; and it boots the image
+for that architecture, which needs root and qemu (`sudo apt-get install qemu-system-x86`,
 or `qemu-system-arm`). A release with no image has the second suite's cases
 reported not applicable. The directory is then a release: serve it over https,
 or point a launcher at it. If you give the image to others, its kernel's
@@ -432,7 +433,7 @@ compares, and how to move the Go relay's pin.
 
 ## The invariants
 
-Relay code uses no `unsafe` but at one named site, no filesystem, no spawned process, no build
+Relay code uses no `unsafe`, no filesystem, no spawned process, no build
 script, and only
 dependencies from crates.io that are locked, licensed and not banned.
 [`docs/invariants.md`](docs/invariants.md) lists each invariant and the check

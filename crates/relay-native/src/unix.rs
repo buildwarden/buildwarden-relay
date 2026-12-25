@@ -1,7 +1,5 @@
 //! The relay on Linux: its runtime, its sockets, its signals.
 
-mod frames;
-mod host;
 mod kernel;
 mod net;
 mod netlink;
@@ -39,21 +37,6 @@ fn keep_completion(services: &Services) {
 
 /// Serves the claim, then the build, until SIGTERM or SIGINT.
 pub fn serve(launch: args::Launch) -> ExitCode {
-    // Host mode's frame socket is adopted first, before any thread starts
-    // or the relay opens a descriptor (frames::adopt).
-    let socket = match launch.link {
-        args::BuildLink::Fd(fd) => match frames::open(fd) {
-            Ok(socket) => Some(socket),
-            Err(why) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "relay: --fd={fd} is not a datagram socket: host mode takes the build link's frame socket ({why})"
-                );
-                return ExitCode::FAILURE;
-            }
-        },
-        args::BuildLink::Interface(_) => None,
-    };
     // Before any other thread, so that every one has them blocked.
     stop_on_signal();
     // No core file: the relay's keys live in its memory.
@@ -68,7 +51,7 @@ pub fn serve(launch: args::Launch) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run(launch, socket))
+    runtime.block_on(run(launch))
 }
 
 /// Ends the process on SIGTERM or SIGINT, as PID 1 in a container too:
@@ -107,21 +90,18 @@ fn stop_status(ended: Result<(), String>) -> i32 {
     }
 }
 
-async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagram>) -> ExitCode {
-    let link = match &launch.link {
-        args::BuildLink::Interface(name) => format!("build interface {name}"),
-        args::BuildLink::Fd(fd) => format!("fd {fd}"),
-    };
+async fn run(launch: args::Launch) -> ExitCode {
     Stderr.event(
         Level::Info,
         &format!(
-            "relay {} started: mode {}, claim address {}, {link}",
+            "relay {} started: mode {}, claim address {}, build interface {}",
             relay_core::VERSION,
             launch.mode.name(),
             launch.claim_addr,
+            launch.build_if,
         ),
     );
-    let (mode, platform) = match platform_of(&launch, socket) {
+    let (mode, platform) = match platform_of(&launch) {
         Ok(chosen) => chosen,
         Err(why) => {
             let _ = writeln!(std::io::stderr(), "relay: {why}");
@@ -156,35 +136,17 @@ async fn run(launch: args::Launch, socket: Option<std::os::unix::net::UnixDatagr
 
 /// The claim mode and the platform of `launch`'s mode, or why the relay
 /// cannot start in it.
-fn platform_of(
-    launch: &args::Launch,
-    socket: Option<std::os::unix::net::UnixDatagram>,
-) -> Result<(Mode, Arc<dyn Platform>), String> {
-    match (launch.mode, &launch.link, socket) {
-        (args::Mode::Host, args::BuildLink::Fd(fd), Some(socket)) => {
-            let socket =
-                frames::Socket::new(socket).map_err(|e| format!("the frame socket: {e}"))?;
-            let (link, running) = relay_core::frames::Link::new(Arc::new(socket), Arc::new(Stderr));
-            // Read from now on, and dropped until the claim; a failure of
-            // the descriptor ends the relay (decision 11).
-            server().keep_serving(format!("the frame socket fd {fd}"), running);
-            Ok((Mode::Host, Arc::new(host::Host::new(link))))
-        }
-        (args::Mode::Container, args::BuildLink::Interface(name), _) => Ok((
+fn platform_of(launch: &args::Launch) -> Result<(Mode, Arc<dyn Platform>), String> {
+    let build_if = &launch.build_if;
+    Ok(match launch.mode {
+        args::Mode::Container => (
             Mode::Container,
             Arc::new(kernel::Container {
-                build_if: name.clone(),
+                build_if: build_if.clone(),
             }),
-        )),
-        (args::Mode::Vm, args::BuildLink::Interface(name), _) => {
-            Ok((Mode::Vm, Arc::new(vm::Vm::new(name)?)))
-        }
-        // args::parse gives each mode its own kind of link, so none gets here.
-        (mode, _, _) => Err(format!(
-            "--mode={} was started without the build link it takes",
-            mode.name()
-        )),
-    }
+        ),
+        args::Mode::Vm => (Mode::Vm, Arc::new(vm::Vm::new(build_if)?)),
+    })
 }
 
 #[cfg(test)]

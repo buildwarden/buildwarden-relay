@@ -38,9 +38,6 @@ pub enum Mode {
     Vm,
     /// The relay sits in a container the launcher addresses.
     Container,
-    /// The relay runs its own stack on a frame link, whose segment the
-    /// claim's `build_link` gives (CLAIM-39, FORM-28).
-    Host,
 }
 
 /// Why a claim is not taken: the reply's status and body follow from it.
@@ -255,9 +252,6 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
     }
     if mode == Mode::Container && !upstream_allow.is_empty() {
         return Err(refused("upstream_allow: container mode does not take one"));
-    }
-    if mode == Mode::Host && build_link.is_none() {
-        return Err(refused("build_link: host mode needs one"));
     }
 
     let environment = match environment {

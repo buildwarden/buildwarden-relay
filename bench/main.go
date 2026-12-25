@@ -28,7 +28,7 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
-// form is one row of the table: a form of the relay on one build link.
+// form is one row of the table: a form of the relay.
 type form struct {
 	name, target string
 	// vm says that the form is a VM, which has one CPU; any other form is a
@@ -36,23 +36,12 @@ type form struct {
 	vm bool
 }
 
-// group is the rows whose build side runs on one network stack. A number is
-// comparable within its group only.
-type group struct {
-	name  string
-	forms []form
-}
-
-var groups = []group{
-	{"Linux's stack (`ip`)", []form{
-		{"appliance", "conformance/targets/relay-appliance-x86_64.toml", true},
-		{"Rust relay, vm mode", "parity/targets/rust-vm.toml", false},
-		{"Go relay, vm mode", "parity/targets/go-vm.toml", false},
-	}},
-	{"The harness's stack (`frames`)", []form{
-		{"Rust relay, host mode", "parity/targets/rust-host.toml", false},
-		{"Go relay, host mode", "parity/targets/go-host.toml", false},
-	}},
+// forms are the rows. The build side of each is Linux's network stack, so
+// their numbers are comparable.
+var forms = []form{
+	{"appliance", "conformance/targets/relay-appliance-x86_64.toml", true},
+	{"Rust relay, vm mode", "parity/targets/rust-vm.toml", false},
+	{"Go relay, vm mode", "parity/targets/go-vm.toml", false},
 }
 
 // limit bounds one form's whole run: 24 transfers of up to 256 MiB.
@@ -95,19 +84,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	var b strings.Builder
 	b.WriteString(head)
-	for _, g := range groups {
-		rows := make([]row, 0, len(g.forms))
-		for _, f := range g.forms {
-			fmt.Fprintf(stderr, "bench: %s, %s\n", g.name, f.name)
-			results, err := drive(ctx, f.target)
-			if err != nil {
-				fmt.Fprintf(stderr, "bench: %s (%s): %v\n", f.name, f.target, err)
-				return 1
-			}
-			rows = append(rows, row{f, results})
+	rows := make([]row, 0, len(forms))
+	for _, f := range forms {
+		fmt.Fprintf(stderr, "bench: %s\n", f.name)
+		results, err := drive(ctx, f.target)
+		if err != nil {
+			fmt.Fprintf(stderr, "bench: %s (%s): %v\n", f.name, f.target, err)
+			return 1
 		}
-		b.WriteString(table(g.name, rows))
+		rows = append(rows, row{f, results})
 	}
+	b.WriteString(table(rows))
 	fmt.Fprint(stdout, b.String())
 	path := filepath.Join(*out, "throughput-"+time.Now().UTC().Format("20060102T150405Z")+".md")
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {

@@ -3,7 +3,7 @@
 //! values come out or every problem found, each a line for the standard
 //! error.
 //!
-//! Only `--<name>=<value>` is accepted. The modes are container, host and vm,
+//! Only `--<name>=<value>` is accepted. The modes are container and vm,
 //! and the values are read alike on every system, though the binary serves on
 //! Linux alone. No value is detected or defaulted.
 
@@ -15,16 +15,11 @@ use relay_core::claim::token;
 /// The usage block written after the refusals.
 pub const USAGE: &str =
     "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-       relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN";
 
 /// The modes the binary runs, as `--mode` takes them.
-const MODES: &[Mode] = &[Mode::Container, Mode::Host, Mode::Vm];
-
-/// The lowest descriptor `--fd` takes: 0, 1 and 2 are the launcher's
-/// streams and the relay's log.
-pub const MIN_FD: i32 = 3;
+const MODES: &[Mode] = &[Mode::Container, Mode::Vm];
 
 /// A relay mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,9 +28,6 @@ pub enum Mode {
     Vm,
     /// The relay sits in a container whose interface the launcher addresses.
     Container,
-    /// The relay is a process of the host and runs its own stack on the
-    /// build link's frames, which it reads from a descriptor.
-    Host,
 }
 
 impl Mode {
@@ -45,23 +37,12 @@ impl Mode {
         match self {
             Self::Vm => "vm",
             Self::Container => "container",
-            Self::Host => "host",
         }
     }
 
     fn named(name: &str) -> Option<Self> {
         MODES.iter().copied().find(|m| m.name() == name)
     }
-}
-
-/// Where the build link is: an interface (vm and container mode) or a
-/// frame socket's descriptor (host mode).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BuildLink {
-    /// `--build-if`: the build link's interface.
-    Interface(String),
-    /// `--fd`: the build link's frame socket.
-    Fd(i32),
 }
 
 /// The launch values, every one of them given and well formed.
@@ -71,14 +52,14 @@ pub struct Launch {
     pub mode: Mode,
     /// `--claim-addr`: where the claim endpoint listens.
     pub claim_addr: SocketAddr,
-    /// `--build-if` or `--fd`, as the mode takes.
-    pub link: BuildLink,
+    /// `--build-if`: the build link's interface.
+    pub build_if: String,
     /// `WARDEN_CLAIM_TOKEN`: the token the claim must carry.
     pub token: String,
 }
 
 /// The arguments the binary takes, in the order they are reported missing.
-const NAMES: [&str; 4] = ["mode", "claim-addr", "build-if", "fd"];
+const NAMES: [&str; 3] = ["mode", "claim-addr", "build-if"];
 
 /// Reads the launch values from `args`, the arguments after the program's
 /// name, and `token`, the value of `WARDEN_CLAIM_TOKEN` when it is set.
@@ -92,17 +73,10 @@ pub fn parse<I>(args: I, token: Option<OsString>) -> Result<Launch, Vec<String>>
 where
     I: IntoIterator<Item = OsString>,
 {
-    let args: Vec<OsString> = args.into_iter().collect();
-    // The mode decides which of --build-if and --fd an argument may be, so
-    // it is read first: the first --mode given, when it names a mode.
-    let mode_given = args
-        .iter()
-        .find_map(|a| a.to_str()?.strip_prefix("--mode="))
-        .and_then(Mode::named);
     let mut problems = Vec::new();
-    let mut given: [Option<String>; 4] = [None, None, None, None];
+    let mut given: [Option<String>; 3] = [None, None, None];
 
-    for arg in &args {
+    for arg in args {
         let Some(arg) = arg.to_str() else {
             problems.push(format!(
                 "relay: argument {:?} is not UTF-8",
@@ -122,12 +96,6 @@ where
             problems.push(format!("relay: unknown argument {arg:?}"));
             continue;
         };
-        if let Some(why) = not_taken(name, mode_given) {
-            if !problems.contains(&why) {
-                problems.push(why);
-            }
-            continue;
-        }
         let Some(value) = value else {
             problems.push(format!(
                 "relay: --{name} is not an argument: write --{name}=<value>"
@@ -141,45 +109,24 @@ where
         given[slot] = Some(value.to_owned());
     }
 
-    let [mode, claim_addr, build_if, fd] = given;
+    let [mode, claim_addr, build_if] = given;
     let mode = read_mode(mode.as_deref(), &mut problems);
     let claim_addr = read_claim_addr(claim_addr, &mut problems);
-    let link = if mode == Some(Mode::Host) {
-        read_fd(fd, &mut problems).map(BuildLink::Fd)
-    } else {
-        // With no mode, a value given is still checked.
-        if fd.is_some() {
-            let _ = read_fd(fd, &mut problems);
-        }
-        read_build_if(build_if, mode, &mut problems).map(BuildLink::Interface)
-    };
+    let build_if = read_build_if(build_if, mode, &mut problems);
     let token = token::read(token)
         .map_err(|why| problems.push(format!("relay: {why}")))
         .ok();
 
-    match (mode, claim_addr, link, token) {
-        (Some(mode), Some(claim_addr), Some(link), Some(token)) if problems.is_empty() => {
+    match (mode, claim_addr, build_if, token) {
+        (Some(mode), Some(claim_addr), Some(build_if), Some(token)) if problems.is_empty() => {
             Ok(Launch {
                 mode,
                 claim_addr,
-                link,
+                build_if,
                 token,
             })
         }
         _ => Err(problems),
-    }
-}
-
-/// Why `--<name>` is not an argument of `mode`, when it is not.
-fn not_taken(name: &str, mode: Option<Mode>) -> Option<String> {
-    match (name, mode) {
-        ("fd", Some(Mode::Vm | Mode::Container)) => {
-            Some("relay: --fd is taken in host mode only".to_owned())
-        }
-        ("build-if", Some(Mode::Host)) => {
-            Some("relay: --build-if is taken in vm and container mode only".to_owned())
-        }
-        _ => None,
     }
 }
 
@@ -195,7 +142,7 @@ fn single_dash(arg: &str) -> String {
     format!("relay: unknown argument {arg:?}")
 }
 
-/// The modes the binary runs, for a refusal: `container, host or vm`.
+/// The modes the binary runs, for a refusal: `container or vm`.
 fn listed(word: impl Fn(&str) -> String) -> String {
     let names: Vec<String> = MODES.iter().map(|m| word(m.name())).collect();
     match names.split_last() {
@@ -221,27 +168,6 @@ fn read_mode(value: Option<&str>, problems: &mut Vec<String>) -> Option<Mode> {
         ));
     }
     mode
-}
-
-/// `--fd`: a decimal number from [`MIN_FD`] to 2147483647, with no sign
-/// and no leading zero.
-fn read_fd(value: Option<String>, problems: &mut Vec<String>) -> Option<i32> {
-    let Some(value) = value else {
-        problems.push(
-            "relay: --fd is missing: host mode takes the build link's frame descriptor".to_owned(),
-        );
-        return None;
-    };
-    let fd = Some(value.as_str())
-        .filter(|v| v.bytes().all(|b| b.is_ascii_digit()) && !v.starts_with('0'))
-        .and_then(|v| v.parse::<i32>().ok())
-        .filter(|fd| *fd >= MIN_FD);
-    if fd.is_none() {
-        problems.push(format!(
-            "relay: --fd={value} is not a descriptor number from {MIN_FD} to 2147483647"
-        ));
-    }
-    fd
 }
 
 fn read_claim_addr(value: Option<String>, problems: &mut Vec<String>) -> Option<SocketAddr> {
@@ -322,76 +248,6 @@ mod tests {
     }
 
     const VM: [&str; 3] = ["--mode=vm", "--claim-addr=10.0.0.1:8301", "--build-if=eth1"];
-    const HOST: [&str; 3] = ["--mode=host", "--claim-addr=127.0.0.1:8301", "--fd=3"];
-
-    #[test]
-    fn accepts_host_mode() {
-        let launch = run(&HOST, Some("t0k3n")).expect("host refused");
-        assert_eq!(
-            launch,
-            Launch {
-                mode: Mode::Host,
-                claim_addr: "127.0.0.1:8301".parse().expect("address"),
-                link: BuildLink::Fd(3),
-                token: "t0k3n".to_owned(),
-            }
-        );
-    }
-
-    #[test]
-    fn descriptor_numbers() {
-        for (good, fd) in [("3", 3), ("10", 10), ("2147483647", i32::MAX)] {
-            let args = [
-                "--mode=host",
-                "--claim-addr=127.0.0.1:1",
-                &format!("--fd={good}"),
-            ];
-            assert_eq!(run(&args, Some("t")).expect(good).link, BuildLink::Fd(fd));
-        }
-        for bad in [
-            "",
-            "0",
-            "1",
-            "2",
-            "03",
-            "+3",
-            "-3",
-            "3x",
-            " 3",
-            "2147483648",
-            "0x3",
-        ] {
-            let args = [
-                "--mode=host",
-                "--claim-addr=127.0.0.1:1",
-                &format!("--fd={bad}"),
-            ];
-            assert_eq!(
-                problems(&args, Some("t")),
-                [format!(
-                    "relay: --fd={bad} is not a descriptor number from 3 to 2147483647"
-                )],
-                "{bad:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn host_mode_takes_fd_and_not_build_if() {
-        assert_eq!(
-            problems(&["--mode=host", "--claim-addr=127.0.0.1:1"], Some("t")),
-            ["relay: --fd is missing: host mode takes the build link's frame descriptor"]
-        );
-        let mut args = HOST.to_vec();
-        args.extend(["--build-if=eth1", "--build-if=eth2", "--fd=4"]);
-        assert_eq!(
-            problems(&args, Some("t")),
-            [
-                "relay: --build-if is taken in vm and container mode only",
-                "relay: --fd is given twice",
-            ]
-        );
-    }
 
     #[test]
     fn accepts_each_mode() {
@@ -401,7 +257,7 @@ mod tests {
             Launch {
                 mode: Mode::Vm,
                 claim_addr: "10.0.0.1:8301".parse().expect("address"),
-                link: BuildLink::Interface("eth1".to_owned()),
+                build_if: "eth1".to_owned(),
                 token: "t0k3n".to_owned(),
             }
         );
@@ -491,21 +347,35 @@ mod tests {
         let args = ["--mode=VM", "--claim-addr=10.0.0.1:1", "--build-if=eth1"];
         assert_eq!(
             problems(&args, Some("t")),
-            ["relay: --mode=VM is not a mode this binary runs: give container, host or vm"]
+            ["relay: --mode=VM is not a mode this binary runs: give container or vm"]
         );
         let args = ["--mode=", "--claim-addr=10.0.0.1:1", "--build-if=eth1"];
         assert_eq!(
             problems(&args, Some("t")),
-            ["relay: --mode= is not a mode this binary runs: give container, host or vm"]
+            ["relay: --mode= is not a mode this binary runs: give container or vm"]
+        );
+    }
+
+    // `--mode=host` and `--fd` were launch values until the binary lost them: a launcher that still gives them is told so and starts nothing.
+    #[test]
+    fn host_mode_and_its_descriptor_are_refused() {
+        assert_eq!(
+            problems(
+                &["--mode=host", "--claim-addr=127.0.0.1:1", "--fd=3"],
+                Some("t")
+            ),
+            [
+                "relay: unknown argument \"--fd=3\"",
+                "relay: --mode=host is not a mode this binary runs: give container or vm",
+            ]
         );
     }
 
     #[test]
-    fn usage_lists_the_three_modes() {
+    fn usage_lists_the_two_modes() {
         assert_eq!(
             USAGE,
             "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-       relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN"
         );
@@ -516,7 +386,7 @@ mod tests {
         assert_eq!(
             problems(&[], None),
             [
-                "relay: --mode is missing: give --mode=container, --mode=host or --mode=vm",
+                "relay: --mode is missing: give --mode=container or --mode=vm",
                 "relay: --claim-addr is missing: give --claim-addr=<address>:<port>",
                 "relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it",
             ]
@@ -544,7 +414,6 @@ mod tests {
             "--mode=vm",
             "--build-if",
             "--fd=3",
-            "--fd=4",
             "--help",
             "--version",
             "positional",
@@ -557,7 +426,7 @@ mod tests {
                 "relay: -claim-addr is not an argument: write --claim-addr=<value>",
                 "relay: --mode is given twice",
                 "relay: --build-if is not an argument: write --build-if=<value>",
-                "relay: --fd is taken in host mode only",
+                "relay: unknown argument \"--fd=3\"",
                 "relay: unknown argument \"--help\"",
                 "relay: unknown argument \"--version\"",
                 "relay: unknown argument \"positional\"",
@@ -569,12 +438,12 @@ mod tests {
     #[test]
     fn tokens() {
         assert_eq!(
-            problems(&HOST, Some("")),
+            problems(&VM, Some("")),
             ["relay: WARDEN_CLAIM_TOKEN is empty"]
         );
         for bad in ["a b", "=", "a=b", "tok\u{e9}n", "a,b", "a\nb"] {
             assert_eq!(
-                problems(&HOST, Some(bad)),
+                problems(&VM, Some(bad)),
                 ["relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not"],
                 "{bad:?}"
             );
@@ -587,7 +456,7 @@ mod tests {
         use std::os::unix::ffi::OsStringExt;
         let bad = OsString::from_vec(vec![b'-', b'-', 0xff]);
         let token = OsString::from_vec(vec![b't', 0xff]);
-        let args = HOST.iter().map(OsString::from).chain([bad]);
+        let args = VM.iter().map(OsString::from).chain([bad]);
         assert_eq!(
             parse(args, Some(token)).expect_err("accepted"),
             [

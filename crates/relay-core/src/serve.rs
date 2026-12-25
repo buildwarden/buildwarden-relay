@@ -1,13 +1,10 @@
-//! What every entry point serves the build with, whatever its sockets: the
-//! build-facing ports' servers, each for the relay's life (a listener that
-//! dies ends the relay with status 1), and a claimed frame link's.
+//! What the build is served with: the build-facing ports' servers, each for
+//! the relay's life (a listener that dies ends the relay with status 1).
 
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::claim::BuildLink;
-use crate::frames::Link;
 use crate::io::{BoxFuture, BoxStream, Datagrams, Listener};
 use crate::log::{Level, Log};
 use crate::proxy::Conn;
@@ -19,8 +16,7 @@ pub const PAUSE: Duration = Duration::from_millis(100);
 
 /// The build-facing ports, each with what the log calls it.
 pub struct Ports {
-    /// The proxy's connections (port 80, or every port but 443, 8300 and
-    /// 53 on a frame link).
+    /// Port 80's: the proxy's connections.
     pub proxy: (String, Box<dyn Listener>),
     /// Port 443's.
     pub intercept: (String, Box<dyn Listener>),
@@ -140,35 +136,6 @@ impl Server {
         });
         let (name, socket) = ports.dns_udp;
         self.keep_serving(name, Arc::clone(&services.dns).serve_udp(socket, relay));
-    }
-
-    /// Claims the frame link `frames` for `link` and serves the build on it:
-    /// the lease (GUEST-7), before the claim is answered (CLAIM-37), and
-    /// every port (GUEST-6).
-    ///
-    /// # Errors
-    ///
-    /// Why the link cannot be claimed.
-    pub fn serve_frames(
-        &self,
-        services: &Services,
-        frames: &Link,
-        link: BuildLink,
-    ) -> Result<(), String> {
-        let ports = frames.claim(link)?;
-        let on = |port: &str| format!("the frame link's port {port}");
-        self.keep_serving(on("67/udp"), crate::dhcp::serve(ports.lease, link));
-        self.serve_on(
-            services,
-            Ports {
-                proxy: (on("80 and every other"), ports.proxy),
-                intercept: (on("443"), ports.intercept),
-                control: (on("8300"), ports.control),
-                dns_tcp: (on("53/tcp"), ports.dns_tcp),
-                dns_udp: (on("53/udp"), ports.dns),
-            },
-        );
-        Ok(())
     }
 }
 

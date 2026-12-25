@@ -120,7 +120,7 @@ fn refused(egress: &Egress, addr: &str) -> Option<Refused> {
     egress.refuses(addr.parse().unwrap())
 }
 
-/// The rule of every relay with a build link, vm and host mode alike. A
+/// The rule of a relay with a build link, vm mode's. A
 /// vm-mode relay carried private addresses until this rule was its own too
 /// (GUEST-46 as relay-refuses-self-dial amends it).
 #[test]

@@ -18,37 +18,17 @@ relay-core = { path = "../relay-core" }
 # Linux alone: elsewhere the binary refuses to run.
 [target.'cfg(target_os = "linux")'.dependencies]
 # The entry point owns the sockets (design, Decision 9): a multi-threaded
-# runtime with `net` and `time`; `net` brings AsyncFd, which host mode's
-# frame socket is waited on through.
+# runtime with `net` and `time`.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util"] }
 # An interface's addresses (container mode, CLAIM-54), RLIMIT_CORE, SIGTERM
 # and SIGINT waited for on a thread of their own (tokio's `signal` would
-# bring a second windows-sys), and host mode's frame socket: its type
-# checked and its datagrams read and written by descriptor number.
+# bring a second windows-sys), and the lease's socket bound to its
+# interface.
 nix = { version = "0.32.0", default-features = false, features = ["net", "resource", "signal", "socket"] }
 # vm mode's build interface: its addresses and routes over route netlink.
 netlink-packet-route = { version = "0.34.0", default-features = false }
 netlink-packet-core = { version = "0.9.0", default-features = false }
 netlink-sys = { version = "0.9.0", default-features = false }
 
-# The workspace's lints, written out with `unsafe_code` at "deny", not
-# "forbid": relay-native makes the relay's one `unsafe` call, the adoption
-# of host mode's frame socket, allowed at its one site (Jeff,
-# m3-relay-host-mode q3). `cargo xtask check-pins` holds this table to
-# Cargo.toml's [workspace.lints] with that one change, and `cargo xtask
-# lint-sources` fails on any other `unsafe` or `allow(unsafe_code)`
-# (docs/invariants.md, "No `unsafe`").
-[lints.rust]
-unsafe_code = "deny"
-
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = -1 }
-disallowed_types = "deny"
-disallowed_methods = "deny"
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
+[lints]
+workspace = true

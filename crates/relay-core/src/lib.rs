@@ -30,9 +30,7 @@
 //! - [`serve`]: the servers of the build-facing ports, over any listeners;
 //! - [`start`]: the start with a claim, over the entry point's platform;
 //! - [`upstream`]: the proxy's way upstream, under the egress rule and the
-//!   claim's roots;
-//! - [`frames`]: the frame path, the relay's own TCP/IP stack on a frame
-//!   link (host mode).
+//!   claim's roots.
 
 #![forbid(unsafe_code)]
 
@@ -53,7 +51,6 @@ pub mod collector;
 pub mod control;
 pub mod dhcp;
 pub mod dns;
-pub mod frames;
 pub mod guest;
 pub mod hex;
 pub mod http;

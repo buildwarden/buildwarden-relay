@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -65,8 +64,6 @@ type result []float64
 var (
 	resolverAddr = netip.MustParseAddr("192.0.2.53")
 	originAddr   = netip.MustParseAddr("192.0.2.80")
-	// guestMAC is the build environment's MAC address on a frame link.
-	guestMAC = net.HardwareAddr{0x02, 0, 0, 0, 0x0c, 0x03}
 )
 
 const (
@@ -220,7 +217,7 @@ func workload(t *runner.T) []result {
 	ctx := t.Context()
 	d := t.Declared()
 	if d.BuildLink == nil {
-		t.Fatalf("the target declares no build_link: the workload claims a vm-mode or host-mode relay")
+		t.Fatalf("the target declares no build_link: the workload claims a vm-mode relay")
 	}
 	up, err := upstream.Start(ctx, t.Network(attach.Upstream), upstream.World{
 		Resolvers: []netip.Addr{resolverAddr},
@@ -253,22 +250,11 @@ func workload(t *runner.T) []result {
 	}
 	b := &build{relay: netip.MustParseAddr(d.BuildLink.Relay), roots: x509.NewCertPool()}
 	b.roots.AddCert(ca)
-	if d.Link == buildenv.Frames {
-		// The instance's Stop closes the link, and the stack on it.
-		link, ferr := in.Frames()
-		if ferr != nil {
-			t.Fatalf("the relay's frame link: %v", ferr)
-		}
-		b.env, err = buildenv.Start(ctx, buildenv.Config{Link: buildenv.Frames, Frames: link, MAC: guestMAC})
-	} else {
-		b.env, err = buildenv.Start(ctx, buildenv.Config{Link: buildenv.IP, Network: t.Network(attach.Build), Relay: b.relay})
-	}
+	b.env, err = buildenv.Start(ctx, buildenv.Config{Link: buildenv.IP, Network: t.Network(attach.Build), Relay: b.relay})
 	if err != nil {
 		t.Fatalf("the build environment: %v", err)
 	}
-	if d.Link != buildenv.Frames {
-		t.Cleanup(func() { _ = b.env.Close() })
-	}
+	t.Cleanup(func() { _ = b.env.Close() })
 	if err := b.env.Ready(ctx); err != nil {
 		t.Fatalf("the relay's build side: %v", err)
 	}

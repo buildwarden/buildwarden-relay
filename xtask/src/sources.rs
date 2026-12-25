@@ -8,11 +8,7 @@
 //! Cargo.toml names that package, wherever it sits), on an `allow` or
 //! `expect` of a lint the workspace holds, and on a cfg that hides code from
 //! clippy. There is no suppression: an exception is a change to the relay's
-//! design. The one exception there is, host mode's adoption of its frame
-//! socket (Jeff, m3-relay-host-mode q3), is one `unsafe` block
-//! and one `allow(unsafe_code)` in one file, [`SITES`]: the block must hold
-//! what is written there and nothing else, and a second of either, or either
-//! anywhere else, is reported.
+//! design.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,20 +52,6 @@ const CORE_BANNED: [(&[&str], &str); 4] = [
 pub const UNSAFE: &str = "unsafe";
 pub const FEATURE_GATE: &str = "#![feature]";
 pub const SUPPRESSION: &str = "lint suppression";
-
-/// A file that may hold one `unsafe` block and one `allow(unsafe_code)` over
-/// it, and all the block may hold.
-pub struct Site {
-    /// The file, from the root.
-    pub file: &'static str,
-    block: &'static str,
-}
-
-/// The file with an `unsafe` site: the frame socket's adoption.
-pub const SITES: [Site; 1] = [Site {
-    file: "crates/relay-native/src/unix/frames.rs",
-    block: "OwnedFd::from_raw_fd(fd)",
-}];
 
 /// The lints an `allow` or `expect` may not name in relay code: every clippy
 /// lint, `unsafe_code`, and `warnings`, which would silence what
@@ -146,23 +128,16 @@ pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
 }
 
 /// Scans the file at `path` under `root`, one of [`files`], as what it is:
-/// relay-core's, one with a site of [`SITES`], or the init's, which may name
+/// relay-core's or the init's, which may name
 /// the filesystem, processes and sockets and is held to the rest, the
 /// feature gate included.
 pub fn scan_file(root: &Path, path: &Path, text: &str, core: bool) -> Result<Vec<Finding>> {
     let init = path.starts_with(root.join(pins::INIT));
-    let mut findings = scan_site(text, core || init, site(root, path))?;
+    let mut findings = scan(text, core || init)?;
     if init {
         findings.retain(|f| [UNSAFE, FEATURE_GATE, SUPPRESSION].contains(&f.rule));
     }
     Ok(findings)
-}
-
-/// The [`SITES`] entry of `path`, under `root`, if it has one.
-#[must_use]
-pub fn site(root: &Path, path: &Path) -> Option<&'static Site> {
-    let file = path.strip_prefix(root).ok()?;
-    SITES.iter().find(|site| file == Path::new(site.file))
 }
 
 /// Whether the crate at dir is `pins::CORE`: its Cargo.toml's package name.
@@ -216,49 +191,14 @@ struct Tokens {
     paths: Vec<Written>,
     imports: Vec<Import>,
     findings: Vec<Finding>,
-    /// The file's entry in [`SITES`].
-    site: Option<&'static Site>,
-    /// The lines of the site's `unsafe` block, and of an
-    /// `allow(unsafe_code)`, in a file of [`SITES`]: one of each is allowed.
-    site_blocks: Vec<usize>,
-    site_allows: Vec<usize>,
 }
 
 /// Scans one file's source. `core` is whether it is relay-core's, where a
 /// feature gate and the sockets are forbidden too.
 pub fn scan(source: &str, core: bool) -> Result<Vec<Finding>> {
-    scan_site(source, core, None)
-}
-
-/// Scans one file's source; `site` is its entry in [`SITES`], with which one
-/// such block and one `allow(unsafe_code)` are allowed.
-pub fn scan_site(source: &str, core: bool, site: Option<&'static Site>) -> Result<Vec<Finding>> {
     let stream = TokenStream::from_str(source).map_err(|e| format!("does not tokenize: {e}"))?;
-    let mut tokens = Tokens {
-        site,
-        ..Tokens::default()
-    };
+    let mut tokens = Tokens::default();
     walk(stream, core, &mut tokens);
-    // One of each, and the allow only beside the block.
-    if tokens.site_blocks.len() > 1 {
-        for &line in &tokens.site_blocks {
-            tokens.findings.push(Finding {
-                line,
-                rule: UNSAFE,
-                text: "unsafe".into(),
-            });
-        }
-    }
-    if tokens.site_allows.len() > 1 || tokens.site_blocks.len() != 1 {
-        for &line in &tokens.site_allows {
-            tokens.findings.push(Finding {
-                line,
-                rule: SUPPRESSION,
-                text: "allow(unsafe_code)".into(),
-            });
-        }
-    }
-
     // What each name a `use` binds stands for, so that `process::Command`
     // after `use std::process;` is read as `std::process::Command`. Scopes
     // are not told apart: a name bound anywhere in the file counts.
@@ -414,11 +354,6 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
             });
         }
         if let Some(text) = suppression(&trees, i) {
-            if out.site.is_some() && text == "allow(unsafe_code)" {
-                out.site_allows.push(line(tree));
-                i += 1;
-                continue;
-            }
             out.findings.push(Finding {
                 line: line(tree),
                 rule: SUPPRESSION,
@@ -426,14 +361,6 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
             });
         }
         if matches!(tree, TokenTree::Ident(i) if i == "unsafe") {
-            if out
-                .site
-                .is_some_and(|site| is_block(trees.get(i + 1), site.block))
-            {
-                out.site_blocks.push(line(tree));
-                i += 1;
-                continue;
-            }
             out.findings.push(Finding {
                 line: line(tree),
                 rule: UNSAFE,
@@ -470,17 +397,6 @@ fn walk(stream: TokenStream, core: bool, out: &mut Tokens) {
             None => i += 1,
         }
     }
-}
-
-/// Whether `tree` is a block that holds `source`, token for token, and
-/// nothing else.
-fn is_block(tree: Option<&TokenTree>, source: &str) -> bool {
-    let Some(TokenTree::Group(block)) = tree else {
-        return false;
-    };
-    block.delimiter() == Delimiter::Brace
-        && TokenStream::from_str(source)
-            .is_ok_and(|want| want.to_string() == block.stream().to_string())
 }
 
 /// Whether an inner attribute enables a feature gate: `feature(...)`, at its
@@ -683,70 +599,6 @@ mod tests {
             some_macro! { smol::fs::read(x) }
         ";
         assert_eq!(rules(source), vec!["tokio::process", "smol::fs"]);
-    }
-
-    /// What the scan reports for `source` in the first file of [`SITES`].
-    fn adoption_rules(source: &str) -> Vec<&'static str> {
-        scan_site(source, false, Some(&SITES[0]))
-            .unwrap()
-            .into_iter()
-            .map(|f| f.rule)
-            .collect()
-    }
-
-    const ADOPT: &str = "#[allow(unsafe_code)] fn adopt(fd: RawFd) -> OwnedFd { unsafe { OwnedFd::from_raw_fd(fd) } }";
-
-    #[test]
-    fn the_adoption_is_allowed_once_in_its_file_alone() {
-        assert_eq!(adoption_rules(ADOPT), Vec::<&str>::new());
-        // Anywhere else, it is reported.
-        assert_eq!(rules(ADOPT), vec![SUPPRESSION, UNSAFE]);
-        // A second one, in its file.
-        assert_eq!(
-            adoption_rules(&format!("{ADOPT}\n{}", ADOPT.replace("adopt", "again"))),
-            vec![SUPPRESSION, UNSAFE, SUPPRESSION, UNSAFE]
-        );
-        // Another unsafe beside it, or a block that holds more.
-        assert_eq!(
-            adoption_rules(&format!("{ADOPT}\nfn f() {{ unsafe {{ g() }} }}")),
-            vec![UNSAFE]
-        );
-        assert_eq!(
-            adoption_rules(
-                "#[allow(unsafe_code)] fn adopt(fd: RawFd) -> OwnedFd { unsafe { g(); OwnedFd::from_raw_fd(fd) } }"
-            ),
-            vec![SUPPRESSION, UNSAFE]
-        );
-        // An allow with no adoption.
-        assert_eq!(
-            adoption_rules("#[allow(unsafe_code)] fn f() {}"),
-            vec![SUPPRESSION]
-        );
-    }
-
-    #[test]
-    fn each_site_is_allowed_its_own_block_and_not_another_s() {
-        for (i, site) in SITES.iter().enumerate() {
-            for (j, other) in SITES.iter().enumerate() {
-                let source = format!(
-                    "#[allow(unsafe_code)] fn f() {{ unsafe {{ {} }} }}",
-                    other.block
-                );
-                let found = scan_site(&source, false, Some(site)).unwrap();
-                assert_eq!(found.is_empty(), i == j, "{}: {source}", site.file);
-            }
-        }
-    }
-
-    #[test]
-    fn a_site_s_file_is_named_by_its_path_under_the_root() {
-        let root = Path::new("/r");
-        for expected in &SITES {
-            let found = site(root, &root.join(expected.file)).unwrap();
-            assert_eq!(found.file, expected.file);
-        }
-        assert!(site(root, &root.join("crates/relay-native/src/unix.rs")).is_none());
-        assert!(site(root, Path::new(SITES[0].file)).is_none());
     }
 
     #[test]

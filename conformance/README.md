@@ -13,18 +13,19 @@ and the two that check a relay's release:
 | `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.5` |
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
-| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
-| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
+| `relay-release-forms/` | the relay's release forms | buildwarden-specs#30's head, for `v0.1.0-dev.6` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | the same, for `v0.1.0-dev.3` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-All seven require the harness, buildwarden-specs' `conformance`, at
+The five of a relay require the harness, buildwarden-specs' `conformance`, at
 `v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
-The two of a release may each require another version, since they run on a
+The two of a release require it at the same pull request's head, for
+`v0.3.0-dev.8`: they may each require another version, since they run on a
 release's files and beside no other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed

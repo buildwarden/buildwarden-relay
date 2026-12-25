@@ -475,7 +475,6 @@ fn refuses_what_the_mode_cannot_apply() {
         read(&link, Mode::Container, true).unwrap_err().to_string(),
         "claim refused: build_link: container mode does not take one"
     );
-    assert!(read(&link, Mode::Host, true).is_ok());
     // A container-mode relay refuses no address, so an exception would have
     // no effect there; a broken one is invalid in that mode too.
     assert_eq!(
@@ -497,16 +496,6 @@ fn refuses_what_the_mode_cannot_apply() {
         .unwrap_err()
         .to_string()
         .starts_with("invalid claim: upstream_allow: ")
-    );
-}
-
-#[test]
-fn host_mode_refuses_a_claim_without_a_build_link() {
-    let refused = read(&body(&base()), Mode::Host, true).unwrap_err();
-    assert_eq!(refused.status(), 400);
-    assert_eq!(
-        refused.to_string(),
-        "claim refused: build_link: host mode needs one"
     );
 }
 

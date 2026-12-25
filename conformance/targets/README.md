@@ -9,9 +9,6 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   process, with the build link the harness gives it.
 - `relay-container.toml`: the same binary in container mode, its address
   given by the launcher.
-- `relay-host.toml`: the same binary in host mode, in the harness's sandbox:
-  the harness hands it the frames link, a datagram socket, as its file
-  descriptor 3.
 - `relay-oci.toml`: the image `buildwarden-relay:conformance`, which holds
   only that binary, in container mode.
 - `relay-appliance-x86_64.toml`, `relay-appliance-aarch64.toml`: the
@@ -38,7 +35,7 @@ it runs on, its `launcher` and that launcher's table. buildwarden's
   build` fetches on Linux on x86_64; `reboot=k` has firecracker exit when the
   guest resets, as `-no-reboot` has qemu.
 
-The first four run the relay's own binary, which is for Linux only; a Mac
+The first three run the relay's own binary, which is for Linux only; a Mac
 (`darwin`) runs targets of an image alone.
 
 `cargo xtask conformance build` stages the binary and builds the image, where
