@@ -4,7 +4,7 @@ The seam specifications of
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)
 each ship a black-box conformance suite. This directory pins the five suites
 that run against a relay, the same five buildwarden runs against its Go relay,
-and the one that checks a relay's release:
+and the two that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
@@ -14,15 +14,18 @@ and the one that checks a relay's release:
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-All six require the harness, buildwarden-specs' `conformance`, at
+All seven require the harness, buildwarden-specs' `conformance`, at
 `v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
-check-pins` holds those two to the harness the pins require.
+check-pins` holds those two to the harness that the five of a relay require.
+The two of a release may each require another version, since they run on a
+release's files and beside no other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -30,9 +33,9 @@ specifications' pull request instead, so that the new suites run in this
 repository's CI while the item is built and reviewed. The item lists the
 commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
-otherwise. Every module then names that one commit: each specification is
+otherwise. Every module that needs an untagged version then names that one commit: its specification is
 required at its pseudo-version, and the harness version the specification's
-`go.mod` requires, which has no tag yet either, is mapped by one `replace`
+`go.mod` requires, when it has no tag yet either, is mapped by one `replace`
 line to the same harness at the same commit:
 
 ```
@@ -53,8 +56,8 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 
 `cargo xtask conformance` builds each command from its own module with
 `GOWORK=off`, so each carries the harness its own release names, then runs
-every suite but relay-release-forms, which `cargo xtask release check` runs on
-a release's files, against each target file in [`targets/`](targets/) whose `os`
+every suite but the two of a release, which `cargo xtask release check` runs on
+its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
 kernel links on Linux, under qemu or firecracker, by frame links on macOS,
 under qemu or Apple's Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`

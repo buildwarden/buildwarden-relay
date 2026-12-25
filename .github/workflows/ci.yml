@@ -143,6 +143,9 @@ jobs:
   # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
   # Before the smoke set, the appliance's own two checks: its boots by DHCP
   # and its stops, and its firewall's rules (CONTRIBUTING.md, "The appliance").
+  # Last, a release an operator makes of a build of their own, by
+  # CONTRIBUTING.md's recipe ("Releasing"), and the two suites of a release on
+  # it: another version, so another binary and another image than those above.
   # The full suites against them are qualification.yml's.
   # On a pull request it takes the merge with the trunk, as every job but
   # `appliance` does: ci-ok is then about the images the merge would give, the
@@ -154,14 +157,16 @@ jobs:
         include:
           - runner: ubuntu-24.04
             arch: x86_64
+            release: amd64
             qemu: qemu-system-x86
             unikernel: true
             hyperv: true
           - runner: ubuntu-24.04-arm
             arch: aarch64
+            release: arm64
             qemu: qemu-system-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,6 +212,20 @@ jobs:
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
+      - env:
+          RELAY_VERSION: 0.0.0+operator.ci
+          ARCH: ${{ matrix.arch }}
+          RELEASE: ${{ matrix.release }}
+        run: |
+          cargo xtask appliance build
+          mkdir release
+          cp "target/$ARCH-unknown-linux-musl/release/relay" "release/relay_linux_$RELEASE"
+          cp "target/appliance/$ARCH/vmlinuz" "release/linux-vm_${RELEASE}_kernel"
+          cp "target/appliance/$ARCH/initramfs" "release/linux-vm_${RELEASE}_initramfs"
+          cp "target/appliance/$ARCH/manifest.json" "release/linux-vm_${RELEASE}_contents.json"
+          cargo xtask release manifest release
+      # As root, which the boots need; it builds the two suites itself.
+      - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   # The appliance another platform boots as it is (CONTRIBUTING.md, "The
   # appliance"), built, checked and kept as the artifact appliance-<arch>. On a
@@ -304,8 +323,9 @@ jobs:
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask parity run
 
-  # The forks' tags still name the commits pins.toml gives, and hermit-rs
-  # still pins the Hermit channel: weekly, and on demand.
+  # The forks' tags still name the commits pins.toml gives, hermit-rs still
+  # pins the Hermit channel, and the source of the appliance's kernel is where
+  # a release links it: weekly, and on demand.
   pins-online:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

@@ -23,8 +23,8 @@
 //! named, and `conformance run -smoke` the smoke set ([`SMOKE`]) against
 //! the images of the host's architecture; either refuses an image that is
 //! not built. `conformance` alone does both `build` and `run`. The
-//! relay-release-forms suite checks a release, not a running relay: `build`
-//! builds it, and only `release check` runs it.
+//! suites of a release ([`RELEASE_SUITES`]) check its files, not a running
+//! relay: `build` builds them, and only `release check` runs them.
 
 use std::path::{Path, PathBuf};
 
@@ -36,9 +36,11 @@ use crate::pins::read_toml;
 
 pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 
-/// The one suite that checks a release and not a running relay: `release
-/// check` runs it (release.rs), and `conformance run` leaves it out.
-pub const RELEASE_SUITE: &str = "relay-release-forms";
+/// The suites that check a release and not a running relay: `release check`
+/// runs them (release.rs), and `conformance run` leaves them out. No relay is
+/// driven through their harness beside another suite's, so it may be another
+/// version than the rest's.
+pub const RELEASE_SUITES: [&str; 2] = ["relay-release-forms", "relay-shape-linux-vm"];
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
@@ -79,7 +81,11 @@ pub fn build(root: &Path) -> Result {
         crate::relay::image(root, IMAGE)?;
     }
     if launches(&targets, host, "vz") {
-        build_vzrun(root, &dir.join(&suites[0]))?;
+        let suite = suites
+            .iter()
+            .find(|suite| !RELEASE_SUITES.contains(&suite.as_str()))
+            .ok_or("conformance/ has no pin module of a relay's suite")?;
+        build_vzrun(root, &dir.join(suite))?;
     }
     if host == "linux" && launches(&targets, host, "firecracker") {
         crate::firecracker::fetch(root, std::env::consts::ARCH)?;
@@ -89,8 +95,9 @@ pub fn build(root: &Path) -> Result {
 
 /// Builds and signs the harness's vzrun from the source in the harness module
 /// that the pin module `pin` resolves to, never from a copy: its command line
-/// is between it and the launcher of the same commit. All the pins name one
-/// harness, so any of them will do; building its suite has fetched it. The
+/// is between it and the launcher of the same commit. The pins of the suites
+/// that run against a relay name one harness, so any of them will do; building
+/// its suite has fetched it. The
 /// signature is ad hoc, with the one entitlement the framework asks for, so
 /// it needs no certificate.
 fn build_vzrun(root: &Path, pin: &Path) -> Result {
@@ -459,7 +466,7 @@ fn read_targets(paths: &[PathBuf]) -> Result<Vec<Target>> {
 pub fn run(root: &Path, which: &Select) -> Result {
     let dir = root.join("conformance");
     let mut suites = suites(&dir)?;
-    suites.retain(|suite| suite != RELEASE_SUITE);
+    suites.retain(|suite| !RELEASE_SUITES.contains(&suite.as_str()));
     let exe = std::env::consts::EXE_SUFFIX;
     let bin = root.join("target/conformance/bin");
     let paths = targets(&dir.join("targets"))?;
@@ -483,7 +490,8 @@ pub fn run(root: &Path, which: &Select) -> Result {
         println!("conformance: {line}");
     }
     println!(
-        "conformance: leaving out the suite {RELEASE_SUITE}: it checks a release, with `cargo xtask release check`"
+        "conformance: leaving out the suites {}: they check a release, with `cargo xtask release check`",
+        RELEASE_SUITES.join(" and ")
     );
     let smoke = *which == Select::Smoke;
     let mut failed = Vec::new();
