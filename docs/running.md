@@ -176,6 +176,15 @@ alone, its `Content-Length` the line's (RFC 9112, section 6.3):
 | Proxy, artifacts, control | 431 | `request header too large` | Head over 1 MiB, unrecorded, connection closed |
 | 443 | TLS alert | | No SNI, or past the CA's not-after (logged) |
 
+A recorded response ends only once the ledger holds its close: the relay
+records the close, then sends the response's last bytes, so a build that
+completes on them has it in its ledger. Of a chunked response those are its last
+chunk and all that follows it, held until its trailers and final CRLF have come.
+A response still on its way when the build completes, or when the ledger's
+stream fails, is cut short: the connection closes before the response's end. A
+response with neither a length nor chunks ends when its connection closes, so
+the build cannot tell such a cut from its end.
+
 ## Completion `error` values (COLLIN-23)
 - `ledger stream failed: <cause>`
 - `exit code "<v>" could not be read`

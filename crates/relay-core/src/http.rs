@@ -330,8 +330,6 @@ enum State {
     Data(u64),
     /// Reading the CRLF after a chunk's data.
     DataEnd,
-    /// Reading the trailer section after the last chunk.
-    Trailers,
     /// The body has ended.
     Done,
 }
@@ -373,7 +371,10 @@ impl Chunked {
     }
 
     /// Decodes as much of `input` as it can, appending data to `data`.
-    /// Bytes it cannot use yet (a line not yet whole) are left unconsumed.
+    /// Bytes it cannot use yet (a line not yet whole) are left unconsumed,
+    /// and so is the last chunk until all that ends the body has come: some
+    /// clients take the last chunk alone for the end, so whoever forwards the
+    /// consumed bytes must be able to hold it back with the rest.
     ///
     /// # Errors
     ///
@@ -402,12 +403,23 @@ impl Chunked {
                         });
                     };
                     let size = chunk_size(&rest[..end])?;
-                    at += end + 2;
-                    self.state = if size == 0 {
-                        State::Trailers
-                    } else {
-                        State::Data(size)
+                    let line = end + 2;
+                    if size > 0 {
+                        at += line;
+                        self.state = State::Data(size);
+                        continue;
+                    }
+                    let Some((len, trailers)) = trailer_section(&rest[line..])? else {
+                        return Ok(Progress {
+                            consumed: at,
+                            end: None,
+                        });
                     };
+                    self.state = State::Done;
+                    return Ok(Progress {
+                        consumed: at + line + len,
+                        end: Some(trailers),
+                    });
                 }
                 State::Data(left) => {
                     if rest.is_empty() {
@@ -438,26 +450,6 @@ impl Chunked {
                     }
                     at += 2;
                     self.state = State::Size;
-                }
-                State::Trailers => {
-                    if rest.starts_with(b"\r\n") {
-                        self.state = State::Done;
-                        return Ok(Progress {
-                            consumed: at + 2,
-                            end: Some(None),
-                        });
-                    }
-                    let Some(block) = trailer_block(rest)? else {
-                        return Ok(Progress {
-                            consumed: at,
-                            end: None,
-                        });
-                    };
-                    self.state = State::Done;
-                    return Ok(Progress {
-                        consumed: at + block.0.len(),
-                        end: Some(Some(block)),
-                    });
                 }
             }
         }
@@ -498,9 +490,13 @@ pub fn trailer_fields(block: &HeaderBlock) -> Vec<Field> {
     }
 }
 
-/// The trailer section at the start of `rest`, which holds a field at
-/// least: `Ok(None)` while it is not whole.
-fn trailer_block(rest: &[u8]) -> Result<Option<HeaderBlock>, Error> {
+/// The trailer section at the start of `rest`, what follows the last
+/// chunk: its length and its block, if it has a field. `Ok(None)` while it is
+/// not whole.
+fn trailer_section(rest: &[u8]) -> Result<Option<(usize, Option<HeaderBlock>)>, Error> {
+    if rest.starts_with(b"\r\n") {
+        return Ok(Some((2, None)));
+    }
     let Some(end) = rest.windows(4).position(|w| w == b"\r\n\r\n") else {
         if rest.len() > MAX_HEAD {
             return Err(Error::TooLarge);
@@ -514,7 +510,7 @@ fn trailer_block(rest: &[u8]) -> Result<Option<HeaderBlock>, Error> {
     let mut headers = vec![httparse::EMPTY_HEADER; header_room(block)];
     match httparse::parse_headers(block, &mut headers) {
         Ok(httparse::Status::Complete((len, _))) if len == block.len() => {
-            Ok(Some(HeaderBlock(block.to_vec())))
+            Ok(Some((len, Some(HeaderBlock(block.to_vec())))))
         }
         _ => Err(Error::Malformed("the trailer section is malformed")),
     }

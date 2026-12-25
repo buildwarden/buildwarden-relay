@@ -23,6 +23,10 @@
 //! closes. An exchange in flight when the stream fails is aborted where it
 //! stands, and its build connection ends ([`Gates::recording`]). A record
 //! that cannot be written aborts the exchange.
+//!
+//! A response's close is recorded before its last bytes are sent
+//! ([`Exchange::end`]): the build can complete the moment it has them, and
+//! the completion ends the ledger, which must hold how the exchange ended.
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -532,16 +536,28 @@ impl Seen {
     }
 }
 
+/// A body's end, which [`move_body`] has read but not sent.
+struct End {
+    /// The bytes that complete the body, a chunked one's from its last
+    /// chunk on at least: none when it has none, or when the connection's
+    /// close is what ends it.
+    last: Vec<u8>,
+    /// The trailer block, if any; its bytes are in `last` too.
+    trailers: Option<HeaderBlock>,
+}
+
 /// Moves one body of `framing` from `from` (whose extra bytes are in
 /// `buf`) to `to`, unchanged, and gives `hashed` its bytes with their
-/// transfer coding removed: the trailer block, if any.
+/// transfer coding removed: all but the bytes that complete it, which the
+/// caller sends, a response's once its close is recorded
+/// ([`Exchange::end`]).
 async fn move_body(
     from: &mut BoxStream,
     buf: &mut Vec<u8>,
     to: &mut BoxStream,
     framing: Framing,
     hashed: &mut Seen,
-) -> Result<Option<HeaderBlock>, Moved> {
+) -> Result<End, Moved> {
     let mut chunk = vec![0; READ];
     let mut more = async |from: &mut BoxStream, buf: &mut Vec<u8>| -> Result<(), Moved> {
         let n = from.read(&mut chunk).await.map_err(|_| Moved::From)?;
@@ -552,18 +568,22 @@ async fn move_body(
         Ok(())
     };
     match framing {
-        Framing::Empty => Ok(None),
+        Framing::Empty => Ok(End {
+            last: Vec::new(),
+            trailers: None,
+        }),
         Framing::Length(mut left) => loop {
             let take = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-            if take > 0 {
-                hashed.update(&buf[..take]).await;
-                to.write_all(&buf[..take]).await.map_err(|_| Moved::To)?;
-                buf.drain(..take);
-                left -= take as u64;
-            }
+            let piece: Vec<u8> = buf.drain(..take).collect();
+            hashed.update(&piece).await;
+            left -= take as u64;
             if left == 0 {
-                return Ok(None);
+                return Ok(End {
+                    last: piece,
+                    trailers: None,
+                });
             }
+            to.write_all(&piece).await.map_err(|_| Moved::To)?;
             more(from, buf).await?;
         },
         Framing::Chunked => {
@@ -572,13 +592,14 @@ async fn move_body(
                 let mut data = Vec::new();
                 let progress = decoder.decode(buf, &mut data).map_err(|_| Moved::From)?;
                 hashed.update(&data).await;
-                to.write_all(&buf[..progress.consumed])
-                    .await
-                    .map_err(|_| Moved::To)?;
-                buf.drain(..progress.consumed);
+                let piece: Vec<u8> = buf.drain(..progress.consumed).collect();
                 if let Some(trailers) = progress.end {
-                    return Ok(trailers);
+                    return Ok(End {
+                        last: piece,
+                        trailers,
+                    });
                 }
+                to.write_all(&piece).await.map_err(|_| Moved::To)?;
                 more(from, buf).await?;
             }
         }
@@ -590,7 +611,10 @@ async fn move_body(
             }
             let n = from.read(&mut chunk).await.map_err(|_| Moved::From)?;
             if n == 0 {
-                return Ok(None);
+                return Ok(End {
+                    last: Vec::new(),
+                    trailers: None,
+                });
             }
             buf.extend_from_slice(&chunk[..n]);
         },
@@ -666,6 +690,25 @@ impl Exchange<'_> {
                 Some(meta),
             )
             .await
+    }
+
+    /// Ends a recorded response, the one way one ends whole: records its
+    /// close, then sends `last`, the bytes that complete it, and says
+    /// whether they were sent. In that order a build that has the whole
+    /// response is one whose ledger has its close, and one whose close
+    /// cannot be recorded does not get the whole response. If `last` is then
+    /// not delivered, the ledger says more than the build received, never
+    /// less. A response until close has no `last`: its end is the
+    /// connection's, which comes after this either way.
+    async fn end(
+        &self,
+        conn: &mut Conn,
+        hashed: Hasher,
+        status: u16,
+        last: &[u8],
+    ) -> Result<bool, String> {
+        self.close(hashed, status).await?;
+        Ok(conn.stream.write_all(last).await.is_ok())
     }
 }
 
@@ -824,13 +867,10 @@ impl Proxy {
         exchange
             .head(&block, &response_fields(&block), true)
             .await?;
-        if conn.stream.write_all(&bytes).await.is_err() {
-            return Ok(false);
-        }
         let mut hashed = Hasher::new();
         hashed.update(&bytes[split..]);
-        exchange.close(hashed, status).await?;
-        Ok(!close)
+        let sent = exchange.end(conn, hashed, status, &bytes).await?;
+        Ok(sent && !close)
     }
 
     /// An upstream connection for `target` with the request's head written
@@ -964,6 +1004,16 @@ impl Proxy {
         let mut seen = Seen::new(capture);
         let moved = move_body(&mut conn.stream, &mut conn.buf, &mut up, framing, &mut seen).await;
         let hashed = seen.finish();
+        // A request's last bytes wait for no record: the upstream completes
+        // no build.
+        let moved = match moved {
+            Ok(end) => up
+                .write_all(&end.last)
+                .await
+                .map(|()| end.trailers)
+                .map_err(|_| Moved::To),
+            Err(why) => Err(why),
+        };
         let trailers = match moved {
             Ok(trailers) => trailers,
             Err(Moved::From) => return Ok(false),
@@ -1065,28 +1115,32 @@ impl Proxy {
         if self.captures_headers() {
             self.capture_block(headers_name, &block);
         }
-        if conn.stream.write_all(block.as_bytes()).await.is_err() {
-            exchange.close(Hasher::new(), response.status).await?;
-            return Ok((false, None));
-        }
-        let capture = if self.captures_bodies() && framing != Framing::Empty {
-            self.capture(&body_name).await
+        let (hashed, last) = if framing == Framing::Empty {
+            // With no body the head is what completes the response.
+            (Hasher::new(), block.as_bytes().to_vec())
         } else {
-            None
-        };
-        let mut seen = Seen::new(capture);
-        let moved = move_body(&mut up, &mut buf, &mut conn.stream, framing, &mut seen).await;
-        let hashed = seen.finish();
-        let ended = match moved {
-            Ok(trailers) => {
-                exchange.trailers(trailers.as_ref(), true).await?;
-                true
+            if conn.stream.write_all(block.as_bytes()).await.is_err() {
+                exchange.close(Hasher::new(), response.status).await?;
+                return Ok((false, None));
             }
-            Err(_) => false,
+            let capture = if self.captures_bodies() {
+                self.capture(&body_name).await
+            } else {
+                None
+            };
+            let mut seen = Seen::new(capture);
+            let moved = move_body(&mut up, &mut buf, &mut conn.stream, framing, &mut seen).await;
+            let hashed = seen.finish();
+            let Ok(end) = moved else {
+                exchange.close(hashed, response.status).await?;
+                return Ok((false, None));
+            };
+            exchange.trailers(end.trailers.as_ref(), true).await?;
+            (hashed, end.last)
         };
-        exchange.close(hashed, response.status).await?;
-        let reusable = (keep && ended && buf.is_empty()).then_some(up);
-        Ok((keep && ended, reusable))
+        let sent = exchange.end(conn, hashed, response.status, &last).await?;
+        let reusable = (keep && sent && buf.is_empty()).then_some(up);
+        Ok((keep && sent, reusable))
     }
 }
 
