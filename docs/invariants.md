@@ -259,6 +259,9 @@ form of the relay but the appliance. Everything else here holds it, since it
 runs as root before the firewall stands: it has no `unsafe`, returns its
 errors (a panic in PID 1 ends the kernel), lowers no lint, has no build
 script and adds no crate to the lock file.
+On the Hyper-V variant it also mounts the relay seed's CD read-only, reads
+one file of it, at most 4 KiB, and unmounts it before any link is up
+(docs/running.md, "The Hyper-V variant").
 
 | Check | Where |
 |---|---|
@@ -273,6 +276,7 @@ script and adds no crate to the lock file.
 | It sends no IPv6, which no rule of the firewall is of (no fixture) | the same, by a capture of both links |
 | It announces a static upstream address, by an ARP request from it for its gateway, so the host need not ask (no fixture) | the same, by a capture of the upstream link |
 | IPv6 is off before a link is up, and forwarding is on only once the firewall stands (no fixture) | `appliance/init/src/boot.rs`'s test of the order, in `cargo xtask gate` |
+| The relay seed's CD is unmounted before its keys are returned, after every refusal too, so before any link is up (no fixture) | `appliance/init/src/seed.rs`'s tests, in `cargo xtask gate` |
 
 Fixtures: `pins/init-dependency` (a relay crate that depends on it);
 `sources/init-allow` (an `allow` in its source, beside a file read and a
