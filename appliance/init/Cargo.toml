@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Both are relay-native's already, so the init brings no crate of its own.
+# Both are the relay's already, so the init brings no crate of its own.
 # On another system the package builds with neither: the boot keys and the
 # DHCP messages, and their tests, need no kernel of Linux's.
 [target.'cfg(target_os = "linux")'.dependencies]

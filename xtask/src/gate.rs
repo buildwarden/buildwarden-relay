@@ -42,7 +42,7 @@ pub fn run(root: &Path) -> Result {
     Ok(())
 }
 
-/// The debug builds of relay-native and of the appliance's init for each
+/// The debug builds of the relay and of the appliance's init for each
 /// Linux musl target, linked by rust-lld on any host, so that what the
 /// conformance targets, the image and the appliance run builds for both
 /// architectures.
@@ -54,7 +54,7 @@ fn musl(root: &Path) -> Result {
                 "build",
                 "--locked",
                 "-p",
-                "relay-native",
+                "relay",
                 "-p",
                 "relay-init",
                 "--target",

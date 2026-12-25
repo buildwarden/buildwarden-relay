@@ -1,14 +1,13 @@
-# The relay's workspace. relay-core holds the relay's logic; relay-native is
-# its entry point; appliance/init is the first process of
-# the relay's VM image; xtask runs the gate; lint-fixtures holds one case per
-# forbidden thing, which the gate requires to fail.
+# The relay's workspace. crates/relay is the relay, the binary and its logic;
+# appliance/init is the first process of the relay's VM image; xtask runs the
+# gate; lint-fixtures holds one case per forbidden thing, which the gate
+# requires to fail.
 # docs/invariants.md says what each lint and ban below enforces.
 
 [workspace]
 resolver = "3"
 members = [
-    "crates/relay-core",
-    "crates/relay-native",
+    "crates/relay",
     "appliance/init",
     "xtask",
     "lint-fixtures",

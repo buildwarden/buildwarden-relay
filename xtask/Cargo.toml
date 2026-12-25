@@ -17,11 +17,11 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 relay-init = { path = "../appliance/init" }
 nix = { version = "0.32.0", default-features = false, features = ["sched", "socket", "user"] }
 
-# The keytool and OpenSSL integration test of relay-core's truststores
+# The keytool and OpenSSL integration test of the relay's truststores
 # (tests/truststore.rs): it runs those tools, which relay code may not, so it
-# lives here, and only xtask's tests link relay-core.
+# lives here, and only xtask's tests link the relay.
 [dev-dependencies]
-relay-core = { path = "../crates/relay-core" }
+relay = { path = "../crates/relay" }
 
 [lints]
 workspace = true

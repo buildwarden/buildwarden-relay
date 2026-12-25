@@ -6,10 +6,9 @@ rulebook: each rule lives in one of the places it points to.
 This is the BuildWarden relay (`buildwarden/buildwarden-relay`), the Rust
 rewrite of the relay: the build environment's only network path, which records
 every byte the build receives to a signed ledger and streams every output to
-the host's collector. It is a component of the componentization program. The
-relay's behaviour is in `relay-core`, over the kernel's network path; `relay-native` serves it on Linux only.
-The appliance is a Linux VM image
-whose one service is `relay-native`.
+the host's collector. It is a component of the componentization program. It is
+one crate, whose binary `relay` serves on Linux only, over the kernel's
+network path. The appliance is a Linux VM image whose one service is `relay`.
 
 ## Where things are
 
@@ -20,7 +19,7 @@ whose one service is `relay-native`.
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
 | The toolchain, the tool versions, the Go relay's commit and the appliance's Alpine release | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The appliance: its init, its firewall in nft's words, the kernel modules it loads, the offer of its kernel's source | [`appliance/`](appliance/); `cargo xtask appliance` |
-| The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`) |
+| The relay | [`crates/relay`](crates/relay): one crate, the library and the binary `relay`; its sockets are in `src/unix` alone |
 | The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
 | How a release is made: the tag, `release.yml`, `cargo xtask release` | [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing" |

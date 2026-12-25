@@ -7,7 +7,7 @@ replies it words itself. The seam specifications it is held to are
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)'
 `relay-release-forms` (the launch), `relay-claim` and `relay-guest-api`.
 
-## Launch (relay-native, binary `relay`)
+## Launch (the binary `relay`)
 
 ```
 relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>

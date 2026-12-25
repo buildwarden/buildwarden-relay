@@ -7,7 +7,7 @@
 //! `conformance build`, unprivileged, builds each suite's command from its
 //! own pin module, with `GOWORK=off`. Where a target of the host's system runs
 //! the relay's binary ([`launches`]), which is on Linux, it also builds
-//! relay-native as a release binary for the host's musl triple, checked to be
+//! the relay as a release binary for the host's musl triple, checked to be
 //! static (no `PT_INTERP`, no `DT_NEEDED`), stages it at
 //! `target/conformance/relay`, checks that it refuses each malformed launch
 //! with exit status 2 before it listens (FORM-29), and builds the image

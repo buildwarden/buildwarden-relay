@@ -419,7 +419,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
-name = "relay-core"
+name = "relay"
 version = "0.0.0"
 dependencies = [
  "blake2",
@@ -430,6 +430,10 @@ dependencies = [
  "http",
  "httparse",
  "md-5",
+ "netlink-packet-core",
+ "netlink-packet-route",
+ "netlink-sys",
+ "nix",
  "rustls",
  "rustls-graviola",
  "sha1",
@@ -444,18 +448,6 @@ version = "0.0.0"
 dependencies = [
  "netlink-sys",
  "nix",
-]
-
-[[package]]
-name = "relay-native"
-version = "0.0.0"
-dependencies = [
- "netlink-packet-core",
- "netlink-packet-route",
- "netlink-sys",
- "nix",
- "relay-core",
- "tokio",
 ]
 
 [[package]]
@@ -857,7 +849,7 @@ version = "0.0.0"
 dependencies = [
  "nix",
  "proc-macro2",
- "relay-core",
+ "relay",
  "relay-init",
  "toml",
 ]

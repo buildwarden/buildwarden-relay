@@ -47,9 +47,9 @@ the checks below.
 | `#![forbid(unsafe_code)]` at each relay crate's root (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
 | The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input | `cargo xtask lint-sources` |
 
-Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`;
-`pins/workspace-lints` (`unsafe_code` at `deny` in the
-workspace's table).
+Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`,
+`sources/unsafe-in-relay` (a relay file, in its place in the tree);
+`pins/workspace-lints` (`unsafe_code` at `deny` in the workspace's table).
 
 ## No filesystem (RELAY-07)
 
@@ -80,17 +80,17 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 Fixtures: `process-command` (clippy); `sources/process_alias.rs`,
 `sources/process_glob.rs`; `deny/tokio-feature` (`feature-banned`).
 
-## No socket in relay-core
+## Sockets in one directory
 
-relay-core opens no socket: it works over the stream, listener, dialer and
-datagram traits of its `io` module, which an entry point gives it over the
-kernel's sockets. The other crates may.
+The relay opens a socket only in `crates/relay/src/unix`, the relay on Linux:
+all its other code works over the stream, listener, dialer and datagram traits
+of its `io` module, which that directory gives it over the kernel's sockets.
 
 | Check | Where |
 |---|---|
-| A path or `use` of `tokio::net` or `std::net::{TcpStream, TcpListener, UdpSocket}` in relay-core, or a glob that brings one in, in every cfg branch and macro input | `cargo xtask lint-sources` |
+| A path or `use` of `tokio::net` or `std::net::{TcpStream, TcpListener, UdpSocket}` in any relay file outside that directory, or a glob that brings one in, in every cfg branch and macro input. The directory is named by its path, so one that moves is held to the rule until `NETWORKING` in `xtask/src/sources.rs` follows | `cargo xtask lint-sources` |
 
-No fixture: the scan's own tests hold it.
+Fixture: `sources/socket-outside-unix`.
 
 ## Errors are returned, not panicked (GLOBAL-03)
 
@@ -178,7 +178,7 @@ does what the relay may not: it mounts the kernel's file systems, reads the
 image's modules, the kernel's log and the kernel command line, writes kernel
 settings, opens sockets for DHCP, netlink and the one datagram that announces
 the upstream address, and starts one process, the relay. So the
-filesystem and process bans, and relay-core's on sockets, do not hold it,
+filesystem and process bans, and the relay's on sockets, do not hold it,
 and it is no relay code: no relay crate may depend on it, and it is in no
 form of the relay but the appliance. Everything else here holds it, since it
 runs as root before the firewall stands: it has no `unsafe`, returns its
@@ -191,7 +191,7 @@ one file of it, at most 4 KiB, and unmounts it before any link is up
 | Check | Where |
 |---|---|
 | It is the one member outside `crates/` beside the tooling, by its directory, and no relay crate depends on it | `cargo xtask check-pins` |
-| The workspace's lints, `unsafe_code = "forbid"` and the panicking calls denied, under a `clippy.toml` of its own that has no bans and is otherwise the root's | the same; `cargo xtask gate`'s clippy step |
+| The workspace's lints, `unsafe_code` and the panicking calls forbidden among them, under a `clippy.toml` of its own that has no bans and is otherwise the root's | the same; `cargo xtask gate`'s clippy step |
 | No `unsafe`, feature gate, `allow` or `expect` of a lint, or `cfg` that names `clippy`, in every cfg branch and macro input of `appliance/init/src/` | `cargo xtask lint-sources` |
 | No build script | `cargo xtask check-pins` |
 | Its dependencies are the lock file's | `deny.toml`; `cargo xtask gate`'s cargo-deny step |

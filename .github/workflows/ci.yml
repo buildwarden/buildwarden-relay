@@ -105,7 +105,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The seam specifications' suites against each target in
-  # conformance/targets/ that needs no appliance: relay-native in vm
+  # conformance/targets/ that needs no appliance: the binary in vm
   # and container mode, and its image, on both architectures. The
   # others are the images job's and qualification.yml's.
   conformance:

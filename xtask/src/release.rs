@@ -86,7 +86,7 @@ const ROLES: [&str; 3] = [KERNEL, INITRAMFS, CONTENTS];
 const MEMORY_MIB: u32 = 512;
 
 /// The version the relay is built as and a manifest gives: `RELAY_VERSION`,
-/// which relay-core reads when it is compiled (`relay_core::VERSION`), or
+/// which the relay reads when it is compiled (`crates/relay/src/lib.rs`), or
 /// `dev` for a build that is no release.
 pub fn version() -> Result<String> {
     match std::env::var("RELAY_VERSION") {

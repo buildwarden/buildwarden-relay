@@ -1,4 +1,4 @@
-//! The relay as the conformance targets run it: relay-native built as a
+//! The relay as the conformance targets run it: `relay` built as a
 //! release binary for the host's musl triple, a static binary, staged at
 //! `target/conformance/relay`, and the OCI image that holds only it. The relay
 //! runs on Linux only, so it is staged there alone.
@@ -27,13 +27,13 @@ fn triple() -> Result<String> {
 }
 
 /// The bytes of `package`'s static binary for Linux on `arch`, built for its
-/// musl triple in `profile`: relay-native in `release` is what a release
+/// musl triple in `profile`: `relay` in `release` is what a release
 /// publishes. For the host's own triple it is linked as cargo links it, and
 /// for another, and on macOS, by the toolchain's rust-lld, so no
 /// cross-linker is needed.
 pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> Result<Vec<u8>> {
     let triple = format!("{arch}-unknown-linux-musl");
-    // relay-core reads RELAY_VERSION as it compiles: refused here first when
+    // The relay reads RELAY_VERSION as it compiles: refused here first when
     // it is no version.
     crate::release::version()?;
     let mut build = Cmd::cargo(root);
@@ -45,12 +45,11 @@ pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> R
         .args(["--target", &triple])
         .run()
         .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
-    let name = if package == "relay-native" {
-        "relay"
-    } else {
-        package
-    };
-    let binary = root.join("target").join(&triple).join(profile).join(name);
+    let binary = root
+        .join("target")
+        .join(&triple)
+        .join(profile)
+        .join(package);
     let bytes =
         std::fs::read(&binary).map_err(|e| format!("cannot read {}: {e}", binary.display()))?;
     match not_static(&bytes) {
@@ -59,20 +58,13 @@ pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> R
     }
 }
 
-/// Builds relay-native for the host's triple, checks that it is static, and
+/// Builds the relay for the host's triple, checks that it is static, and
 /// stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
     let version = crate::release::version()?;
     Cmd::cargo(root)
-        .args([
-            "build",
-            "--locked",
-            "--release",
-            "-p",
-            "relay-native",
-            "--target",
-        ])
+        .args(["build", "--locked", "--release", "-p", "relay", "--target"])
         .args([&triple])
         .run()
         .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;

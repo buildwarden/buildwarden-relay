@@ -1,4 +1,4 @@
-//! relay-core's truststores (`relay-guest-api` GUEST-59, GUEST-60) read by
+//! The relay's truststores (`relay-guest-api` GUEST-59, GUEST-60) read by
 //! the tools a build uses: `keytool` lists each as one trusted-certificate
 //! entry, `warden`, whose SHA-256 fingerprint is the authority's, and checks
 //! its integrity under `changeit`; OpenSSL reads the PKCS #12 store under
@@ -13,9 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use relay_core::clock::{Clock as _, SystemClock};
-use relay_core::tls::Authority;
-use relay_core::truststore::{self, PASSWORD};
+use relay::{Authority, Clock as _, PASSWORD, SystemClock};
 
 /// A fresh authority and both its stores, written to a directory of their
 /// own under the system's temporary directory.
@@ -32,9 +30,9 @@ impl Stores {
         let dir =
             std::env::temp_dir().join(format!("relay-truststore-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let jks = truststore::jks(&der, authority.not_before() * 1000)?;
+        let jks = relay::jks(&der, authority.not_before() * 1000)?;
         std::fs::write(dir.join("ca.jks"), jks).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("ca.p12"), truststore::pkcs12(&der)).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("ca.p12"), relay::pkcs12(&der)).map_err(|e| e.to_string())?;
         // keytool prints the fingerprint as upper-case hex pairs and colons.
         let fingerprint = authority
             .fingerprint()

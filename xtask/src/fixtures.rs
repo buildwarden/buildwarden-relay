@@ -11,7 +11,7 @@ use crate::Result;
 use crate::cmd::Cmd;
 use crate::gate::require_deny;
 use crate::pins::{self, Pins};
-use crate::sources;
+use crate::sources::{self, Code};
 
 /// A case of the lint-fixtures crate: the feature that compiles it in, and
 /// the diagnostic code it must fail with.
@@ -74,34 +74,41 @@ const CLIPPY: [Compiled; 12] = [
 ];
 
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
-/// scanned as relay-core's, and the rule it must be reported for.
-const SOURCES: [(&str, bool, &str); 14] = [
-    ("tokio_fs.rs", false, "tokio::fs"),
-    ("cfg_branch.rs", false, "std::fs"),
-    ("os_fs.rs", false, "std::os::*::fs"),
-    ("process_alias.rs", false, "std::process::Command"),
-    ("process_glob.rs", false, "std::process::Command"),
-    ("in_macro.rs", false, "std::fs"),
-    ("unsafe_keyword.rs", false, sources::UNSAFE),
-    ("feature_gate.rs", true, sources::FEATURE_GATE),
-    ("lint_allow.rs", false, sources::SUPPRESSION),
-    ("lint_expect_cfg_attr.rs", false, sources::SUPPRESSION),
-    ("clippy_msrv.rs", false, sources::SUPPRESSION),
-    ("lint_allow_raw.rs", false, sources::SUPPRESSION),
-    ("lint_allow_macro.rs", false, sources::SUPPRESSION),
-    ("cfg_not_clippy.rs", false, sources::SUPPRESSION),
+/// whose it is scanned as, and the rule it must be reported for.
+const SOURCES: [(&str, Code, &str); 14] = [
+    ("tokio_fs.rs", Code::Relay, "tokio::fs"),
+    ("cfg_branch.rs", Code::Relay, "std::fs"),
+    ("os_fs.rs", Code::Relay, "std::os::*::fs"),
+    ("process_alias.rs", Code::Relay, "std::process::Command"),
+    ("process_glob.rs", Code::Relay, "std::process::Command"),
+    ("in_macro.rs", Code::Relay, "std::fs"),
+    ("unsafe_keyword.rs", Code::Relay, sources::UNSAFE),
+    ("feature_gate.rs", Code::Init, sources::FEATURE_GATE),
+    ("lint_allow.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_expect_cfg_attr.rs", Code::Relay, sources::SUPPRESSION),
+    ("clippy_msrv.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_allow_raw.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_allow_macro.rs", Code::Relay, sources::SUPPRESSION),
+    ("cfg_not_clippy.rs", Code::Relay, sources::SUPPRESSION),
 ];
 
 /// Source-scan cases on a tree, scanned as lint-sources scans the root: the
-/// directory under lint-fixtures/sources, the file in it that must be
-/// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
-/// so the scan must find it by its package name. In `init-allow` the appliance's init, which may
-/// read files and start a process, does both and suppresses a lint.
-const SOURCE_TREES: [(&str, &str, &str); 2] = [
+/// directory under lint-fixtures/sources, the one file in it that must be
+/// reported, and the rule. In `unsafe-in-relay` a relay file has an `unsafe`
+/// block. In `socket-outside-unix` two files open a socket, and only the one
+/// outside [`sources::NETWORKING`] is reported. In `init-allow` the
+/// appliance's init, which may read files and start a process, does both and
+/// suppresses a lint.
+const SOURCE_TREES: [(&str, &str, &str); 3] = [
     (
-        "core-moved",
-        "crates/core/src/lib.rs",
-        sources::FEATURE_GATE,
+        "unsafe-in-relay",
+        "crates/relay/src/main.rs",
+        sources::UNSAFE,
+    ),
+    (
+        "socket-outside-unix",
+        "crates/relay/src/upstream.rs",
+        "tokio::net",
     ),
     (
         "init-allow",
@@ -206,9 +213,9 @@ pub fn run(root: &Path) -> Result {
         check(case, compiled(cmd, code));
     }
     check("clippy, allow-forbidden".into(), forbidden(root));
-    for (file, core, rule) in SOURCES {
+    for (file, code, rule) in SOURCES {
         let path = root.join("lint-fixtures/sources").join(file);
-        check(format!("lint-sources, {file}"), scanned(&path, core, rule));
+        check(format!("lint-sources, {file}"), scanned(&path, code, rule));
     }
     for (dir, file, rule) in SOURCE_TREES {
         let tree = root.join("lint-fixtures/sources").join(dir);
@@ -372,10 +379,10 @@ fn overruled(messages: &str, lint: &str) -> bool {
         .any(|l| l.contains("\"code\":{\"code\":\"E0453\"") && l.contains(&says))
 }
 
-fn scanned(path: &Path, core: bool, rule: &str) -> Result {
+fn scanned(path: &Path, code: Code, rule: &str) -> Result {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan(&text, core)?;
+    let findings = sources::scan(&text, code)?;
     if findings.iter().any(|f| f.rule == rule) {
         Ok(())
     } else {
@@ -383,21 +390,22 @@ fn scanned(path: &Path, core: bool, rule: &str) -> Result {
     }
 }
 
-/// lint-sources' files under the tree, each scanned as relay-core's or not
-/// as lint-sources decides, must report the rule in the file.
+/// Of lint-sources' files under the tree, each scanned as whose lint-sources
+/// says it is, the one named must be reported, for the rule, and nothing else.
 fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
-    let want = tree.join(file);
-    let Some((path, core)) = sources::files(tree)?.into_iter().find(|(p, _)| *p == want) else {
-        return Err(format!("lint-sources does not read {}", want.display()));
-    };
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan_file(tree, &path, &text, core)?;
-    if findings.iter().any(|f| f.rule == rule) {
+    let mut found = Vec::new();
+    for (path, code) in sources::files(tree)? {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        for finding in sources::scan(&text, code)? {
+            found.push((path.clone(), finding.rule));
+        }
+    }
+    if found == [(tree.join(file), rule)] {
         Ok(())
     } else {
         Err(format!(
-            "the scan reported {findings:?} in {file}, not {rule}"
+            "the scan reported {found:?}, not {rule} in {file} alone"
         ))
     }
 }

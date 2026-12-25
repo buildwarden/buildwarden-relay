@@ -11,7 +11,7 @@
 //!   (aarch64's) is unpacked to the plain `Image` in it, so that direct boot
 //!   does not depend on the qemu version;
 //! - `initramfs`, all the rest: the init (appliance/init), the static
-//!   relay-native, the modules appliance/modules names with those they need,
+//!   relay, the modules appliance/modules names with those they need,
 //!   and their load order;
 //! - `manifest.json`, every file of both with its size, sha256 and origin,
 //!   and where the kernel's source is, with the offer of it ([`source`]).
@@ -417,7 +417,7 @@ pub(crate) fn assemble(root: &Path, arch: &str, lists: &[&str], name: &str) -> R
     }
 
     let init = crate::relay::static_binary(root, arch, "relay-init", "init")?;
-    let relay = crate::relay::static_binary(root, arch, "relay-native", "release")?;
+    let relay = crate::relay::static_binary(root, arch, "relay", "release")?;
     let cache = root.join("target/appliance/cache");
     let work = root.join("target/appliance/work").join(name);
     let out = dir(root, name);
@@ -450,7 +450,7 @@ pub(crate) fn assemble(root: &Path, arch: &str, lists: &[&str], name: &str) -> R
             path: "sbin/relay".into(),
             mode: 0o100_755,
             data: relay,
-            origin: ours("crates/relay-native"),
+            origin: ours("crates/relay"),
         },
         File {
             path: "lib/modules/load-order".into(),

@@ -23,8 +23,7 @@ Include:
 
 ## Scope
 
-This repository is the Rust relay: `relay-core` holds its behaviour,
-and `relay-native` serves it on Linux. A vulnerability in the Go relay, which
+This repository is the Rust relay, which serves on Linux. A vulnerability in the Go relay, which
 BuildWarden runs until the Rust relay replaces it, belongs to
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden/blob/main/SECURITY.md),
 reported the same way.

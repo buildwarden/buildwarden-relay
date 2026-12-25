@@ -1,4 +1,4 @@
-# relay-native in vm mode, as `cargo xtask parity build` stages it: the
+# The relay in vm mode, as `cargo xtask parity build` stages it: the
 # Rust side of the differential run. A program path is relative to this
 # file's directory.
 role = "relay"

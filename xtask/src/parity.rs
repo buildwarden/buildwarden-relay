@@ -1,5 +1,5 @@
 //! `cargo xtask parity`: the differential run against the Go relay
-//! (design m2-relay-core, Tests, UC4). `parity/` holds two Go modules and
+//! (the relay's M2 design, Tests, UC4). `parity/` holds two Go modules and
 //! the two relays' target files:
 //!
 //! - `parity/gorelay` requires buildwarden at the pseudo-version of the one

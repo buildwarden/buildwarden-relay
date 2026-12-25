@@ -6,11 +6,11 @@ only network path is the relay: it records every byte the build receives to a
 signed, tamper-evident ledger, and streams all of its outputs to a host-side
 collector. This repository ships it as a native binary for Linux.
 
-**Status:** `relay-core` holds the relay's behaviour over the kernel's network
-path: the claim, the ledger, the proxy and its TLS interception, the reserved
-hosts, the control plane, DNS and DHCP. `relay-native` serves it on Linux in
-vm and container mode; the OCI image is in progress. Until the Rust relay replaces it, BuildWarden's
-relay is the Go relay in
+**Status:** the relay serves on Linux, in vm and container mode, over the
+kernel's network path: the claim, the ledger, the proxy and its TLS
+interception, the reserved hosts, the control plane, DNS and DHCP. The OCI
+image is in progress. Until the Rust relay replaces it, BuildWarden's relay is
+the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is
 `docs/program/componentization.md` in
@@ -54,8 +54,7 @@ replies the relay words itself.
 
 | Path | What |
 |---|---|
-| `crates/relay-core` | The relay's logic, shared by every form. |
-| `crates/relay-native` | The relay as a native binary, `relay`. |
+| `crates/relay` | The relay: its library, and the binary `relay`, which every form runs. |
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |

@@ -800,7 +800,7 @@ mod tests {
             build_key: false,
         };
         let members = [
-            member("crates/relay-core", "relay-core"),
+            member("crates/relay", "relay"),
             member("xtask", "xtask"),
             member("lint-fixtures", "lint-fixtures"),
         ];
@@ -812,7 +812,7 @@ mod tests {
             found("xtask 0.0.0 (registry+https://github.com/rust-lang/crates.io-index)"),
             None
         );
-        assert_eq!(found("relay-core"), None);
+        assert_eq!(found("relay"), None);
         assert_eq!(found("toml"), None);
     }
 

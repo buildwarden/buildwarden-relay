@@ -89,7 +89,7 @@ jobs:
     # 90 for the same suites against one, emulated on arm64.
     timeout-minutes: 135
     env:
-      # What relay-core is compiled with, and its start line gives.
+      # What the relay is compiled with, and its start line gives.
       RELAY_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -44,7 +44,7 @@ cargo xtask gate
 It runs, in order, and stops at the first failure, naming the step:
 `check-pins`, `cargo fmt --all --check`, clippy on the workspace with
 `-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
-`cargo test --workspace`, then the debug build of relay-native
+`cargo test --workspace`, then the debug build of the relay
 and the appliance's init for both Linux musl targets, linked by rust-lld;
 then a compile check of xtask for `aarch64-apple-darwin`, since no CI job runs
 on a Mac. A tool or a target it lacks is a failure that says how to install it,
@@ -369,7 +369,7 @@ and put each platform's binary in a directory under its name, one or both of
 
 ```sh
 export RELAY_VERSION=0.1.0+internal.1
-cargo build --locked --release -p relay-native --target x86_64-unknown-linux-musl
+cargo build --locked --release -p relay --target x86_64-unknown-linux-musl
 mkdir release
 cp target/x86_64-unknown-linux-musl/release/relay release/relay_linux_amd64
 cargo xtask release manifest release
