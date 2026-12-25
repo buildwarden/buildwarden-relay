@@ -7,7 +7,7 @@ tool github.com/buildwarden/buildwarden-specs/relay-shape-hyperv-vm/cmd/bw-confo
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7 // indirect
-	github.com/buildwarden/buildwarden-specs/relay-shape-hyperv-vm v0.0.0-20261225153334-fecebc8bf264 // indirect
+	github.com/buildwarden/buildwarden-specs/relay-shape-hyperv-vm v0.0.0-20261225171603-ca7ae0fbe0eb // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect

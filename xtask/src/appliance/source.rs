@@ -7,15 +7,17 @@
 //! ([`Recipe::offer`]), which the image's manifest.json holds with its values
 //! filled in and the release's notes take from there.
 //!
-//! The source is Alpine's recipe, at the tag of the pinned release, and the
-//! upstream files the recipe names. pins.toml holds those files' URLs and
+//! The source is Alpine's recipe and the upstream files the recipe names: the
+//! kernel's at the tag of the pinned release, whose netboot tarball holds it,
+//! and the stub's at the commit its package's own metadata names, since Alpine
+//! may build that package again between two releases. pins.toml holds those files' URLs and
 //! sha256s beside the pin of what is built from them, since the recipe gives
 //! sha512s alone. `appliance build` fetches none of them.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{Arch, Download, digest_file, point_release};
+use super::{Arch, Download, branch, digest_file, point_release};
 use crate::Result;
 use crate::cmd::Cmd;
 
@@ -25,7 +27,7 @@ pub const KERNEL_ORG: &str = "https://cdn.kernel.org/pub/linux/kernel";
 pub const SYSTEMD: &str = "https://github.com/systemd/systemd/archive/refs/tags";
 
 /// Alpine's own mirror of its recipes on GitHub, which serves a file of a
-/// tag by URL alone.
+/// tag or a commit by URL alone.
 const APORTS: &str = "alpinelinux/aports";
 
 /// One of Alpine's recipes, and what is said of its source.
@@ -122,13 +124,33 @@ fn check(p: &Arch, kernel: &str) -> Result {
 /// ([`check`]).
 pub fn offer(root: &Path, p: &Arch, kernel: &str) -> Result<String> {
     check(p, kernel)?;
-    KERNEL.offer(root, &p.alpine, ("{kernel}", kernel), &p.source)
+    let release = &p.alpine;
+    KERNEL.offer(
+        root,
+        release,
+        &tag(release),
+        ("{kernel}", kernel),
+        &p.source,
+    )
 }
 
 /// The offer of the source of `p`'s stub, at the package's `version`, which
-/// `super::pins` holds its source's URLs to.
-pub fn stub_offer(root: &Path, p: &Arch, version: &str) -> Result<String> {
-    STUB.offer(root, &p.alpine, ("{version}", version), &p.efistub_source)
+/// `super::pins` holds its source's URLs to, and at the `commit` of its recipe
+/// ([`super::hyperv::recipe_commit`]). It is said to be from the release's
+/// branch, not the release: the package may be newer than that.
+pub fn stub_offer(root: &Path, p: &Arch, version: &str, commit: &str) -> Result<String> {
+    STUB.offer(
+        root,
+        &branch(&p.alpine),
+        commit,
+        ("{version}", version),
+        &p.efistub_source,
+    )
+}
+
+/// The tag of the release `alpine` in Alpine's tree.
+fn tag(alpine: &str) -> String {
+    format!("v{alpine}")
 }
 
 /// The value of an APKBUILD's variable `key`, or nothing.
@@ -140,29 +162,32 @@ fn variable<'a>(apkbuild: &'a str, key: &str) -> &'a str {
 }
 
 impl Recipe {
-    /// The recipe of the release `alpine`, for a person to read.
-    fn url(&self, alpine: &str) -> String {
-        format!("https://github.com/{APORTS}/tree/v{alpine}/{}", self.path)
+    /// The recipe at `rev`, a tag or a commit, for a person to read.
+    fn url(&self, rev: &str) -> String {
+        format!("https://github.com/{APORTS}/tree/{rev}/{}", self.path)
     }
 
     fn offer(
         &self,
         root: &Path,
         alpine: &str,
+        rev: &str,
         version: (&str, &str),
         files: &[Download],
     ) -> Result<String> {
         let text = std::fs::read_to_string(root.join(self.offer))
             .map_err(|e| format!("cannot read {}: {e}", self.offer))?;
-        self.fill(&text, alpine, version, files)
+        self.fill(&text, alpine, rev, version, files)
     }
 
     /// The offer's text with its values: the package's version, by the key
-    /// the text has for it, the release, the recipe and the upstream files.
+    /// the text has for it, the Alpine it is from, the recipe at `rev` and the
+    /// upstream files.
     fn fill(
         &self,
         text: &str,
         alpine: &str,
+        rev: &str,
         version: (&str, &str),
         files: &[Download],
     ) -> Result<String> {
@@ -182,7 +207,7 @@ impl Recipe {
         for (key, value) in [
             version,
             ("{alpine}", alpine),
-            ("{recipe}", &self.url(alpine)),
+            ("{recipe}", &self.url(rev)),
             ("{files}", &files),
         ] {
             if !out.contains(key) {
@@ -242,21 +267,20 @@ impl Recipe {
         Ok((pkgver.to_string(), files))
     }
 
-    /// The recipe's text at the release `alpine`.
-    fn fetch(&self, cache: &Path, alpine: &str) -> Result<String> {
+    /// The recipe's text at `rev`.
+    fn fetch(&self, cache: &Path, rev: &str) -> Result<String> {
         Cmd::new("curl", cache)
             .args(["-sSfL", "--retry", "3"])
             .args([format!(
-                "https://raw.githubusercontent.com/{APORTS}/v{alpine}/{}/APKBUILD",
+                "https://raw.githubusercontent.com/{APORTS}/{rev}/{}/APKBUILD",
                 self.path
             )])
             .read()
     }
 }
 
-/// Each of `files`, a URL and the sha512 the recipe of the release `alpine`
-/// gives it, with the sha256 of a download that has that sha512.
-fn downloads(cache: &Path, alpine: &str, files: Vec<(String, String)>) -> Result<Vec<Download>> {
+/// Each of `files`, a URL and the sha512 the recipe at `rev` gives it, with the sha256 of a download that has that sha512.
+fn downloads(cache: &Path, rev: &str, files: Vec<(String, String)>) -> Result<Vec<Download>> {
     files
         .into_iter()
         .map(|(url, sha512)| {
@@ -271,7 +295,7 @@ fn downloads(cache: &Path, alpine: &str, files: Vec<(String, String)>) -> Result
             let _ = std::fs::remove_file(&file);
             if got != sha512 {
                 return Err(format!(
-                    "{url} has sha512 {got}, and Alpine {alpine}'s recipe names {sha512}"
+                    "{url} has sha512 {got}, and Alpine's recipe at {rev} names {sha512}"
                 ));
             }
             Ok(Download { url, sha256 })
@@ -282,28 +306,28 @@ fn downloads(cache: &Path, alpine: &str, files: Vec<(String, String)>) -> Result
 /// The source of the kernel of the release `alpine`: its version, and its
 /// upstream files.
 pub fn fetch(cache: &Path, alpine: &str) -> Result<(String, Vec<Download>)> {
-    let (linux, files) = KERNEL.read(&KERNEL.fetch(cache, alpine)?)?;
-    Ok((linux, downloads(cache, alpine, files)?))
+    let (linux, files) = KERNEL.read(&KERNEL.fetch(cache, &tag(alpine))?)?;
+    Ok((linux, downloads(cache, &tag(alpine), files)?))
 }
 
 /// The upstream files of the stub's package at `version`, from the recipe at
-/// the release `alpine`, which the offer links.
-pub fn fetch_stub(cache: &Path, alpine: &str, version: &str) -> Result<Vec<Download>> {
-    let files = read_stub_recipe(&STUB.fetch(cache, alpine)?, alpine, version)?;
-    downloads(cache, alpine, files)
+/// the `commit` the package names, which the offer links.
+pub fn fetch_stub(cache: &Path, commit: &str, version: &str) -> Result<Vec<Download>> {
+    let files = read_stub_recipe(&STUB.fetch(cache, commit)?, commit, version)?;
+    downloads(cache, commit, files)
 }
 
-/// The stub's upstream files as the recipe gives them. The package is its
-/// branch's newest build and the recipe the release's, so Alpine may have
-/// built the package again since: a recipe of another build is refused, as
-/// the offer would link the source of another stub.
-fn read_stub_recipe(apkbuild: &str, alpine: &str, version: &str) -> Result<Vec<(String, String)>> {
+/// The stub's upstream files as the recipe at `commit` gives them. It is the
+/// commit the package says it was built at, so its recipe is of the package's
+/// own version, whether Alpine has made a release since or not; one of another
+/// is refused, as the offer would link the source of another stub.
+fn read_stub_recipe(apkbuild: &str, commit: &str, version: &str) -> Result<Vec<(String, String)>> {
     let (pkgver, files) = STUB.read(apkbuild)?;
     let built = format!("{pkgver}-r{}", variable(apkbuild, "pkgrel"));
     if built != version {
         return Err(format!(
-            "Alpine's newest systemd-efistub is {version}, and its recipe at Alpine {alpine} builds {built}: {} would link the source of another stub; update once an Alpine release has the recipe of {version}",
-            STUB.offer
+            "Alpine's systemd-efistub {version} names the commit {commit} of its recipe {}, which builds {built}: {} would link the source of another stub",
+            STUB.path, STUB.offer
         ));
     }
     Ok(files)
@@ -324,11 +348,27 @@ mod tests {
     }
 
     fn fill(text: &str, p: &Arch, kernel: &str) -> Result<String> {
-        KERNEL.fill(text, &p.alpine, ("{kernel}", kernel), &p.source)
+        let release = &p.alpine;
+        KERNEL.fill(
+            text,
+            release,
+            &tag(release),
+            ("{kernel}", kernel),
+            &p.source,
+        )
     }
 
+    /// The commit the package at v3.25.0 names.
+    const COMMIT: &str = "50f7468187e7dd81d9359fedbac8143e5a7ceb5f";
+
     fn fill_stub(text: &str, p: &Arch, version: &str) -> Result<String> {
-        STUB.fill(text, &p.alpine, ("{version}", version), &p.efistub_source)
+        STUB.fill(
+            text,
+            &branch(&p.alpine),
+            COMMIT,
+            ("{version}", version),
+            &p.efistub_source,
+        )
     }
 
     fn pinned() -> Arch {
@@ -395,7 +435,10 @@ mod tests {
     }
 
     // The same of the stub's: its own licence, its package's version, and the
-    // recipe and the upstream file that package is built from.
+    // recipe and the upstream file that package is built from. The recipe is
+    // linked at the package's commit and not at the release's tag, which need
+    // not have the recipe of a package built again since (Jeff, q1); so the
+    // text says the package is from the branch.
     #[test]
     fn the_stub_s_offer_names_the_licence_the_source_and_its_terms() {
         let p = pinned();
@@ -409,11 +452,11 @@ mod tests {
             "anyone who asks",
             "no more than the cost",
             "https://github.com/buildwarden/buildwarden-relay/issues",
-            &format!("systemd-efistub {version}, from Alpine {}", p.alpine),
             &format!(
-                "\n- https://github.com/alpinelinux/aports/tree/v{}/main/systemd-boot\n",
-                p.alpine
+                "systemd-efistub {version}, from Alpine {},",
+                branch(&p.alpine)
             ),
+            &format!("\n- https://github.com/alpinelinux/aports/tree/{COMMIT}/main/systemd-boot\n"),
         ] {
             assert!(text.contains(want), "{want:?} is not in\n{text}");
         }
@@ -529,7 +572,7 @@ sha512sums="
     #[test]
     fn the_stub_s_recipe_gives_systemd_s_tarball_and_its_sum() {
         let read = |pkgver, pkgrel, version| {
-            read_stub_recipe(&stub_recipe(pkgver, pkgrel), "3.25.0", version)
+            read_stub_recipe(&stub_recipe(pkgver, pkgrel), COMMIT, version)
         };
         assert_eq!(
             read("262.2", "0", "262.2-r0").unwrap(),
@@ -540,13 +583,17 @@ sha512sums="
         );
         // systemd's first release of a version has one number.
         assert_eq!(read("263", "1", "263-r1").unwrap().len(), 1);
-        // Alpine built the package again since the release: another systemd,
-        // or the same with another recipe.
+        // A package Alpine built again since its release, whose recipe at its
+        // commit is its own: nothing to wait for.
+        assert_eq!(read("262.2", "1", "262.2-r1").unwrap().len(), 1);
+        // The recipe of another build than the package is still refused, by
+        // its systemd or by its pkgrel: the offer links the source of the very
+        // stub the image holds.
         for version in ["262.3-r0", "262.2-r1"] {
             let err = read("262.2", "0", version).unwrap_err();
             assert!(
                 err.contains(&format!(
-                    "systemd-efistub is {version}, and its recipe at Alpine 3.25.0 builds 262.2-r0"
+                    "systemd-efistub {version} names the commit {COMMIT} of its recipe main/systemd-boot, which builds 262.2-r0:"
                 )),
                 "{err}"
             );
@@ -562,7 +609,7 @@ sha512sums="
             "\tukify.hook\n",
             "\tukify.hook\n\thttps://example.org/fix.patch\n",
         );
-        let err = read_stub_recipe(&text, "3.25.0", "262.2-r0").unwrap_err();
+        let err = read_stub_recipe(&text, COMMIT, "262.2-r0").unwrap_err();
         assert!(
             err.contains("main/systemd-boot takes https://example.org/fix.patch")
                 && err.contains("appliance/stub-source-offer.txt may need it"),

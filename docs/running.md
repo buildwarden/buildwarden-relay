@@ -386,17 +386,21 @@ the variant ends as "How the VM ends" says.
 
 **The stub's source.** The stub is Alpine's `systemd-efistub`, part of systemd,
 under the GNU Lesser General Public License, version 2.1 or later. Its
-`source_offer` says so; links Alpine's build recipe at the release's tag and
-the upstream file it names, with its sha256; and offers the stub's source in
-writing, for three years from each release, on the terms the kernel's is
-offered ("The kernel's source", above). A release's notes have the same text,
-whose one home is `appliance/stub-source-offer.txt`. The build refuses a
-package that says it is of another recipe or under another licence.
+`source_offer` says so; links Alpine's build recipe at the commit the package's
+own metadata names, which is that very build's whether Alpine has made a release
+since or not, and the upstream file the recipe names, with its sha256; and
+offers the stub's source in writing, for three years from each release, on the
+terms the kernel's is offered ("The kernel's source", above). A release's notes
+have the same text, whose one home is `appliance/stub-source-offer.txt`. The
+build refuses a package that says it is of another recipe or under another
+licence, or that names no commit.
 
 **The relay seed** is where its keys are, as the hyperv driver writes it for
-every build: an ISO 9660 CD with the volume label `WARDENRELAY`, on the VM's
-SCSI controller before it starts, holding one file, `warden-relay.conf`, of
-one `warden.<key>=<value>` to a line: the boot keys above, `warden.seed=1`
+every build: an ISO 9660 CD with the Joliet extension and the volume label
+`WARDENRELAY`, on the VM's SCSI controller before it starts, holding one file,
+which Joliet names `warden-relay.conf` (ISO 9660's own names cannot: without
+Joliet it is `WARDEN_R.CON`, and the CD holds no `warden-relay.conf`), of one
+`warden.<key>=<value>` to a line: the boot keys above, `warden.seed=1`
 among them. Every word of it is a key, read and refused as on the command
 line. With `warden.keys=seed` the init waits up to 10 s for the CD as
 `/dev/sr0`, checks its label in its primary volume descriptor, mounts it

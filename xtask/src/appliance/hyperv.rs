@@ -110,16 +110,18 @@ pub fn index_version(index: &str) -> Option<String> {
     })
 }
 
+/// The value of `key` in a package's metadata, or `unknown`.
+fn metadata<'a>(pkginfo: &'a str, key: &str) -> &'a str {
+    pkginfo
+        .lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(" = "))
+        .unwrap_or("unknown")
+}
+
 /// Refuses a package that is not what the offer of its source says: `pkginfo`
 /// is the metadata of the one at `url`.
 fn as_offered(pkginfo: &str, url: &str) -> Result {
-    let value = |key: &str| {
-        pkginfo
-            .lines()
-            .find_map(|l| l.strip_prefix(key)?.strip_prefix(" = "))
-            .unwrap_or("unknown")
-    };
-    let (origin, license) = (value("origin"), value("license"));
+    let (origin, license) = (metadata(pkginfo, "origin"), metadata(pkginfo, "license"));
     if origin != ORIGIN {
         return Err(format!(
             "appliance build: {url} is {PACKAGE} of {origin}, not {ORIGIN}: appliance/stub-source-offer.txt names {ORIGIN}'s recipe; update it and this check"
@@ -133,9 +135,45 @@ fn as_offered(pkginfo: &str, url: &str) -> Result {
     Ok(())
 }
 
+/// The commit of Alpine's tree the package at `url` was built at, by its own
+/// metadata `pkginfo`: where the recipe of that very build is, which the offer
+/// links. Anything but a whole commit is refused, as abuild's `<commit>-dirty`
+/// of a tree with changes of its own: the link would not name the source.
+fn recipe_commit(pkginfo: &str, url: &str) -> Result<String> {
+    let commit = metadata(pkginfo, "commit");
+    if commit.len() != 40
+        || !commit
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(format!(
+            "{url} gives {commit:?} as the commit of its recipe, not 40 lowercase hex digits: appliance/stub-source-offer.txt cannot link the stub's source"
+        ));
+    }
+    Ok(commit.to_string())
+}
+
+/// Unpacks the metadata of `apk`, the package at `url`, and `files` of it
+/// into `work`, and returns the metadata.
+fn unpack(work: &Path, apk: &Path, url: &str, files: &[&str]) -> Result<String> {
+    let mut tar = Cmd::new("tar", work);
+    // An apk's headers carry keys of Alpine's own, which GNU tar names and
+    // skips; macOS's tar, where only `update` gets here, has no such option.
+    if std::env::consts::OS == "linux" {
+        tar = tar.args(["--warning=no-unknown-keyword"]);
+    }
+    tar.args(["-xzf"])
+        .args([apk.as_os_str()])
+        .args([PKGINFO])
+        .args(files)
+        .run()?;
+    std::fs::read_to_string(work.join(PKGINFO))
+        .map_err(|e| format!("cannot read {PKGINFO} of {url}: {e}"))
+}
+
 /// The newest build of the stub's package in `alpine`'s branch, with the
-/// sha256 of its download.
-pub fn latest_efistub(root: &Path, cache: &Path, alpine: &str) -> Result<Download> {
+/// sha256 of its download, and the commit of its recipe.
+pub fn latest_efistub(root: &Path, cache: &Path, alpine: &str) -> Result<(Download, String)> {
     let index_url = format!("{MIRROR}/v{}/main/{ARCH}/APKINDEX.tar.gz", branch(alpine));
     let work = root.join("target/appliance/work/update");
     std::fs::create_dir_all(&work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
@@ -157,9 +195,10 @@ pub fn latest_efistub(root: &Path, cache: &Path, alpine: &str) -> Result<Downloa
         .args([&url])
         .run()?;
     let sha256 = sha256(&file)?;
+    let commit = recipe_commit(&unpack(&work, &file, &url, &[])?, &url)?;
     let _ = std::fs::remove_dir_all(&work);
     let _ = std::fs::remove_file(&file);
-    Ok(Download { url, sha256 })
+    Ok((Download { url, sha256 }, commit))
 }
 
 /// `appliance build -platform hyperv [-arch x86_64]`.
@@ -181,16 +220,9 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
     let apk = fetch(&root.join("target/appliance/cache"), &pin).map_err(|e| {
         format!("{e}; Alpine keeps only a package's newest build, so a pinned one can stop resolving: run `cargo xtask appliance update`")
     })?;
-    // An apk's headers carry keys of Alpine's own, which GNU tar names
-    // and skips.
-    Cmd::new("tar", &image.work)
-        .args(["--warning=no-unknown-keyword", "-xzf"])
-        .args([apk.as_os_str()])
-        .args([PKGINFO, STUB])
-        .run()?;
-    let pkginfo = std::fs::read_to_string(image.work.join(PKGINFO))
-        .map_err(|e| format!("cannot read {PKGINFO} of {}: {e}", pin.url))?;
+    let pkginfo = unpack(&image.work, &apk, &pin.url, &[STUB])?;
     as_offered(&pkginfo, &pin.url)?;
+    let commit = recipe_commit(&pkginfo, &pin.url)?;
     let stub = std::fs::read(image.work.join(STUB))
         .map_err(|e| format!("cannot read {STUB} of {}: {e}", pin.url))?;
     let osrel = format!(
@@ -218,7 +250,7 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
         version: &version,
         pin: &pin,
         stub_sum: &image.digest(&stub)?,
-        offer: &source::stub_offer(root, &image.pins, &version)?,
+        offer: &source::stub_offer(root, &image.pins, &version, &commit)?,
         disk: &vhdx,
         disk_sum: &image.digest(&vhdx)?,
     };
@@ -509,6 +541,36 @@ mod tests {
         ] {
             let err = as_offered(&good.replace(from, to), url).unwrap_err();
             assert!(err.contains(says), "{err}");
+        }
+    }
+
+    // The offer links the recipe by this commit alone: one that names no whole
+    // commit would leave the stub's source unlinked, or link something else.
+    #[test]
+    fn a_stub_s_recipe_is_at_the_commit_its_package_names() {
+        let commit = "50f7468187e7dd81d9359fedbac8143e5a7ceb5f";
+        let read = |line: &str| {
+            recipe_commit(
+                &format!("origin = systemd-boot\n{line}maintainer = x\n"),
+                "https://example.org/x.apk",
+            )
+        };
+        assert_eq!(read(&format!("commit = {commit}\n")).as_deref(), Ok(commit));
+        for (line, gives) in [
+            (String::new(), "\"unknown\"".to_string()),
+            (
+                format!("commit = {commit}-dirty\n"),
+                format!("\"{commit}-dirty\""),
+            ),
+            ("commit = v3.25.0\n".into(), "\"v3.25.0\"".into()),
+        ] {
+            let err = read(&line).unwrap_err();
+            assert!(
+                err.starts_with(&format!(
+                    "https://example.org/x.apk gives {gives} as the commit of its recipe"
+                )),
+                "{err}"
+            );
         }
     }
 

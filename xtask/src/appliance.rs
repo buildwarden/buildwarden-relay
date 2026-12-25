@@ -1095,11 +1095,13 @@ pub fn update(root: &Path) -> Result {
         // package in the release's branch, which Alpine's index names. The
         // index gives no sha256 of the package file, so the download does.
         if p.efistub.is_some() {
-            let stub = hyperv::latest_efistub(root, &cache, &next.alpine)?;
-            // Its source too, from the recipe at the release the offer links.
-            if next.alpine != p.alpine || p.efistub.as_ref() != Some(&stub) {
+            let (stub, commit) = hyperv::latest_efistub(root, &cache, &next.alpine)?;
+            // Its source is by the recipe at the commit the package names,
+            // which the offer links, so it moves with the package alone: one
+            // Alpine has built again since the release is as good as another.
+            if p.efistub.as_ref() != Some(&stub) {
                 let version = hyperv::efistub_version(&stub.url, &next.alpine)?;
-                next.efistub_source = source::fetch_stub(&cache, &next.alpine, &version)?;
+                next.efistub_source = source::fetch_stub(&cache, &commit, &version)?;
             }
             next.efistub = Some(stub);
         }

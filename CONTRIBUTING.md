@@ -231,14 +231,15 @@ refused) builds the common x86_64 image, then its Hyper-V variant
 with `appliance/modules-hyperv`'s modules too. It fetches the `systemd-efistub`
 package `pins.toml` `[appliance.x86_64]` `efistub` names, checks its sha256,
 refuses it when its own metadata names another recipe or licence than
-`appliance/stub-source-offer.txt` does, takes its stub alone, and writes
+`appliance/stub-source-offer.txt` does, or no commit of the recipe, takes its
+stub alone, and writes
 `target/appliance/x86_64-hyperv/{initramfs,BOOTX64.EFI,appliance.vhdx,manifest.json}`.
 It needs no tool beyond `appliance build`'s: xtask writes the UKI, the FAT32
 file system, the GPT and the fixed VHDX itself, with no time and no random
 identifier in them, so the same UKI gives the same disk. Alpine keeps only a
 package's newest build, so a pinned stub can stop resolving; the build then
-stops and names `cargo xtask appliance update`, which moves the stub with the
-release.
+stops and names `cargo xtask appliance update`, which moves the stub to the
+newest one, with a newer Alpine release or without.
 
 `check -platform hyperv` (Linux, unprivileged, with `qemu-system-x86_64`
 and OVMF: `apt-get install ovmf`) holds the four files to the manifest,
@@ -301,9 +302,9 @@ sha512 it reads from Alpine's build recipe at the release's tag, by download. A
 recipe that takes an upstream file it does not know is refused, since the links
 and the offer may then not name all of the source. The stub moves to its
 package's newest build in that release's branch, whose sha256 is its download's:
-Alpine's index gives none. When Alpine has built it again since the release, the
-recipe at the release's tag, which the offer links, is another build's, and the
-update is refused until a release has the new one. A stub that moves with the
+Alpine's index gives none. Its source is read from the recipe at the commit the
+package's own metadata names, which the offer links too, so a build Alpine has
+made since the release is taken as any other. A stub that moves with the
 release is part of a simple update; one that moves alone, or changes its sha256
 at the same version, is not. `cargo xtask appliance check-update <base
 pins.toml> <head pins.toml> <changed files>` says whether an update's whole diff
@@ -385,17 +386,19 @@ files offer the source of the images' kernel, and of the Hyper-V disk's boot
 stub, for three years from the release, and the offers must hold when a link in
 them no longer does. Whoever pushes the tag keeps, for those three years, a copy
 of what the notes link: the upstream files, checked against their sha256, and
-Alpine's recipes, the whole directories `main/linux-lts` and `main/systemd-boot`
-at the release's tag. In an empty directory, with the release's tag:
+Alpine's recipes, each the whole directory the notes link, at the tag or the
+commit in the link. In an empty directory, with the release's tag:
 
 ```sh
 gh release download <tag> -R buildwarden/buildwarden-relay -p hyperv-vm_amd64_contents.json
-jq -r '.kernel.source_offer, .uki.stub.source_offer' hyperv-vm_amd64_contents.json |
-  sed -n 's/^- \(https:.*\) (sha256 \(.*\))$/\2 \1/p' |
+jq -r '.kernel.source_offer, .uki.stub.source_offer' hyperv-vm_amd64_contents.json > offers.txt
+sed -n 's/^- \(https:.*\) (sha256 \(.*\))$/\2 \1/p' offers.txt |
   while read -r sum url; do curl -fLO "$url" && echo "$sum  ${url##*/}" | sha256sum --check; done
-alpine=$(jq -r .distribution.release hyperv-vm_amd64_contents.json)
-curl -fL -o aports.tar.gz "https://github.com/alpinelinux/aports/archive/refs/tags/v$alpine.tar.gz"
-tar -xzf aports.tar.gz "aports-$alpine/main/linux-lts" "aports-$alpine/main/systemd-boot" && rm aports.tar.gz
+sed -n 's|^- https://github.com/alpinelinux/aports/tree/\([^/]*\)/\(.*\)$|\1 \2|p' offers.txt |
+  while read -r rev recipe; do
+    curl -fL -o aports.tar.gz "https://github.com/alpinelinux/aports/archive/$rev.tar.gz" &&
+      tar -xzf aports.tar.gz "aports-${rev#v}/$recipe" && rm aports.tar.gz
+  done
 ```
 
 A request comes as an issue here; answer it with that copy.
