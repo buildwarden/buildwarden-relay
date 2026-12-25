@@ -7,7 +7,6 @@ publish.workspace = true
 [lints.clippy]
 unwrap_used = "forbid"
 panic = "forbid"
-incompatible_msrv = "forbid"
 disallowed_types = "forbid"
 disallowed_methods = "forbid"
 expect_used = "forbid"

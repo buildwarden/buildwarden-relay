@@ -10,8 +10,6 @@
 targets = [
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
-    "x86_64-unknown-hermit",
-    "aarch64-unknown-hermit",
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ]
@@ -56,23 +54,7 @@ deny = [
     { crate = "pkg-config", reason = "the relay is pure Rust: no C build" },
     { crate = "cc", reason = "the relay is pure Rust: no C build" },
 ]
-# The one crate admitted at a second version (Jeff, m3-relay-host-mode q2).
-# smoltcp 0.14.0, relay-core's frame stack, depends on bitflags 1.3.2 for a
-# few wire-format flag sets (its DNS, DHCP and NDISC types); nix and
-# netlink-packet-route, the crates on the host's sockets and netlink, are on
-# bitflags 2, and are not moved back to match. 1.3.2 dates from 2021 and is
-# safe to keep despite its age: it is a feature-complete, macro-only crate
-# with no dependencies, its generated code has no `unsafe`, and it has no
-# RustSec advisory (the advisories check would flag one). smoltcp is actively
-# maintained (releases in March, April and August 2026); its main branch
-# stays on bitflags 1 because moving is a syntax chore with no functional
-# gain. bitflags 1 and 2 are separate crates whose types never cross between
-# smoltcp and nix, so the two versions cannot conflict. This entry goes when
-# a smoltcp release moves to bitflags 2; every other crate stays at one
-# version.
-skip = [
-    { crate = "bitflags@1.3.2", reason = "smoltcp 0.14.0's wire-format flags; see the comment above (Jeff, m3-relay-host-mode q2)" },
-]
+skip = []
 skip-tree = []
 
 # No filesystem and no process (RELAY-07), at the dependency: tokio is

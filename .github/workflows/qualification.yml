@@ -1,8 +1,7 @@
 name: qualification
 
 # The qualification run (CONTRIBUTING.md, "Test tiers"): every pinned suite
-# in full against the appliance of each architecture, and against the x86_64
-# unikernel on both its links, outside ci-ok. It runs
+# in full against the appliance of each architecture, outside ci-ok. It runs
 # on a pull request labelled `qualify`, on a relay release or pre-release
 # tag, and, from the default branch, weekly and on demand. One green run on
 # both architectures, linked in its pull request, is M2's done-when.
@@ -41,7 +40,6 @@ jobs:
           - runner: ubuntu-24.04
             qemu: qemu-system-x86
             arch: x86_64
-            unikernel: true
           - runner: ubuntu-24.04-arm
             qemu: qemu-system-arm
             arch: aarch64
@@ -60,10 +58,6 @@ jobs:
           go-version-file: conformance/relay-claim/go.mod
           cache: false
       - run: rustup toolchain install
-      - if: matrix.unikernel
-        run: |
-          rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
-          rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
       - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
       - run: |
@@ -73,8 +67,6 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
       - run: cargo xtask appliance build
-      - if: matrix.unikernel
-        run: cargo xtask unikernel build
       - run: cargo xtask conformance build
       # Every suite against the appliance of this runner's architecture,
       # named: conformance run's default runs no appliance (ci.yml's
@@ -84,6 +76,3 @@ jobs:
       # pinned for.
       - if: matrix.arch == 'x86_64' && !cancelled()
         run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-x86_64-firecracker
-      # And against the unikernel, whose aarch64 target runs on macOS alone.
-      - if: matrix.unikernel && !cancelled()
-        run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-unikernel-x86_64 -target relay-unikernel-x86_64-frames

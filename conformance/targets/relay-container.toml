@@ -1,4 +1,4 @@
-# relay-native in container mode, launched by the harness as a process.
+# The relay in container mode, launched by the harness as a process.
 role = "relay"
 os = ["linux"]
 launcher = "exec"

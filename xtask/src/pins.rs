@@ -1,19 +1,15 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
-//! toolchains, forks and tool versions are named. This holds
+//! toolchain and tool versions are named. This holds
 //! rust-toolchain.toml and the workflows to it; it checks that the
-//! workspace's lints deny the held clippy lints and forbid unsafe code, that
+//! workspace's lints forbid the held clippy lints and unsafe code, that
 //! every member sits where lint-sources reads it and has the workspace's
-//! lints (relay-core, found by its package name, with the held clippy lints
-//! and `unsafe_code` at forbid; relay-native and relay-hermit with
-//! `unsafe_code` at deny),
-//! that no relay crate has a build script, that
+//! lints and no table of its own, that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. It holds the `[appliance]` and
-//! `[firecracker]` tables to their forms. With `--online` it also checks each
-//! fork's tag still names its commit, that the carried hermit-rs pins the
-//! Hermit channel, and that each file of the source of the appliance's
-//! kernel and stub is still where its pin says, with its sha256.
+//! `[firecracker]` tables to their forms. With `--online` it also checks that
+//! each file of the source of the appliance's kernel and of its Hyper-V
+//! variant's stub is still where its pin says, with its sha256.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -22,26 +18,12 @@ use std::path::Path;
 use toml::{Table, Value};
 
 use crate::Result;
-use crate::cmd::Cmd;
 
 /// What pins.toml holds.
 #[derive(Debug)]
 pub struct Pins {
     pub host: String,
-    pub hermit: String,
-    /// The nightly the carried hermit-loader is built with.
-    pub hermit_loader: String,
-    pub forks: Vec<Fork>,
     pub tools: BTreeMap<String, String>,
-}
-
-/// One carried fork of Hermit.
-#[derive(Debug)]
-pub struct Fork {
-    pub name: String,
-    pub repository: String,
-    pub tag: String,
-    pub commit: String,
 }
 
 /// One way a file disagrees with pins.toml, and how to fix it.
@@ -57,13 +39,9 @@ impl fmt::Display for Problem {
     }
 }
 
-/// The clippy lints the workspace denies and relay-core forbids (Jeff, q4):
-/// in relay-core an `allow` or `expect` of one, however it is written or
-/// generated, is error E0453. The entry crates hold them at deny, where the
-/// source scan fails on their `allow` and `expect`, so that a dependency's
-/// derive or attribute macro that allows one in its own expansion compiles.
-pub const FORBIDDEN: [&str; 9] = [
-    "incompatible_msrv",
+/// The clippy lints the workspace forbids: an `allow` or `expect` of one,
+/// however it is written or generated, is error E0453.
+pub const FORBIDDEN: [&str; 8] = [
     "disallowed_types",
     "disallowed_methods",
     "unwrap_used",
@@ -73,28 +51,6 @@ pub const FORBIDDEN: [&str; 9] = [
     "unimplemented",
     "dbg_macro",
 ];
-
-/// The package whose `[lints]` table is the workspace's with `FORBIDDEN` at
-/// forbid, found by its name wherever it sits. Cargo cannot raise a
-/// workspace lint for one member, so it writes the table out, and the check
-/// holds it to `core_lints`.
-pub const CORE: &str = "relay-core";
-
-/// The packages with one `unsafe` site each, and what it is: relay-native
-/// adopts host mode's frame socket (Jeff, m3-relay-host-mode q3), and
-/// relay-hermit opens the build link's packet socket (Jeff,
-/// m3-relay-unikernel q1). The `[lints]` table of each is the workspace's
-/// with `unsafe_code` at deny, so that its one site can allow it, and `cargo
-/// xtask lint-sources` holds every other `unsafe` and `allow(unsafe_code)`
-/// out.
-pub const UNSAFE_SITES: [(&str, &str); 2] = [
-    ("relay-native", "the frame socket's adoption"),
-    ("relay-hermit", "the packet socket's opening"),
-];
-
-/// The rustc lint every member holds at forbid, but those of `UNSAFE_SITES`
-/// at deny.
-const UNSAFE: &str = "unsafe_code";
 
 pub fn read_toml(path: &Path) -> Result<Table> {
     let text = std::fs::read_to_string(path)
@@ -121,21 +77,6 @@ impl Pins {
     pub fn load(root: &Path) -> Result<Pins> {
         let doc = read_toml(&root.join("pins.toml"))?;
         let toolchains = table(&doc, "toolchains", "pins.toml")?;
-        let mut forks = Vec::new();
-        if let Some(entries) = doc.get("forks").and_then(Value::as_table) {
-            for (name, fork) in entries {
-                let fork = fork
-                    .as_table()
-                    .ok_or_else(|| format!("pins.toml: forks.{name} is not a table"))?;
-                let file = format!("pins.toml [forks.{name}]");
-                forks.push(Fork {
-                    name: name.clone(),
-                    repository: string(fork, "repository", &file)?.to_string(),
-                    tag: string(fork, "tag", &file)?.to_string(),
-                    commit: string(fork, "commit", &file)?.to_string(),
-                });
-            }
-        }
         let mut tools = BTreeMap::new();
         for (name, version) in table(&doc, "tools", "pins.toml")? {
             let version = version
@@ -145,10 +86,6 @@ impl Pins {
         }
         Ok(Pins {
             host: string(toolchains, "host", "pins.toml [toolchains]")?.to_string(),
-            hermit: string(toolchains, "hermit", "pins.toml [toolchains]")?.to_string(),
-            hermit_loader: string(toolchains, "hermit-loader", "pins.toml [toolchains]")?
-                .to_string(),
-            forks,
             tools,
         })
     }
@@ -159,20 +96,6 @@ impl Pins {
             .map(String::as_str)
             .ok_or_else(|| format!("pins.toml names no version of {name} under [tools]"))
     }
-
-    /// The carried fork `name`.
-    pub fn fork(&self, name: &str) -> Result<&Fork> {
-        self.forks
-            .iter()
-            .find(|f| f.name == name)
-            .ok_or_else(|| format!("pins.toml has no [forks.{name}]"))
-    }
-
-    fn is_channel(&self, channel: &str) -> bool {
-        [&self.host, &self.hermit, &self.hermit_loader]
-            .into_iter()
-            .any(|c| c == channel)
-    }
 }
 
 pub fn check(root: &Path, online: bool) -> Result {
@@ -180,7 +103,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     let mut problems = problems(root, &pins)?;
     problems.extend(crate::parity::pin_problems(root)?);
     if online {
-        problems.extend(online_problems(root, &pins)?);
+        problems.extend(online_problems(root)?);
     }
     if problems.is_empty() {
         println!(
@@ -302,162 +225,44 @@ fn level(value: &Value) -> Option<&str> {
     }
 }
 
-/// Each lint of `FORBIDDEN` is at deny, or forbid, in Cargo.toml's
-/// `[workspace.lints.clippy]`: that table is the only one that bans them in
-/// the members that inherit it (xtask and lint-fixtures; relay-native and
-/// relay-hermit write it out), and
-/// `core_lints` raises them to forbid whatever the table says. And
-/// `unsafe_code` is at forbid in `[workspace.lints.rust]`, for every member.
+/// Each lint of `FORBIDDEN`, and rustc's `unsafe_code`, is at forbid in
+/// Cargo.toml's `[workspace.lints]`: every member inherits that table, and
+/// nothing else bans them there.
 fn workspace_lints(manifest: &Table) -> Vec<Problem> {
     let lints = manifest
         .get("workspace")
         .and_then(Value::as_table)
         .and_then(|w| w.get("lints"))
         .and_then(Value::as_table);
-    let tool = |name: &str| lints.and_then(|l| l.get(name)).and_then(Value::as_table);
-    let at = |table: Option<&Table>, lint: &str| match table.and_then(|t| t.get(lint)).map(level) {
-        Some(Some(level)) => format!("at {level:?}"),
-        Some(None) => "at no level".to_string(),
-        None => "missing".to_string(),
-    };
-    let clippy = tool("clippy");
-    let lowered: Vec<String> = FORBIDDEN
-        .into_iter()
-        .filter(|lint| {
-            !matches!(
-                clippy.and_then(|c| c.get(*lint)).map(level),
-                Some(Some("deny" | "forbid"))
-            )
-        })
-        .map(|lint| format!("{lint} ({})", at(clippy, lint)))
-        .collect();
     let mut problems = Vec::new();
-    if !lowered.is_empty() {
-        problems.push(Problem {
-            file: "Cargo.toml".into(),
-            text: format!(
-                "[workspace.lints.clippy] does not deny {}: set each to \"deny\"; the entry crates and xtask have this table, and it alone bans these lints there (docs/invariants.md, \"No suppression\")",
-                lowered.join(", ")
-            ),
-        });
-    }
-    let rust = tool("rust");
-    if rust.and_then(|r| r.get(UNSAFE)).map(level) != Some(Some("forbid")) {
-        problems.push(Problem {
-            file: "Cargo.toml".into(),
-            text: format!(
-                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; xtask and lint-fixtures inherit this table, and check-pins holds relay-core's at forbid too and relay-native's and relay-hermit's at deny (docs/invariants.md, \"No `unsafe`\")",
-                at(rust, UNSAFE)
-            ),
-        });
+    for (tool, held) in [("rust", &["unsafe_code"][..]), ("clippy", &FORBIDDEN)] {
+        let table = lints.and_then(|l| l.get(tool)).and_then(Value::as_table);
+        let lowered: Vec<String> = held
+            .iter()
+            .filter_map(|lint| match table.and_then(|t| t.get(*lint)).map(level) {
+                Some(Some("forbid")) => None,
+                Some(Some(level)) => Some(format!("{lint} (at {level:?})")),
+                Some(None) => Some(format!("{lint} (at no level)")),
+                None => Some(format!("{lint} (missing)")),
+            })
+            .collect();
+        if !lowered.is_empty() {
+            problems.push(Problem {
+                file: "Cargo.toml".into(),
+                text: format!(
+                    "[workspace.lints.{tool}] does not forbid {}: set each to \"forbid\"; every member inherits this table, and it alone bans these lints (docs/invariants.md, \"No suppression\")",
+                    lowered.join(", ")
+                ),
+            });
+        }
     }
     problems
 }
 
-/// The `[lints]` table `CORE` must have: the workspace's, with each lint of
-/// `FORBIDDEN` and `unsafe_code` at forbid.
-pub fn core_lints(manifest: &Table) -> Table {
-    let mut lints = manifest
-        .get("workspace")
-        .and_then(Value::as_table)
-        .and_then(|w| w.get("lints"))
-        .and_then(Value::as_table)
-        .cloned()
-        .unwrap_or_default();
-    let clippy = lints
-        .entry("clippy")
-        .or_insert_with(|| Value::Table(Table::new()));
-    if !clippy.is_table() {
-        *clippy = Value::Table(Table::new());
-    }
-    if let Value::Table(clippy) = clippy {
-        for lint in FORBIDDEN {
-            clippy.insert(lint.to_string(), Value::String("forbid".into()));
-        }
-    }
-    let rust = lints
-        .entry("rust")
-        .or_insert_with(|| Value::Table(Table::new()));
-    if !rust.is_table() {
-        *rust = Value::Table(Table::new());
-    }
-    if let Value::Table(rust) = rust {
-        rust.insert(UNSAFE.to_string(), Value::String("forbid".into()));
-    }
-    lints
-}
-
-/// The `[lints]` table each member of `UNSAFE_SITES` must have: the
-/// workspace's, with `unsafe_code` at deny.
-pub fn unsafe_site_lints(manifest: &Table) -> Table {
-    let mut lints = manifest
-        .get("workspace")
-        .and_then(Value::as_table)
-        .and_then(|w| w.get("lints"))
-        .and_then(Value::as_table)
-        .cloned()
-        .unwrap_or_default();
-    let rust = lints
-        .entry("rust")
-        .or_insert_with(|| Value::Table(Table::new()));
-    if !rust.is_table() {
-        *rust = Value::Table(Table::new());
-    }
-    if let Value::Table(rust) = rust {
-        rust.insert(UNSAFE.to_string(), Value::String("deny".into()));
-    }
-    lints
-}
-
-/// The problem with a member's lints: `CORE`'s must be `forbidding`,
-/// those of `UNSAFE_SITES` `allowing`, and every other member's the
-/// workspace's.
-fn member_lints(
-    name: &str,
-    file: &str,
-    lints: &Table,
-    forbidding: &Table,
-    allowing: &Table,
-) -> Option<Problem> {
-    let site = UNSAFE_SITES.iter().find(|(n, _)| *n == name);
-    let text = match (name, site) {
-        (CORE, _) => format!(
-            "is {CORE}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} and clippy's {} at forbid, at {}: write Cargo.toml's [workspace.lints] out here with those set to \"forbid\" (cargo cannot raise a workspace lint for one member); docs/invariants.md, \"No suppression\"",
-            FORBIDDEN.join(", "),
-            differs(lints, forbidding)?,
-        ),
-        (_, Some((_, site))) => format!(
-            "is {name}'s, and has a `[lints]` table that differs from the workspace's with {UNSAFE} at deny, at {}: write Cargo.toml's [workspace.lints] out here with {UNSAFE} set to \"deny\", the one change that lets {site} allow it; docs/invariants.md, \"No `unsafe`\"",
-            differs(lints, allowing)?,
-        ),
-        _ if lints.get("workspace").and_then(Value::as_bool) != Some(true) => {
-            "lacks `[lints] workspace = true`: add it, so the workspace's lints apply".into()
-        }
-        _ => return None,
-    };
-    Some(Problem {
-        file: file.to_string(),
-        text,
-    })
-}
-
-/// Where a written-out `[lints]` table differs from the one it must be,
-/// joined for a problem's text; `None` when it does not.
-fn differs(lints: &Table, want: &Table) -> Option<String> {
-    let mut differ = Vec::new();
-    extra_keys(lints, want, "", &mut differ);
-    extra_keys(want, lints, "", &mut differ);
-    differ.sort();
-    differ.dedup();
-    (!differ.is_empty()).then(|| differ.join(", "))
-}
-
-/// The members Cargo.toml lists, each checked for where it sits, for its
-/// lints (`[lints] workspace = true`, or for `CORE`, which must be among
-/// them, `core_lints`) and for `publish.workspace = true`.
+/// The members Cargo.toml lists, each checked for where it sits, for
+/// `[lints] workspace = true`, which cargo takes with no table beside it, and
+/// for `publish.workspace = true`.
 fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result<Vec<Member>> {
-    let forbidding = core_lints(manifest);
-    let allowing = unsafe_site_lints(manifest);
     let listed = manifest
         .get("workspace")
         .and_then(Value::as_table)
@@ -494,7 +299,13 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
             .and_then(Value::as_table)
             .cloned()
             .unwrap_or_default();
-        problems.extend(member_lints(&name, &file, &lints, &forbidding, &allowing));
+        if lints.get("workspace").and_then(Value::as_bool) != Some(true) {
+            problems.push(Problem {
+                file: file.clone(),
+                text: "lacks `[lints] workspace = true`: add it, so the workspace's lints apply"
+                    .into(),
+            });
+        }
         let publish = package
             .and_then(|p| p.get("publish"))
             .and_then(Value::as_table)
@@ -522,14 +333,6 @@ fn members(root: &Path, manifest: &Table, problems: &mut Vec<Problem>) -> Result
                 .ok_or_else(|| format!("{file} has a version check-pins cannot read"))?
                 .to_string(),
             build_key: package.is_some_and(|p| p.contains_key("build")),
-        });
-    }
-    if !members.iter().any(|m| m.name == CORE) {
-        problems.push(Problem {
-            file: "Cargo.toml".into(),
-            text: format!(
-                "lists no member named {CORE}, the crate whose lints are held at forbid: renaming it is a change to the relay's design (docs/invariants.md, \"No suppression\")"
-            ),
         });
     }
     Ok(members)
@@ -767,7 +570,7 @@ const INSTALL_VALUE_FLAGS: [&str; 16] = [
 ];
 
 /// What in one workflow names a toolchain or a tool version that pins.toml
-/// does not: a nightly by date, a channel given to rustup or cargo, or a
+/// does not: a nightly by date, another channel given to rustup or cargo, or a
 /// `cargo install` of a tool at another version or at none.
 pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
     let mut problems = Vec::new();
@@ -792,12 +595,12 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
                     .collect();
-                if nightly.len() >= "nightly-0000-00-00".len() && !pins.is_channel(&nightly[..18]) {
+                if nightly.len() >= "nightly-0000-00-00".len() {
                     bad(
                         n,
                         format!(
-                            "names {nightly}, and pins.toml's nightlies are {} (Hermit) and {} (Hermit's loader): name one of those, or move pins.toml",
-                            pins.hermit, pins.hermit_loader
+                            "names {nightly}, and pins.toml names one toolchain, {:?}: use it",
+                            pins.host
                         ),
                     );
                 }
@@ -855,12 +658,12 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
             }
         }
         for channel in channels {
-            if !pins.is_channel(&channel) {
+            if channel != pins.host {
                 bad(
                     n,
                     format!(
-                        "names the toolchain {channel:?}, and pins.toml names {:?} (host), {:?} (Hermit) and {:?} (Hermit's loader): use one of them",
-                        pins.host, pins.hermit, pins.hermit_loader
+                        "names the toolchain {channel:?}, and pins.toml names {:?}: use it",
+                        pins.host
                     ),
                 );
             }
@@ -904,29 +707,10 @@ fn installs(words: &[&str]) -> Vec<(String, Option<String>)> {
     tools
 }
 
-/// Each fork's tag still names its commit, and hermit-rs at that commit pins
-/// the Hermit channel.
-fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
+/// Each file of the source of the appliance's kernel and of its Hyper-V
+/// variant's stub is still where its pin says, with its sha256.
+fn online_problems(root: &Path) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
-    for fork in &pins.forks {
-        let tag = format!("refs/tags/{}", fork.tag);
-        let listing = Cmd::new("git", root)
-            .args(["ls-remote", &fork.repository, &tag, &format!("{tag}^{{}}")])
-            .read()?;
-        let commit = tag_commit(&listing, &tag);
-        if commit.as_deref() != Some(fork.commit.as_str()) {
-            problems.push(Problem {
-                file: format!("pins.toml [forks.{}]", fork.name),
-                text: format!(
-                    "tag {} of {} names {}, not {}: find out why the tag moved before changing the pin",
-                    fork.tag,
-                    fork.repository,
-                    commit.as_deref().unwrap_or("nothing"),
-                    fork.commit
-                ),
-            });
-        }
-    }
     // The build fetches none of these, and a release's notes link them.
     let cache = root.join("target/appliance/cache");
     std::fs::create_dir_all(&cache)
@@ -942,68 +726,68 @@ fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
             }
         }
     }
-    let hermit_rs = pins.fork("hermit-rs")?;
-    let path = hermit_rs
-        .repository
-        .strip_prefix("https://github.com/")
-        .ok_or("pins.toml: forks.hermit-rs.repository is not a https://github.com/ URL")?;
-    let url = format!(
-        "https://raw.githubusercontent.com/{path}/{}/rust-toolchain.toml",
-        hermit_rs.commit
-    );
-    let text = Cmd::new("curl", root).args(["-fsSL", &url]).read()?;
-    let channel = text
-        .parse::<Table>()
-        .ok()
-        .and_then(|t| {
-            t.get("toolchain")
-                .and_then(Value::as_table)
-                .and_then(|t| t.get("channel"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
-    if channel != pins.hermit {
-        problems.push(Problem {
-            file: "pins.toml [toolchains]".into(),
-            text: format!(
-                "hermit is {}, and hermit-rs at {} pins {channel:?}: make them equal, and move the workspace's rust-version with it",
-                pins.hermit, hermit_rs.commit
-            ),
-        });
-    }
     Ok(problems)
-}
-
-/// The commit a `git ls-remote` listing gives a tag: the peeled line of an
-/// annotated tag, else the tag's own.
-fn tag_commit(listing: &str, tag: &str) -> Option<String> {
-    let mut direct = None;
-    for line in listing.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(sha), Some(name)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if name == format!("{tag}^{{}}") {
-            return Some(sha.to_string());
-        }
-        if name == tag {
-            direct = Some(sha.to_string());
-        }
-    }
-    direct
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // `--online` reads every file of the kernel's source, on each
+    // architecture, and of the stub's, on the one that has it, and names each
+    // one that is not what its pin says. The files are put in the cache first, with other contents, so that nothing
+    // is downloaded; aarch64's pins are given sums of their own, since a file
+    // with a wrong sum is removed and the next pin of it would be fetched.
+    #[test]
+    fn a_changed_file_of_a_pinned_source_is_an_online_problem() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let text = std::fs::read_to_string(repository.join("pins.toml")).unwrap();
+        let (before, aarch64) = text.split_once("[appliance.aarch64]").unwrap();
+        let mut aarch64 = aarch64.to_string();
+        for arch in crate::appliance::pins(&text.parse().unwrap()).unwrap() {
+            for file in &arch.source {
+                let reversed: String = file.sha256.chars().rev().collect();
+                aarch64 = aarch64.replace(&file.sha256, &reversed);
+            }
+        }
+        let text = format!("{before}[appliance.aarch64]{aarch64}");
+
+        let root = std::env::temp_dir().join(format!("xtask-pins-online-{}", std::process::id()));
+        let cache = root.join("target/appliance/cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(root.join("pins.toml"), &text).unwrap();
+        let mut want = Vec::new();
+        for arch in crate::appliance::pins(&text.parse().unwrap()).unwrap() {
+            let stub = arch.efistub_source.iter().map(|f| ("stub", f));
+            for (what, file) in arch.source.iter().map(|f| ("kernel", f)).chain(stub) {
+                let name = file.url.rsplit('/').next().unwrap();
+                let cached = cache.join(format!("{}-{name}", &file.sha256[..16]));
+                std::fs::write(cached, "another file").unwrap();
+                want.push((arch.name.clone(), what, file.clone()));
+            }
+        }
+        let problems = online_problems(&root).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(want.iter().any(|(_, what, _)| *what == "stub"), "{want:?}");
+        for (arch, what, file) in want {
+            assert!(
+                problems.iter().any(|p| {
+                    p.file == format!("pins.toml [appliance.{arch}]")
+                        && p.text.starts_with(&format!(
+                            "a file of the {what}'s source: {} has",
+                            file.url
+                        ))
+                        && p.text.contains(&file.sha256)
+                }),
+                "{arch}, {}: {problems:?}",
+                file.url
+            );
+        }
+    }
+
     fn pins() -> Pins {
         Pins {
             host: "1.100.1".into(),
-            hermit: "nightly-2026-02-01".into(),
-            hermit_loader: "nightly-2026-08-15".into(),
-            forks: Vec::new(),
             tools: BTreeMap::from([("cargo-deny".into(), "0.22.3".into())]),
         }
     }
@@ -1019,17 +803,16 @@ mod tests {
     fn a_workflow_on_the_pins_passes() {
         let workflow = "
       - run: rustup toolchain install
-      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
-      - run: rustup toolchain install nightly-2026-08-15 --profile minimal --component llvm-tools
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       - run: cargo install --locked cargo-deny@0.22.3
-      - run: cargo +nightly-2026-02-01 build
+      - run: cargo +1.100.1 build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ";
         assert_eq!(texts(workflow), Vec::<String>::new());
     }
 
     #[test]
-    fn another_nightly_fails() {
+    fn a_nightly_fails() {
         let found = texts("      - run: rustup toolchain install nightly-2026-11-04");
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found[0].contains("nightly-2026-11-04"));
@@ -1095,7 +878,7 @@ mod tests {
             build_key: false,
         };
         let members = [
-            member("crates/relay-core", "relay-core"),
+            member("crates/relay", "relay"),
             member("xtask", "xtask"),
             member("lint-fixtures", "lint-fixtures"),
         ];
@@ -1107,12 +890,12 @@ mod tests {
             found("xtask 0.0.0 (registry+https://github.com/rust-lang/crates.io-index)"),
             None
         );
-        assert_eq!(found("relay-core"), None);
+        assert_eq!(found("relay"), None);
         assert_eq!(found("toml"), None);
     }
 
     #[test]
-    fn the_workspace_denies_the_held_lints() {
+    fn the_workspace_forbids_the_held_lints() {
         let with = |unsafe_code: &str, clippy: &str| {
             format!(
                 "[workspace.lints.rust]\nunsafe_code = \"{unsafe_code}\"\n[workspace.lints.clippy]\n{clippy}"
@@ -1120,80 +903,34 @@ mod tests {
             .parse::<Table>()
             .unwrap()
         };
-        let manifest = |clippy: &str| with("forbid", clippy);
-        let all: Vec<String> = FORBIDDEN
-            .iter()
-            .map(|l| format!("{l} = \"deny\""))
-            .collect();
-        assert_eq!(workspace_lints(&manifest(&all.join("\n"))), Vec::new());
-        let forbid = all.join("\n").replace(
-            "unwrap_used = \"deny\"",
-            "unwrap_used = { level = \"forbid\", priority = 1 }",
-        );
-        assert_eq!(workspace_lints(&manifest(&forbid)), Vec::new());
-        let lowered = all
-            .join("\n")
-            .replace("unwrap_used = \"deny\"\n", "")
-            .replace("panic = \"deny\"", "panic = { level = \"warn\" }");
-        let problems = workspace_lints(&manifest(&lowered));
-        assert_eq!(problems.len(), 1);
-        assert!(
-            problems[0]
-                .text
-                .contains("does not deny unwrap_used (missing), panic (at \"warn\")"),
-            "{}",
-            problems[0].text
-        );
         let texts =
             |m: &Table| -> Vec<String> { workspace_lints(m).into_iter().map(|p| p.text).collect() };
+        let all: Vec<String> = FORBIDDEN
+            .iter()
+            .map(|l| format!("{l} = \"forbid\""))
+            .collect();
+        let all = all.join("\n");
+        assert_eq!(texts(&with("forbid", &all)), Vec::<String>::new());
+        let written = all.replace(
+            "unwrap_used = \"forbid\"",
+            "unwrap_used = { level = \"forbid\", priority = 1 }",
+        );
+        assert_eq!(texts(&with("forbid", &written)), Vec::<String>::new());
+        // At deny an `allow` overrides a lint, so deny is too low.
+        let lowered = all
+            .replace("unwrap_used = \"forbid\"\n", "")
+            .replace("panic = \"forbid\"", "panic = { level = \"deny\" }");
+        let found = texts(&with("forbid", &lowered));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("does not forbid unwrap_used (missing), panic (at \"deny\")"),
+            "{found:?}"
+        );
+        let found = texts(&with("deny", &all));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("does not forbid unsafe_code (at \"deny\")"));
         let none = texts(&Table::new());
         assert_eq!(none.len(), 2, "{none:?}");
-        assert!(none[1].contains("does not forbid unsafe_code (missing)"));
-        let deny = texts(&with("deny", &all.join("\n")));
-        assert_eq!(deny.len(), 1, "{deny:?}");
-        assert!(deny[0].contains("does not forbid unsafe_code (at \"deny\")"));
-    }
-
-    #[test]
-    fn the_core_table_forbids_unsafe_code_whatever_the_workspace_says() {
-        let manifest = "[workspace.lints.rust]\nunsafe_code = \"deny\""
-            .parse::<Table>()
-            .unwrap();
-        let lints = core_lints(&manifest);
-        let rust = lints.get("rust").and_then(Value::as_table).unwrap();
-        assert_eq!(
-            rust.get("unsafe_code").and_then(Value::as_str),
-            Some("forbid")
-        );
-        let clippy = lints.get("clippy").and_then(Value::as_table).unwrap();
-        for lint in FORBIDDEN {
-            assert_eq!(clippy.get(lint).and_then(Value::as_str), Some("forbid"));
-        }
-    }
-
-    #[test]
-    fn the_table_of_a_crate_with_an_unsafe_site_denies_unsafe_code_and_keeps_the_rest() {
-        let manifest = "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n[workspace.lints.clippy]\npanic = \"deny\""
-            .parse::<Table>()
-            .unwrap();
-        let lints = unsafe_site_lints(&manifest);
-        let rust = lints.get("rust").and_then(Value::as_table).unwrap();
-        assert_eq!(
-            rust.get("unsafe_code").and_then(Value::as_str),
-            Some("deny")
-        );
-        let clippy = lints.get("clippy").and_then(Value::as_table).unwrap();
-        assert_eq!(clippy.get("panic").and_then(Value::as_str), Some("deny"));
-    }
-
-    #[test]
-    fn the_peeled_commit_of_an_annotated_tag() {
-        let listing = "1b14 refs/tags/t\nd73a refs/tags/t^{}\n";
-        assert_eq!(tag_commit(listing, "refs/tags/t").as_deref(), Some("d73a"));
-        assert_eq!(
-            tag_commit("47c7 refs/tags/t\n", "refs/tags/t").as_deref(),
-            Some("47c7")
-        );
-        assert_eq!(tag_commit("", "refs/tags/t"), None);
+        assert!(none[0].contains("does not forbid unsafe_code (missing)"));
     }
 }

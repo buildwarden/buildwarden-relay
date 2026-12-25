@@ -13,8 +13,8 @@ and the three that check a relay's release:
 | `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.5` |
 | `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
-| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
-| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
+| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.6` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.3` |
 | `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
@@ -22,12 +22,11 @@ its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-The harness, buildwarden-specs' `conformance`, is required at `v0.3.0-dev.7`
-by every module but `relay-shape-hyperv-vm/`, which requires `v0.3.0-dev.8`.
-`parity/driver` and `bench` require `v0.3.0-dev.7` too: `cargo xtask
+The five of a relay require the harness, buildwarden-specs' `conformance`, at
+`v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
-The three of a release may each require another version, since they run on a
-release's files and beside no other.
+The three of a release require it at `v0.3.0-dev.8`: they may each require
+another version, since they run on a release's files and beside no other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -62,7 +61,7 @@ every suite but the three of a release, which `cargo xtask release check` runs o
 its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
 kernel links on Linux, under qemu or firecracker, by frame links on macOS,
-under qemu or Apple's Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
+under qemu or Apple's Virtualization framework) runs only when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask

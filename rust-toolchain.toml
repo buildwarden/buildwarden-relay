@@ -1,6 +1,5 @@
 # The host toolchain: every cargo command run here uses it. pins.toml names the
-# same channel, and `cargo xtask check-pins` fails when the two differ. The
-# Hermit channel is used only through xtask.
+# same channel, and `cargo xtask check-pins` fails when the two differ.
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]

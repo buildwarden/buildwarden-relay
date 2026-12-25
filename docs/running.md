@@ -1,18 +1,17 @@
 # Running the relay
 
-What a user of the `relay` binary, its image, its appliance and its unikernel
+What a user of the `relay` binary, its image and its appliance
 sees: how it is launched,
 what it refuses, how it exits, what it logs, the ports it serves, and the
 replies it words itself. The seam specifications it is held to are
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)'
 `relay-release-forms` (the launch), `relay-claim` and `relay-guest-api`.
 
-## Launch (relay-native, binary `relay`)
+## Launch (the binary `relay`)
 
 ```
 relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
 relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-relay --mode=host --claim-addr=<address>:<port> --fd=<n>
 WARDEN_CLAIM_TOKEN=<token>
 ```
 
@@ -26,8 +25,6 @@ and refuses them, as below, and with good ones it refuses to run:
   - refuses a host name.
 - `--build-if` is a Linux interface name of 1 to 15 bytes, with no `/`, NUL or white space, and not `.` or `..`.
 - `WARDEN_CLAIM_TOKEN` must be non-empty, valid UTF-8, and of RFC 6750 b64token characters.
-- `--fd` is a decimal number from 3 to 2147483647, with no sign and no leading zero, taken in host mode only. 0, 1 and 2 are the launcher's streams and the relay's log.
-- `--build-if` is taken in vm and container mode only.
 - Only the `--name=value` form is accepted. Repeated, positional and unknown arguments are refused. There is no `--help` and no `--version`.
 - No other environment variable is read: no `RUST_LOG`, no `*_PROXY`, no `SSL_CERT_*`.
 
@@ -37,16 +34,12 @@ They go to stderr. Every problem is reported, each on its own line, then
 the usage block. The exit status is 2, and nothing is served.
 
 ```
-relay: --mode is missing: give --mode=container, --mode=host or --mode=vm
-relay: --mode=<v> is not a mode this binary runs: give container, host or vm
+relay: --mode is missing: give --mode=container or --mode=vm
+relay: --mode=<v> is not a mode this binary runs: give container or vm
 relay: --claim-addr is missing: give --claim-addr=<address>:<port>
 relay: --claim-addr=<v> is not <address>:<port> with a port from 1 to 65535
 relay: --build-if is missing: <mode> mode takes the build link's interface name
 relay: --build-if=<v> is not an interface name
-relay: --fd is taken in host mode only
-relay: --fd is missing: host mode takes the build link's frame descriptor
-relay: --fd=<v> is not a descriptor number from 3 to 2147483647
-relay: --build-if is taken in vm and container mode only
 relay: -mode is not an argument: write --mode=<value>
 relay: --mode is given twice
 relay: unknown argument "<arg>"
@@ -54,7 +47,6 @@ relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it
 relay: WARDEN_CLAIM_TOKEN is empty
 relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
 usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
-       relay --mode=host --claim-addr=<address>:<port> --fd=<n>
        relay --mode=vm --claim-addr=<address>:<port> --build-if=<name>
        with the claim token in WARDEN_CLAIM_TOKEN
 ```
@@ -64,7 +56,7 @@ usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>
 | Status | When |
 |---|---|
 | 2 | A launch refusal (FORM-29) |
-| 1 | The system is not Linux (`relay: runs on Linux only`); the claim listener cannot bind; host mode's frame socket fails while the relay serves, other than for the moment (`the frame socket fd <n> died: <error>: the relay stops`); vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); host mode's `--fd` not an open `AF_UNIX` `SOCK_DGRAM` socket at start (`relay: --fd=<n> is not a datagram socket: host mode takes the build link's frame socket (<reason>)`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
+| 1 | The system is not Linux (`relay: runs on Linux only`); the claim listener cannot bind; vm `--build-if` names no interface at start (`relay: --build-if=<name>: no such interface`); `500 relay start failed: ` (CLAIM-50); a listener that dies |
 | 0 | SIGTERM or SIGINT after a completion sent with the ledger finished and acknowledged |
 | 1 | SIGTERM or SIGINT otherwise, with the reason logged |
 
@@ -77,8 +69,7 @@ stdout carries nothing. stderr carries one event per line:
 level control.
 
 What is logged:
-- At start: the version (a release's, or `dev` for a build that is not one), mode, claim address and build interface, or in host mode `fd <n>`.
-- In host mode, the first time a frame is read: `build environment MAC <mac>`.
+- At start: the version (a release's, or `dev` for a build that is not one), mode, claim address and build interface.
 - Each claim refusal and its reason.
 - At the claim:
   - the collector (the tunnel, or the URL's host) and the capture mode;
@@ -99,30 +90,12 @@ Never logged: either token, `Authorization` or `Cookie` values, or any body.
 - The claim endpoint is TCP at `--claim-addr`, from start until the 200. Only the tunnel stays open after that.
 - Build-facing, on the relay's address only: 53/udp, 53/tcp, 80, 443 and 8300.
 - In vm mode with a `build_link`: 67/udp on `--build-if`.
-- In host mode, on the frame link alone and only from the claim; before it,
-  frames are read and dropped, and nothing is answered:
-  - ARP for the relay's address, and no other; the relay's MAC is
-    `02:bd:00:00:00:01`, and it announces its address by gratuitous ARP
-    reply, broadcast, every 500 ms for the first 60 s after the claim;
-  - TCP to any address and any port, served by the destination port alone:
-    443 TLS interception, 8300 the control plane, 53 DNS over TCP, every
-    other port (80 among them) the HTTP proxy;
-  - 53/udp at the relay's address, and 67/udp, the lease;
-  - ICMP echo, answered for any address, as smoltcp answers it;
-  - nothing else: no other UDP port or address, no IPv6, and no frame that
-    is neither ARP nor IPv4. The IP MTU is 1500.
-  Its frames go to the source MAC of the first frame read, and before one
-  is read to the broadcast address. It holds at most 256 TCP connections,
-  closing ones among them, each with 64 KiB of buffer each way; a SYN past
-  them is answered with a RST. A connection the relay has closed waits at
-  most 60 s for its peer to finish. A frame the socket cannot take for the
-  moment (`EAGAIN`, `ENOBUFS`) is dropped, as a lossy link drops it.
 - The environment gives the low ports, and `CAP_NET_ADMIN` in vm mode (FORM-36).
 
 ## Upstream
 
-In vm and host mode, whatever form the relay takes (the binary, the
-appliance, the unikernel), it answers `502 upstream unreachable` to a request
+In vm mode, whether as the binary or in the
+appliance, the relay answers `502 upstream unreachable` to a request
 for an address inside its build link, and for a loopback, unspecified,
 private (RFC 1918, RFC 4193) or link-local address, 169.254.169.254 or
 100.100.100.200 (GUEST-46). A name is refused when any address it resolves to
@@ -154,7 +127,6 @@ is its launcher's to bound.
 400 invalid claim: upstream_allow: [<i>] "<entry>" is inside the build_link
 400 claim refused: build_link: container mode does not take one
 400 claim refused: upstream_allow: container mode does not take one
-400 claim refused: build_link: host mode needs one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
 400 claim refused: --build-if=<name> holds no IPv4 address and the claim has no build_link | holds more than one IPv4 address and the claim has no build_link
 ```
@@ -429,99 +401,6 @@ image says `init: keys: <names>`. The seed's stops:
 | `warden.keys=<v>: want seed` | another value |
 | `warden.seed is a key of the relay seed, not of the kernel command line` | `warden.seed` on a command line without `warden.keys=seed` |
 
-## The unikernel
-
-The relay as a Hermit unikernel (`crates/relay-hermit`): one program in one
-address space, with no Linux, no init and no firewall. `cargo xtask unikernel
-build [-arch x86_64|aarch64]` builds it, by default for the host's
-architecture, to two files, `target/unikernel/<arch>/loader` and `relay`.
-It is not released, and it is not reproducible: the kernel embeds the time
-it was built, so two builds of the same source differ.
-
-qemu boots the loader as its kernel, and the loader starts `relay`:
-
-- x86_64 (`q35`): `-kernel loader -initrd relay`;
-- aarch64 (`virt,gic-version=3`): `-kernel loader -device
-  guest-loader,addr=0x48000000,initrd=relay`, since qemu ignores `-initrd`
-  for a kernel that is not Linux's.
-
-It needs two virtio network devices, modern ones (`disable-legacy=on`), in
-any order; one CPU; and an entropy source: the processor's `RDSEED`, or a
-virtio entropy device (`virtio-rng-pci`), which aarch64 always needs. With
-neither, the kernel prints `No entropy source: the processor has none and
-there is no virtio entropy device` and the relay never starts: there is no
-start line and no claim endpoint, and the VM stays up, idle, until it is
-stopped.
-
-It is a vm-mode relay on a frame link of its own. It takes a claim's
-`build_link` and refuses one without it (CLAIM-38), and serves the link as
-host mode does (Ports, above). It holds at
-most 256 upstream connections, and 64 exchanges with resolvers, at once; past
-either, the next waits for its turn. An attempt to connect that nobody
-answers counts among the 256 until the relay gives it up, after 10 s.
-
-**The build link's segment** must carry nothing before the build
-environment's own frames: the relay sends to the source MAC of the first
-frame it reads (GUEST-4), so a Linux bridge there needs its multicast
-snooping and its own IPv6 address off.
-
-**Kernel command line**, each value required:
-
-| Word | Value |
-|---|---|
-| `env=HERMIT_RAW_MAC=` | the MAC address of the build link's NIC |
-| `env=HERMIT_IP=` | the upstream address, a dotted quad |
-| `env=HERMIT_MASK=` | its netmask, a dotted quad |
-| `env=HERMIT_GATEWAY=` | its gateway, a dotted quad |
-| `env=WARDEN_CLAIM_TOKEN=` | the claim token, RFC 6750 b64token characters |
-
-The claim address is `<HERMIT_IP>:8301`. The upstream address is always
-static; there is no DHCP. The token is visible in the host's process list, as
-the appliance's is, and is not printed on the console.
-
-**Refusals**, on the console, every problem on its own line, then
-exit status 2:
-
-```
-relay: <NAME> is not set: the launcher gives <what> in it
-relay: HERMIT_RAW_MAC=<v> is not a MAC address
-relay: <NAME>=<v> is not an IPv4 address
-relay: HERMIT_MASK=<v> is not a netmask
-relay: WARDEN_CLAIM_TOKEN is empty
-relay: WARDEN_CLAIM_TOKEN holds characters a bearer token may not
-relay: unknown argument "<arg>"
-```
-
-The kernel reads the addresses before the relay does: on a malformed one it
-may panic first, and the relay's line is then not printed. Exit status 1, at
-start:
-
-```
-relay: no build link: no network device has the MAC address <mac>
-relay: no upstream link: no network device but the build link's
-```
-
-Later, it is a frame link or a listener that dies, or `500 relay start
-failed: `, as in the other forms.
-
-**Claim refusals** of its own:
-
-```
-400 claim refused: the build link holds no IPv4 address and the claim has no build_link
-400 claim refused: build_link <prefix> is in use: the upstream link holds <address>/<len>
-```
-
-**Console** (the serial port: `ttyS0` on x86_64, the PL011 on aarch64): the
-relay's log (Log, above), and the kernel's and the loader's lines from `warn`
-up. The start line is `relay <version> started: mode vm, claim address
-<address>:8301, build link <mac>`. When the relay exits, the kernel prints
-`exit status <n>` and the VM powers off. There is no signal: a relay that has
-completed serves until its VM is stopped.
-
-**What differs inside.** Hermit reports no ICMP error to a UDP socket, so a
-resolver whose port is closed is waited for as a silent one is, 5 s, where on
-Linux it fails at once.
-
 ## Target files (relay `conformance/targets/`)
 
 ```toml
@@ -575,14 +454,4 @@ launcher = "firecracker"
 [firecracker]
 binary = "../../target/conformance/bin/firecracker"
 append = "console=ttyS0 reboot=k quiet panic=-1 warden.net=static ..."
-
-# relay-unikernel-x86_64.toml: as the appliance's, but
-[qemu]
-kernel = "../../target/unikernel/x86_64/loader"
-initrd = "../../target/unikernel/x86_64/relay"
-append = "env=HERMIT_RAW_MAC={build_mac} env=HERMIT_IP={upstream_addr} env=HERMIT_MASK={upstream_mask} env=HERMIT_GATEWAY={upstream_gw} env=WARDEN_CLAIM_TOKEN={token}"
-
-# relay-unikernel-x86_64-frames.toml: the same with link = "frames"
-# relay-unikernel-aarch64.toml: os = ["darwin"], qemu-system-aarch64,
-#   machine = "virt,gic-version=3", initrd_addr = 0x48000000, link = "frames"
 ```

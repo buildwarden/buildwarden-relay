@@ -51,7 +51,6 @@ jobs:
           key: gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'pins.toml') }}
           restore-keys: gate-${{ runner.os }}-${{ runner.arch }}-
       - run: rustup toolchain install
-      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy
       - run: cargo install --locked cargo-deny@0.22.3
       - run: cargo xtask gate
       - if: github.event_name == 'push'
@@ -106,8 +105,8 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The seam specifications' suites against each target in
-  # conformance/targets/ that needs no appliance or unikernel: relay-native in
-  # vm, container and host mode, and its image, on both architectures. The
+  # conformance/targets/ that needs no appliance: the binary in vm
+  # and container mode, and its image, on both architectures. The
   # others are the images job's and qualification.yml's.
   conformance:
     strategy:
@@ -138,9 +137,7 @@ jobs:
   # architecture, built from pins.toml [appliance] and booted by qemu: the
   # smoke set (CONTRIBUTING.md, "Test tiers"), x86_64 under KVM, aarch64
   # under emulation; on x86_64 the appliance under firecracker too, so the
-  # runner needs KVM there. On x86_64 also the unikernel (docs/running.md "The
-  # unikernel"): both architectures' are built, and x86_64's runs the smoke
-  # set too, under KVM; aarch64's runs on macOS alone, and no runner here is a Mac's.
+  # runner needs KVM there.
   # Before the smoke set, the appliance's own two checks: its boots by DHCP
   # and its stops, and its firewall's rules (CONTRIBUTING.md, "The appliance").
   # Last, a release an operator makes of a build of their own, by
@@ -160,7 +157,6 @@ jobs:
             arch: x86_64
             release: amd64
             qemu: qemu-system-x86
-            unikernel: true
             hyperv: true
           - runner: ubuntu-24.04-arm
             arch: aarch64
@@ -178,11 +174,6 @@ jobs:
           cache: false
       # rust-toolchain.toml names the musl targets.
       - run: rustup toolchain install
-      # The unikernel's: its kernel's nightly and its loader's.
-      - if: matrix.unikernel
-        run: |
-          rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
-          rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools nftables iproute2 ${{ matrix.hyperv && 'ovmf' || '' }}
       # KVM for the launchers, where the runner has it: without it qemu falls
       # back to TCG and logs which; firecracker (x86_64) has no fallback and fails.
@@ -194,8 +185,7 @@ jobs:
           fi
       # conformance build builds the oci target's image too.
       - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
-      # Unprivileged: the appliance, the static relay in it, the unikernels
-      # and the suites.
+      # Unprivileged: the appliance, the static relay in it and the suites.
       - run: cargo xtask appliance build
       - run: cargo xtask appliance check
       # The Hyper-V variant, on x86_64 alone, of the merge (docs/running.md,
@@ -206,10 +196,6 @@ jobs:
           cargo xtask appliance check -platform hyperv
       # As root: it sets firewalls in network namespaces of its own.
       - run: sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
-      - if: matrix.unikernel
-        run: |
-          cargo xtask unikernel build -arch x86_64
-          cargo xtask unikernel build -arch aarch64
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
@@ -330,9 +316,8 @@ jobs:
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask parity run
 
-  # The forks' tags still name the commits pins.toml gives, hermit-rs still
-  # pins the Hermit channel, and the source of the appliance's kernel is where
-  # a release links it: weekly, and on demand.
+  # The source of the appliance's kernel and of its Hyper-V variant's stub is
+  # where a release links it: weekly, and on demand.
   pins-online:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

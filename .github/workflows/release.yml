@@ -92,7 +92,7 @@ jobs:
     # 90 for the same suites against one, emulated on arm64.
     timeout-minutes: 135
     env:
-      # What relay-core is compiled with, and its start line gives.
+      # What the relay is compiled with, and its start line gives.
       RELAY_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -227,7 +227,9 @@ jobs:
   # The suites of a release (relay-release-forms, relay-shape-linux-vm and
   # relay-shape-hyperv-vm) on the assembled files, as an operator runs them:
   # they start the binary and boot the image of their host's architecture
-  # alone, so once on each. The Hyper-V disk is read back, and not booted.
+  # alone, so once on each. The binary's start, container mode on loopback,
+  # needs neither root nor user namespaces. The Hyper-V disk is read back, and
+  # not booted.
   verify:
     needs: assemble
     strategy:
@@ -256,7 +258,7 @@ jobs:
       - run: sha256sum release/*
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }}
       - run: cargo build --locked -p xtask
-      # As root, which the boots need; it builds the suites itself.
+      # As root, which the image's boots need; it builds the suites itself.
       - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   publish:
