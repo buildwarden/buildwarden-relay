@@ -1652,7 +1652,9 @@ require (
     // a process substitution, whose failure pipefail does not see.
     #[test]
     fn the_publish_jobs_steps_share_one_directory_and_pipefail() {
-        let workflow = include_str!("../../.github/workflows/release.yml");
+        let workflow =
+            // A Windows checkout may have CRLF.
+            include_str!("../../.github/workflows/release.yml").replace("\r\n", "\n");
         let (_, publish) = workflow.split_once("\n  publish:\n").unwrap();
         let (job, steps) = publish.split_once("\n    steps:\n").unwrap();
         assert!(job.ends_with(
