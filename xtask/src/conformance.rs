@@ -520,11 +520,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[
-    // The head of buildwarden-specs#30, relay-simplify's: relay-release-forms
-    // with two modes, and the harness that starts a release in container mode.
-    "6dcb22fa23a4",
-];
+const INTERIM: &[&str] = &[];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
