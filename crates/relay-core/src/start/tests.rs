@@ -13,6 +13,7 @@ use crate::http;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
 use crate::log::{Lines, Log};
 use crate::proxy::Conn;
+use crate::tls;
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -182,8 +183,14 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
                 "Info upstream exceptions: none",
             ]
         );
+        // The line names both algorithms, as tls.rs chooses them; that they
+        // are the certificates' own is tls's test.
         assert!(
-            lines[5].starts_with("Info CA: ECDSA P-256, valid "),
+            lines[5].starts_with(&format!(
+                "Info CA: {}, leaves {}, valid ",
+                tls::CA_KEY_ALGORITHM,
+                tls::LEAF_KEY_ALGORITHM
+            )),
             "{}",
             lines[5]
         );

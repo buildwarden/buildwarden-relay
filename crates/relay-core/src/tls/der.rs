@@ -4,8 +4,8 @@
 
 /// The content bytes of the object identifiers the relay writes.
 pub mod oid {
-    /// ecdsa-with-SHA256, 1.2.840.10045.4.3.2.
-    pub const ECDSA_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+    /// sha256WithRSAEncryption, 1.2.840.113549.1.1.11.
+    pub const SHA256_WITH_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b];
     /// id-at-commonName, 2.5.4.3.
     pub const COMMON_NAME: &[u8] = &[0x55, 0x04, 0x03];
     /// id-at-organizationName, 2.5.4.10.
@@ -117,10 +117,17 @@ pub fn name(attributes: &[(&[u8], &str)]) -> Vec<u8> {
     seq(&parts)
 }
 
-/// An `AlgorithmIdentifier` with no parameters, as ECDSA's have.
+/// An `AlgorithmIdentifier` with no parameters, as SHA-256's is written.
 #[must_use]
 pub fn algorithm(id: &[u8]) -> Vec<u8> {
     seq(&[&oid(id)])
+}
+
+/// An `AlgorithmIdentifier` with explicit NULL parameters, as the RSA
+/// signatures' must have (RFC 4055, 5).
+#[must_use]
+pub fn algorithm_null(id: &[u8]) -> Vec<u8> {
+    seq(&[&oid(id), &[0x05, 0x00]])
 }
 
 /// An Extension: its identifier, whether it is critical, and its value's
