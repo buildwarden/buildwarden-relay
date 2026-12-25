@@ -40,7 +40,11 @@ pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 /// runs them (release.rs), and `conformance run` leaves them out. No relay is
 /// driven through their harness beside another suite's, so it may be another
 /// version than the rest's.
-pub const RELEASE_SUITES: [&str; 2] = ["relay-release-forms", "relay-shape-linux-vm"];
+pub const RELEASE_SUITES: [&str; 3] = [
+    "relay-release-forms",
+    "relay-shape-linux-vm",
+    "relay-shape-hyperv-vm",
+];
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";
@@ -580,7 +584,10 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[];
+///
+/// `fecebc8bf264`: the head of buildwarden-specs#29 (relay-release-hyperv-disk),
+/// for relay-shape-hyperv-vm, which has no tag yet.
+const INTERIM: &[&str] = &["fecebc8bf264"];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.

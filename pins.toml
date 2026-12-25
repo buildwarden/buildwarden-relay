@@ -1,7 +1,8 @@
 # What the relay is built with, in one place. `cargo xtask check-pins` holds
 # rust-toolchain.toml and the workflows to it, and with --online checks each
 # fork's tag against its commit, the Hermit channel against hermit-rs, and the
-# sha256 of each file of the appliance's kernel source by download.
+# sha256 of each file of the source of the appliance's kernel and stub by
+# download.
 
 [toolchains]
 # The host toolchain, one exact stable release (rust-toolchain.toml).
@@ -56,17 +57,21 @@ x86_64 = { url = "https://github.com/firecracker-microvm/firecracker/releases/do
 # taken from; on x86_64 also the branch's systemd-efistub package, whose stub
 # the Hyper-V variant's UKI is built on. Pinned only so that a release known
 # to carry a critical CVE can be moved past surgically. Besides, the version
-# of that kernel and the upstream files Alpine builds it from, by URL and
-# sha256: the build fetches none of them, and holds the version to the
-# kernel's; they are what the image and a release's notes give as its source,
-# and offer (Alpine's recipe gives their sha512). `cargo xtask appliance
-# update` rewrites these tables, which stay the last of this file.
+# of that kernel, and the upstream files Alpine builds it (source) and the stub
+# (efistub_source) from, by URL and sha256: the build fetches none of them,
+# and holds the version to the kernel's; they are what the image and a
+# release's notes give as the source of each, and offer (Alpine's recipes give
+# their sha512). `cargo xtask appliance update` rewrites these tables, which
+# stay the last of this file.
 [appliance]
 
 [appliance.x86_64]
 alpine = "3.25.0"
 netboot = { url = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-netboot-3.25.0-x86_64.tar.gz", sha256 = "9ca4996d1626e902db1a842fe987daef68ffb4b88d3aecefe723e8072e479481" }
 efistub = { url = "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/systemd-efistub-262.2-r0.apk", sha256 = "87a6c56b40b650734cb4c49918f37a4c9b75c2abe3f8f8d4f5bd9563afa032b7" }
+efistub_source = [
+  { url = "https://github.com/systemd/systemd/archive/refs/tags/v262.2.tar.gz", sha256 = "116432ee9dce9bfef4c7da7963c6de41899ab44197f2876ee99545707a5c7c1f" },
+]
 linux = "7.3.7"
 source = [
   { url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz", sha256 = "87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953" },

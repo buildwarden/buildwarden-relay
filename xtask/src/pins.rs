@@ -12,8 +12,8 @@
 //! configuration replaces the root's. It holds the `[appliance]` and
 //! `[firecracker]` tables to their forms. With `--online` it also checks each
 //! fork's tag still names its commit, that the carried hermit-rs pins the
-//! Hermit channel, and that each file of the appliance's kernel source is
-//! still where its pin says, with its sha256.
+//! Hermit channel, and that each file of the source of the appliance's
+//! kernel and stub is still where its pin says, with its sha256.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -932,11 +932,12 @@ fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
     for arch in crate::appliance::pins(&read_toml(&root.join("pins.toml"))?)? {
-        for file in &arch.source {
+        let stub = arch.efistub_source.iter().map(|file| ("stub", file));
+        for (what, file) in arch.source.iter().map(|f| ("kernel", f)).chain(stub) {
             if let Err(text) = crate::appliance::fetch(&cache, file) {
                 problems.push(Problem {
                     file: format!("pins.toml [appliance.{}]", arch.name),
-                    text: format!("a file of the kernel's source: {text}"),
+                    text: format!("a file of the {what}'s source: {text}"),
                 });
             }
         }

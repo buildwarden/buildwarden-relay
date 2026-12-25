@@ -93,12 +93,13 @@ the archive's sha256 before it opens it, and writes the program to
 `target/conformance/bin/firecracker`; an archive with another sha256 is
 removed and refused.
 
-`run` needs root: the harness makes network namespaces, binds the low
-ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
-target in `conformance/targets/` whose `os` is the host's and that needs no
-appliance or unikernel, with no cargo, rustup or Go build in it, and names each target it
-leaves out. It leaves out the relay-release-forms and relay-shape-linux-vm
-suites too, which check a release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
+`run` needs root: the harness makes network namespaces, binds the low ports and
+gives vm mode `CAP_NET_ADMIN`. It runs every suite against each target in
+`conformance/targets/` whose `os` is the host's and that needs no appliance or
+unikernel, with no cargo, rustup or Go build in it, and names each target it
+leaves out. It leaves out the relay-release-forms, relay-shape-linux-vm and
+relay-shape-hyperv-vm suites too, which check a release and not a running relay
+("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
 this host is refused. On a Mac every target is an image's, so `run` there needs
 no root and fails unless one is named:
@@ -226,17 +227,18 @@ cargo xtask appliance check -platform hyperv
 
 `appliance build -platform hyperv` (Linux, x86_64 alone: `-arch aarch64` is
 refused) builds the common x86_64 image, then its Hyper-V variant
-(docs/running.md, "The Hyper-V variant") from the same kernel, init and
-relay, with `appliance/modules-hyperv`'s modules too. It fetches the
-`systemd-efistub` package `pins.toml` `[appliance.x86_64]` `efistub` names,
-checks its sha256, takes its stub alone, and writes
+(docs/running.md, "The Hyper-V variant") from the same kernel, init and relay,
+with `appliance/modules-hyperv`'s modules too. It fetches the `systemd-efistub`
+package `pins.toml` `[appliance.x86_64]` `efistub` names, checks its sha256,
+refuses it when its own metadata names another recipe or licence than
+`appliance/stub-source-offer.txt` does, takes its stub alone, and writes
 `target/appliance/x86_64-hyperv/{initramfs,BOOTX64.EFI,appliance.vhdx,manifest.json}`.
 It needs no tool beyond `appliance build`'s: xtask writes the UKI, the FAT32
 file system, the GPT and the fixed VHDX itself, with no time and no random
 identifier in them, so the same UKI gives the same disk. Alpine keeps only a
 package's newest build, so a pinned stub can stop resolving; the build then
-stops and names `cargo xtask appliance update`, which moves the stub with
-the release.
+stops and names `cargo xtask appliance update`, which moves the stub with the
+release.
 
 `check -platform hyperv` (Linux, unprivileged, with `qemu-system-x86_64`
 and OVMF: `apt-get install ovmf`) holds the four files to the manifest,
@@ -285,28 +287,31 @@ gh run download "$run" -n appliance-x86_64-hyperv -D target/appliance/x86_64-hyp
 
 ### The appliance update
 
-`pins.toml` `[appliance]` pins one Alpine point release and its netboot
-tarball, only so that a release known to carry a critical CVE can be moved
-past surgically; on x86_64 also the branch's `systemd-efistub` package, of
-the Hyper-V variant. Beside them it pins the version of that release's kernel
-(`linux`) and the upstream files Alpine builds it from (`source`), which the
-image's `manifest.json` and a release's notes link with their sha256
-(docs/running.md, "The kernel's source"). `cargo xtask appliance update` moves
-them all to Alpine's latest stable release: it checks the tarball against the
-sha256 Alpine's release file gives, and each file of the source, whose version
-and sha512 it reads from Alpine's build recipe at the release's tag, by
-download. A recipe that takes an upstream file it does not know is refused,
-since the links and the offer may then not name all of the source. The stub
-moves to its package's newest build in that release's branch, whose sha256 is
-its download's: Alpine's index gives none. A stub that moves with the release
-is part of a simple update; one that moves alone, or changes its sha256 at the
-same version, is not. `cargo xtask appliance check-update <base pins.toml>
-<head pins.toml> <changed files>` says whether an update's whole diff is
-simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
+`pins.toml` `[appliance]` pins one Alpine point release and its netboot tarball,
+only so that a release known to carry a critical CVE can be moved past
+surgically; on x86_64 also the branch's `systemd-efistub` package, of the
+Hyper-V variant. Beside them it pins the version of that release's kernel
+(`linux`) and the upstream files Alpine builds it from (`source`), and those it
+builds the stub from (`efistub_source`), which the images' `manifest.json` and a
+release's notes link with their sha256 (docs/running.md, "The kernel's source"
+and "The stub's source"). `cargo xtask appliance update` moves them all to
+Alpine's latest stable release: it checks the tarball against the sha256
+Alpine's release file gives, and each file of the source, whose version and
+sha512 it reads from Alpine's build recipe at the release's tag, by download. A
+recipe that takes an upstream file it does not know is refused, since the links
+and the offer may then not name all of the source. The stub moves to its
+package's newest build in that release's branch, whose sha256 is its download's:
+Alpine's index gives none. When Alpine has built it again since the release, the
+recipe at the release's tag, which the offer links, is another build's, and the
+update is refused until a release has the new one. A stub that moves with the
+release is part of a simple update; one that moves alone, or changes its sha256
+at the same version, is not. `cargo xtask appliance check-update <base
+pins.toml> <head pins.toml> <changed files>` says whether an update's whole diff
+is simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
 release of the same stable branch, the URL Alpine's layout gives it, and the
-URLs kernel.org's layout gives the kernel's source, each with the sha256 it had
-if it stays. `cargo xtask check-pins --online`, which CI runs weekly, downloads
-the source and checks it too.
+URLs kernel.org's layout gives the kernel's source and systemd's tags the
+stub's, each with the sha256 it had if it stays. `cargo xtask check-pins
+--online`, which CI runs weekly, downloads both sources and checks them too.
 
 From the default branch, `appliance-update.yml` runs the update weekly and
 on demand and opens a pull request labelled `appliance-update` from
@@ -343,9 +348,12 @@ A tag makes a release, and only a maintainer pushes one, one to a push:
 `conformance/*/go.mod` pins a specification at a commit, before it builds
 anything. Then it builds the static relay for Linux on amd64 and arm64, and the
 appliance with that binary in it, each on a runner of its platform with no
-cache restored; runs `appliance check` and every suite against each; writes
-`relay-release.json`; runs the relay-release-forms and relay-shape-linux-vm
-suites on the result; and publishes those same files. A platform that fails
+cache restored; runs `appliance check` and every suite against each; on amd64
+builds the Hyper-V variant with that binary too, and runs `appliance check
+-platform hyperv` on it; writes `relay-release.json`, which is refused when an
+image holds another relay than the binary tested; runs the relay-release-forms,
+relay-shape-linux-vm and relay-shape-hyperv-vm suites on the result; and
+publishes those same files. A platform that fails
 fails the release. A tag is
 never moved and a published release never replaced: a fault is fixed by a new
 version. A run that failed is run again from the Actions page.
@@ -363,23 +371,31 @@ A release's files are, for each `<arch>`, `amd64` and `arm64`:
 | `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` | The appliance, as the shape `linux-vm/v1`: `vmlinuz` and `initramfs` |
 | `linux-vm_<arch>_contents.json` | Its `manifest.json`, with the offer of its kernel's source |
 
+for `amd64` alone:
+
+| File | What |
+|---|---|
+| `hyperv-vm_amd64_disk.vhdx` | The appliance's Hyper-V variant, as the shape `hyperv-vm/v1`: `appliance.vhdx` |
+| `hyperv-vm_amd64_contents.json` | Its `manifest.json`, with the offers of its kernel's and its stub's source |
+
 and `relay-release.json`, which describes them all.
 
-**Keep the kernel's source.** The notes and each `contents` file offer the
-source of the image's kernel for three years from the release, and the offer
-must hold when a link in it no longer does. Whoever pushes the tag keeps, for
-those three years, a copy of what the notes link: the upstream files, checked
-against their sha256, and Alpine's recipe, the whole directory `main/linux-lts`
+**Keep the source of the kernel and the stub.** The notes and the `contents`
+files offer the source of the images' kernel, and of the Hyper-V disk's boot
+stub, for three years from the release, and the offers must hold when a link in
+them no longer does. Whoever pushes the tag keeps, for those three years, a copy
+of what the notes link: the upstream files, checked against their sha256, and
+Alpine's recipes, the whole directories `main/linux-lts` and `main/systemd-boot`
 at the release's tag. In an empty directory, with the release's tag:
 
 ```sh
-gh release download <tag> -R buildwarden/buildwarden-relay -p linux-vm_amd64_contents.json
-jq -r .kernel.source_offer linux-vm_amd64_contents.json |
+gh release download <tag> -R buildwarden/buildwarden-relay -p hyperv-vm_amd64_contents.json
+jq -r '.kernel.source_offer, .uki.stub.source_offer' hyperv-vm_amd64_contents.json |
   sed -n 's/^- \(https:.*\) (sha256 \(.*\))$/\2 \1/p' |
   while read -r sum url; do curl -fLO "$url" && echo "$sum  ${url##*/}" | sha256sum --check; done
-alpine=$(jq -r .distribution.release linux-vm_amd64_contents.json)
+alpine=$(jq -r .distribution.release hyperv-vm_amd64_contents.json)
 curl -fL -o aports.tar.gz "https://github.com/alpinelinux/aports/archive/refs/tags/v$alpine.tar.gz"
-tar -xzf aports.tar.gz "aports-$alpine/main/linux-lts" && rm aports.tar.gz
+tar -xzf aports.tar.gz "aports-$alpine/main/linux-lts" "aports-$alpine/main/systemd-boot" && rm aports.tar.gz
 ```
 
 A request comes as an issue here; answer it with that copy.
@@ -415,21 +431,34 @@ cargo xtask release manifest release
 sudo env "PATH=$PATH" target/debug/xtask release check release
 ```
 
+To release the Hyper-V disk too, build the variant with the same
+`RELAY_VERSION`, on Linux, and put its two files there as well, before
+`manifest`:
+
+```sh
+cargo xtask appliance build -platform hyperv
+cp target/appliance/x86_64-hyperv/appliance.vhdx release/hyperv-vm_amd64_disk.vhdx
+cp target/appliance/x86_64-hyperv/manifest.json release/hyperv-vm_amd64_contents.json
+```
+
 `manifest` writes `release/relay-release.json` from the files, `RELAY_VERSION`
-and the specifications pinned in `conformance/`. It refuses an image without
-its kernel, its initramfs or the binary of its architecture, and one whose
-`contents` names another relay than that binary, or another build's files. The
-`contents` file may be left out; `check` still finds the binary in the image.
-`check` needs Go, and runs the relay-release-forms and relay-shape-linux-vm
-suites on the directory, or on the https base location of a published release.
-On Linux it starts the host's binary in the harness's sandbox, which needs
-unprivileged user namespaces or root, and boots the image for the host's
-architecture, which needs root and qemu (`sudo apt-get install qemu-system-x86`,
-or `qemu-system-arm`). A release with no image has the second suite's cases
-reported not applicable. The directory is then a release: serve it over https,
-or point a launcher at it. If you give the image to others, its kernel's
-licence, GPLv2, asks you to give them its source or an offer of your own: the
-one in `contents` is this project's, for its own releases.
+and the specifications pinned in `conformance/`. It refuses an image without its
+kernel, its initramfs or the binary of its architecture, a Hyper-V `contents`
+file without its disk, and an image or a disk whose `contents` names another
+relay than that binary, or another build's files. A `contents` file may be left
+out: `check` still finds the binary in the image, but not in the disk. `check`
+needs Go, and runs the relay-release-forms, relay-shape-linux-vm and
+relay-shape-hyperv-vm suites on the directory, or on the https base location of
+a published release. On Linux it starts the host's binary in the harness's
+sandbox, which needs unprivileged user namespaces or root, and boots the image
+for the host's architecture, which needs root and qemu (`sudo apt-get install
+qemu-system-x86`, or `qemu-system-arm`). It reads the Hyper-V disk back to the
+file its firmware boots, and boots it nowhere. A release with no image, or no
+disk, has the cases of that shape's suite reported not applicable. The directory
+is then a release: serve it over https, or point a launcher at it. If you give
+the image to others, its kernel's licence, GPLv2, asks you to give them its
+source or an offer of your own, and the disk's boot stub's, the LGPL, the same
+of the stub's: the ones in `contents` are this project's, for its own releases.
 
 ## The unikernel
 
