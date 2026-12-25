@@ -142,7 +142,7 @@ pub(super) fn token_word() -> String {
 
 /// qemu's accelerator and how the check names it: the host's own where it
 /// opens, emulation otherwise.
-fn accelerator() -> (&'static str, &'static str) {
+pub fn accelerator() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
         return ("hvf", "HVF");
     }

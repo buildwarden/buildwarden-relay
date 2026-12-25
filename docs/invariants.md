@@ -286,8 +286,8 @@ process started, which must not be reported).
 | A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give (no fixture: xtask's unit tests) | the same |
 | Every member sits under `crates/` (or is `xtask`, `lint-fixtures` or `appliance/init`) and has `[lints] workspace = true` (relay-core: the table "No suppression" gives) and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both); and no relay crate depends on `xtask`, `lint-fixtures` or `relay-init`, read from `Cargo.lock`'s dependency lists by name and version the same way | the same |
 | The unikernel's kernel and loader are built at the commits `pins.toml` names, on its `toolchains.hermit` and `toolchains.hermit-loader` (no fixture: xtask's unit tests) | `cargo xtask unikernel build` |
-| The Go modules that drive a relay (`conformance/*/`, `parity/driver`, `bench`) name one harness (no fixture: xtask's unit tests) | `cargo xtask check-pins` |
-| Each fork's tag still names its commit, and `hermit-rs` at that commit still pins the Hermit channel (no fixture: it reads the forks' repositories) | `cargo xtask check-pins --online`, weekly and on demand in CI |
+| The Go modules that drive a relay (the five suites of `conformance/` that run against one, `parity/driver` and `bench`) name one harness. The two suites of a release, `relay-release-forms` and `relay-shape-linux-vm`, may each name another: they run on a release's files, and no driver or other suite runs beside them (no fixture: xtask's unit tests) | `cargo xtask check-pins` |
+| Each fork's tag still names its commit, `hermit-rs` at that commit still pins the Hermit channel, and each file of the appliance's kernel source is where its pin says, with its sha256 (no fixture: it reads the forks' repositories and kernel.org) | `cargo xtask check-pins --online`, weekly and on demand in CI |
 
 Fixtures: `pins/toolchain-mismatch`, `pins/legacy-toolchain`,
 `pins/member-lints`, `pins/member-publish`, `pins/member-outside-crates`,

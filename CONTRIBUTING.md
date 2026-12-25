@@ -97,8 +97,8 @@ removed and refused.
 ports and gives vm mode `CAP_NET_ADMIN`. It runs every suite against each
 target in `conformance/targets/` whose `os` is the host's and that needs no
 appliance or unikernel, with no cargo, rustup or Go build in it, and names each target it
-leaves out. It leaves out the relay-release-forms suite too, which checks a
-release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
+leaves out. It leaves out the relay-release-forms and relay-shape-linux-vm
+suites too, which check a release and not a running relay ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
 this host is refused. On a Mac every target is an image's, so `run` there needs
 no root and fails unless one is named:
@@ -135,7 +135,9 @@ netboot tarball `pins.toml` `[appliance.<arch>]` names into
 from it the kernel and the modules `appliance/modules` names with those they
 need, builds `appliance/init` and the static relay, and writes
 `target/appliance/<arch>/{vmlinuz,initramfs,manifest.json}`. A module the
-kernel neither has nor builds in fails the build.
+kernel neither has nor builds in fails the build, and so does a kernel of
+another version than the one whose source `pins.toml` pins beside the tarball
+("The appliance update").
 
 An image is built once per architecture, on Linux, and that one is tested on
 every platform. CI's `appliance` job keeps the one that passed `appliance
@@ -242,11 +244,21 @@ first.
 
 `pins.toml` `[appliance]` pins one Alpine point release and its netboot
 tarball, only so that a release known to carry a critical CVE can be moved
-past surgically. `cargo xtask appliance update` moves them to Alpine's
-latest stable release, checking each new sha256 by download. `cargo xtask appliance check-update <base pins.toml>
+past surgically. Beside them it pins the version of that release's kernel
+(`linux`) and the upstream files Alpine builds it from (`source`), which the
+image's `manifest.json` and a release's notes link with their sha256
+(docs/running.md, "The kernel's source"). `cargo xtask appliance update` moves
+them all to Alpine's latest stable release: it checks the tarball against the
+sha256 Alpine's release file gives, and each file of the source, whose version
+and sha512 it reads from Alpine's build recipe at the release's tag, by
+download. A recipe that takes an upstream file it does not know is refused,
+since the links and the offer may then not name all of the source. `cargo xtask appliance check-update <base pins.toml>
 <head pins.toml> <changed files>` says whether an update's whole diff is
 simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
-release of the same stable branch, and the URL Alpine's layout gives it.
+release of the same stable branch, the URL Alpine's layout gives it, and the
+URLs kernel.org's layout gives the kernel's source, each with the sha256 it had
+if it stays. `cargo xtask check-pins --online`, which CI runs weekly, downloads
+the source and checks it too.
 
 From the default branch, `appliance-update.yml` runs the update weekly and
 on demand and opens a pull request labelled `appliance-update` from
@@ -281,10 +293,12 @@ A tag makes a release, and only a maintainer pushes one, one to a push:
 
 `release.yml` refuses any other tag, a tag on another branch, and one whose
 `conformance/*/go.mod` pins a specification at a commit, before it builds
-anything. Then it builds the static relay for Linux on amd64 and arm64, each
-on a runner of its platform with no cache restored, runs every suite against
-each, writes `relay-release.json`, runs the relay-release-forms suite on the result, and
-publishes those same files. A platform that fails fails the release. A tag is
+anything. Then it builds the static relay for Linux on amd64 and arm64, and the
+appliance with that binary in it, each on a runner of its platform with no
+cache restored; runs `appliance check` and every suite against each; writes
+`relay-release.json`; runs the relay-release-forms and relay-shape-linux-vm
+suites on the result; and publishes those same files. A platform that fails
+fails the release. A tag is
 never moved and a published release never replaced: a fault is fixed by a new
 version. A run that failed is run again from the Actions page.
 
@@ -292,6 +306,35 @@ The version is the tag's, without its `v`: the build has it in
 `RELAY_VERSION`, and the relay's start line and the manifest give it. A build
 without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`. The
 unikernel is built with it in the same way, and no release carries one yet.
+
+A release's files are, for each `<arch>`, `amd64` and `arm64`:
+
+| File | What |
+|---|---|
+| `relay_linux_<arch>` | The relay |
+| `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` | The appliance, as the shape `linux-vm/v1`: `vmlinuz` and `initramfs` |
+| `linux-vm_<arch>_contents.json` | Its `manifest.json`, with the offer of its kernel's source |
+
+and `relay-release.json`, which describes them all.
+
+**Keep the kernel's source.** The notes and each `contents` file offer the
+source of the image's kernel for three years from the release, and the offer
+must hold when a link in it no longer does. Whoever pushes the tag keeps, for
+those three years, a copy of what the notes link: the upstream files, checked
+against their sha256, and Alpine's recipe, the whole directory `main/linux-lts`
+at the release's tag. In an empty directory, with the release's tag:
+
+```sh
+gh release download <tag> -R buildwarden/buildwarden-relay -p linux-vm_amd64_contents.json
+jq -r .kernel.source_offer linux-vm_amd64_contents.json |
+  sed -n 's/^- \(https:.*\) (sha256 \(.*\))$/\2 \1/p' |
+  while read -r sum url; do curl -fLO "$url" && echo "$sum  ${url##*/}" | sha256sum --check; done
+alpine=$(jq -r .distribution.release linux-vm_amd64_contents.json)
+curl -fL -o aports.tar.gz "https://github.com/alpinelinux/aports/archive/refs/tags/v$alpine.tar.gz"
+tar -xzf aports.tar.gz "aports-$alpine/main/linux-lts" && rm aports.tar.gz
+```
+
+A request comes as an issue here; answer it with that copy.
 
 To try the workflow, label a pull request `release`: it runs everything but
 the tag's checks and the publishing, and again at each push, which cancels
@@ -310,12 +353,35 @@ cargo xtask release manifest release
 cargo xtask release check release
 ```
 
+To release the appliance too, build it with the same `RELAY_VERSION`; its
+build leaves the binary it holds at the same place. Put its three files beside
+that binary before `manifest`:
+
+```sh
+cargo xtask appliance build
+cp target/x86_64-unknown-linux-musl/release/relay release/relay_linux_amd64
+cp target/appliance/x86_64/vmlinuz release/linux-vm_amd64_kernel
+cp target/appliance/x86_64/initramfs release/linux-vm_amd64_initramfs
+cp target/appliance/x86_64/manifest.json release/linux-vm_amd64_contents.json
+cargo xtask release manifest release
+sudo env "PATH=$PATH" target/debug/xtask release check release
+```
+
 `manifest` writes `release/relay-release.json` from the files, `RELAY_VERSION`
-and the specifications pinned in `conformance/`. `check` needs Go, and runs
-the relay-release-forms suite on the directory, or on the https base location
-of a published release. On Linux it starts the host's binary in the
-harness's sandbox, which needs unprivileged user namespaces or root. The
-directory is then a release: serve it over https, or point a launcher at it.
+and the specifications pinned in `conformance/`. It refuses an image without
+its kernel, its initramfs or the binary of its architecture, and one whose
+`contents` names another relay than that binary, or another build's files. The
+`contents` file may be left out; `check` still finds the binary in the image.
+`check` needs Go, and runs the relay-release-forms and relay-shape-linux-vm
+suites on the directory, or on the https base location of a published release.
+On Linux it starts the host's binary in the harness's sandbox, which needs
+unprivileged user namespaces or root, and boots the image for the host's
+architecture, which needs root and qemu (`sudo apt-get install qemu-system-x86`,
+or `qemu-system-arm`). A release with no image has the second suite's cases
+reported not applicable. The directory is then a release: serve it over https,
+or point a launcher at it. If you give the image to others, its kernel's
+licence, GPLv2, asks you to give them its source or an offer of your own: the
+one in `contents` is this project's, for its own releases.
 
 ## The unikernel
 

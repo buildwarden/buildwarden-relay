@@ -11,8 +11,9 @@
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. It holds the `[appliance]` and
 //! `[firecracker]` tables to their forms. With `--online` it also checks each
-//! fork's tag still names its commit, and that the carried hermit-rs pins the
-//! Hermit channel.
+//! fork's tag still names its commit, that the carried hermit-rs pins the
+//! Hermit channel, and that each file of the appliance's kernel source is
+//! still where its pin says, with its sha256.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -924,6 +925,20 @@ fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
                     fork.commit
                 ),
             });
+        }
+    }
+    // The build fetches none of these, and a release's notes link them.
+    let cache = root.join("target/appliance/cache");
+    std::fs::create_dir_all(&cache)
+        .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
+    for arch in crate::appliance::pins(&read_toml(&root.join("pins.toml"))?)? {
+        for file in &arch.source {
+            if let Err(text) = crate::appliance::fetch(&cache, file) {
+                problems.push(Problem {
+                    file: format!("pins.toml [appliance.{}]", arch.name),
+                    text: format!("a file of the kernel's source: {text}"),
+                });
+            }
         }
     }
     let hermit_rs = pins.fork("hermit-rs")?;

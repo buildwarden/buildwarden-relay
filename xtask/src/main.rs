@@ -36,8 +36,9 @@ const USAGE: &str = "usage: cargo xtask <command>
                         dependencies, the toolchain, clippy and cargo
                         configuration, and parity/'s and bench/'s
                         pins;
-                        --online also checks the forks' tags and the Hermit
-                        channel against hermit-rs
+                        --online also checks the forks' tags, the Hermit
+                        channel against hermit-rs, and the sha256 of each
+                        file of the appliance's kernel source by download
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions, and the appliance's
                         init's source for the last two
@@ -90,11 +91,16 @@ const USAGE: &str = "usage: cargo xtask <command>
   release manifest <dir>
                         write <dir>/relay-release.json, the manifest of the
                         relay binaries <dir> holds as relay_linux_amd64 and
-                        relay_linux_arm64, one or both; its version is
+                        relay_linux_arm64, one or both, and of the appliance
+                        of each, when <dir> holds one, as
+                        linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs and
+                        linux-vm_<arch>_contents.json; its version is
                         RELAY_VERSION, which the relay is built with too, or
                         dev
-  release check <dir>   run the relay-release-forms suite on the release
-                        <dir>, a directory or an https base location
+  release check <dir>   run the relay-release-forms and relay-shape-linux-vm
+                        suites on the release <dir>, a directory or an https
+                        base location; on Linux it boots the release's image
+                        for the host's architecture, as root, with qemu
   release check-tag <tag>
                         refuse a tag that may not make a release: its form,
                         its branch, or a specification pinned at a commit

@@ -203,6 +203,14 @@ CI keeps the image it built and checked as the artifact `appliance-<arch>`,
 and a Mac boots that one: it has no image to build (CONTRIBUTING.md, "The
 appliance").
 
+A release carries the image of each architecture, with the release's own
+binary in it, as the shape `linux-vm/v1`: `linux-vm_<arch>_kernel`,
+`linux-vm_<arch>_initramfs` and `linux-vm_<arch>_contents.json`, which are
+`vmlinuz`, `initramfs` and `manifest.json` below, `<arch>` being `amd64` or
+`arm64`. What a launcher gives the image and may rely on is buildwarden-specs'
+[`relay-shape-linux-vm`](https://github.com/buildwarden/buildwarden-specs/tree/program/componentization/relay-shape-linux-vm);
+this page says how this image does it.
+
 **`manifest.json`** says what the two files are. Every key is always there.
 `cargo xtask appliance check` holds the files to it before it boots them.
 
@@ -210,8 +218,18 @@ appliance").
 |---|---|
 | `arch` | `x86_64` or `aarch64` |
 | `distribution` | `name` and `release`: the Alpine release the kernel is from |
-| `kernel` | `file`, `size` and `sha256` of `vmlinuz`; the `package` and `version` of Alpine's kernel; its `source`, the netboot tarball's `url` and `sha256`, the kernel's `path` in it and that file's `path_sha256`; and `unpacked`, true where `vmlinuz` is the plain `Image` from inside that file (aarch64) and not the file itself |
+| `kernel` | `file`, `size` and `sha256` of `vmlinuz`; the `package` and `version` of Alpine's kernel; its `source`, the netboot tarball's `url` and `sha256`, the kernel's `path` in it and that file's `path_sha256`; `unpacked`, true where `vmlinuz` is the plain `Image` from inside that file (aarch64) and not the file itself; its `license`; and `source_offer`, the text below |
 | `initramfs` | `file`, `size` and `sha256` of `initramfs`; its `directories`; and its `files`, each with its `path`, `size`, `sha256` and `origin`: `buildwarden-relay <version>, <directory>`, `linux-virt <version>, boot/modloop-virt`, or `written by the build` |
+
+**The kernel's source.** The kernel and its modules are Alpine's `linux-virt`,
+unchanged but unpacked where Alpine ships them compressed, under the GNU
+General Public License, version 2. `source_offer` says so; links Alpine's build
+recipe at the release's tag and the upstream files it names, with their
+sha256; and offers, in writing, the complete source of the kernel in this
+repository's releases, for three years from each. A release's notes have the
+same text, whose one home is `appliance/source-offer.txt`. The offer is this
+project's, for its own releases: whoever gives an image they built to others
+has the licence's terms to meet themselves.
 
 **NICs**, in the order the hypervisor gives them:
 
@@ -302,6 +320,10 @@ the keyboard controller's reset, which is the one Firecracker has, and ends the
 VM on a reset: Firecracker exits on it, and qemu with `-no-reboot`. Without
 `reboot=k`, the kernel's other resets fail there and it halts, and the VM
 stays up. A boot that stops before the log is read, at a mount, powers off.
+
+The shape `linux-vm/v1` allows only machines that can power off
+(LINUXVM-25). The reset is this image's own, and no launcher of the shape may
+rely on it.
 
 The reasons that are not a boot key's:
 

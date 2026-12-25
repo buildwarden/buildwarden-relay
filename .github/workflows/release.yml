@@ -1,9 +1,10 @@
 name: release
 
 # A relay release (CONTRIBUTING.md, "Releasing"): Jeff's tag builds the
-# static binary for Linux on amd64 and on arm64, each on a runner of its own,
-# tests those exact files, writes their manifest, relay-release.json,
-# checks the whole against relay-release-forms, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
+# static binary for Linux on amd64 and on arm64 and the appliance with that
+# binary in it, each on a runner of its own, tests those exact files, writes
+# their manifest, relay-release.json, checks the whole against
+# relay-release-forms and relay-shape-linux-vm, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
 # program/componentization, are pre-releases; vX.Y.Z, on main, is a release;
 # any other tag fails before anything is built.
 #
@@ -66,7 +67,9 @@ jobs:
           VERSION: ${{ github.event_name == 'push' && github.ref_name || 'dev' }}
         run: echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
 
-  # The binary the suites run is the one uploaded: no later job builds one.
+  # The binary and the image the suites run are the ones uploaded: no later
+  # job builds one. The appliance's one input that is not this repository's,
+  # Alpine's netboot tarball, is fetched here against pins.toml's sha256.
   build:
     needs: check
     strategy:
@@ -74,11 +77,17 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
-            file: relay_linux_amd64
+            arch: amd64
+            appliance: x86_64
+            qemu: qemu-system-x86
           - runner: ubuntu-24.04-arm
-            file: relay_linux_arm64
+            arch: arm64
+            appliance: aarch64
+            qemu: qemu-system-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # This job's own 45 minutes before it had an image, and qualification.yml's
+    # 90 for the same suites against one, emulated on arm64.
+    timeout-minutes: 135
     env:
       # What relay-core is compiled with, and its start line gives.
       RELAY_VERSION: ${{ needs.check.outputs.version }}
@@ -93,16 +102,39 @@ jobs:
       - run: rustup toolchain install
       # The oci target is never skipped: a runner without Docker gets it.
       - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      # KVM where the runner has it; the boots fall back to emulation and say
+      # which.
+      - run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
+      - run: cargo xtask appliance build
+      - run: cargo xtask appliance check
+      # Every suite against the image, as qualification.yml runs them.
+      - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-${{ matrix.appliance }}
+      # The files tested above, by the names of a release. `release manifest`
+      # refuses an image that holds another relay than the binary. Their
+      # digests are printed for the verify job's to be compared with.
       - env:
-          FILE: ${{ matrix.file }}
-        run: mkdir release && cp target/conformance/relay "release/$FILE"
+          ARCH: ${{ matrix.arch }}
+          APPLIANCE: target/appliance/${{ matrix.appliance }}
+        run: |
+          mkdir release
+          cp target/conformance/relay "release/relay_linux_$ARCH"
+          cp "$APPLIANCE/vmlinuz" "release/linux-vm_${ARCH}_kernel"
+          cp "$APPLIANCE/initramfs" "release/linux-vm_${ARCH}_initramfs"
+          cp "$APPLIANCE/manifest.json" "release/linux-vm_${ARCH}_contents.json"
+          cd release && sha256sum *
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ matrix.file }}
-          path: release/${{ matrix.file }}
+          name: release-${{ matrix.arch }}
+          path: release
           if-no-files-found: error
           retention-days: 7
 
@@ -119,13 +151,50 @@ jobs:
       - run: rustup toolchain install
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: relay_*
+          pattern: release-*
           merge-multiple: true
           path: release
-      # The manifest is of the binaries it finds; a release has both.
-      - run: ls -l release/relay_linux_amd64 release/relay_linux_arm64
+      # The manifest is of the files it finds; a release has every one.
+      - working-directory: release
+        run: |
+          for arch in amd64 arm64; do
+            ls -l relay_linux_$arch linux-vm_${arch}_kernel linux-vm_${arch}_initramfs linux-vm_${arch}_contents.json
+          done
       - run: cargo xtask release manifest release
       - run: cat release/relay-release.json
+      # The release's notes, which the publish job takes as they are. What
+      # they say of the kernel's source is the images' own words
+      # (appliance/source-offer.txt), once when they are the same.
+      - working-directory: release
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          spec=$(jq -r '.specs[] | select(startswith("relay-shape-linux-vm/"))' relay-release.json)
+          offer=$(jq -rse 'map(.kernel.source_offer // error("a contents file has no source_offer")) | unique | join("\n\n")' linux-vm_*_contents.json)
+          {
+            echo "The relay's native binaries, built from $SHA, and for each architecture the Linux VM image \`linux-vm/v1\`, a kernel and an initramfs with that binary in it, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it, and [relay-shape-linux-vm](https://github.com/buildwarden/buildwarden-specs/blob/$spec/relay-shape-linux-vm/v1.md) says how a launcher boots the image."
+            echo
+            echo "It implements:"
+            echo
+            jq -r '.specs[] | "- `\(.)`"' relay-release.json
+            echo
+            echo "To check the files you downloaded against the manifest beside them:"
+            echo
+            echo '```sh'
+            echo "jq -r '(.binaries[].file, .shapes[]?.files[]) | \"\\(.sha256)  \\(.name)\"' relay-release.json | sha256sum --check --ignore-missing"
+            echo '```'
+            echo
+            echo "## The image's kernel and its source"
+            echo
+            printf '%s\n' "$offer"
+          } > ../notes.md
+          cat ../notes.md
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -133,16 +202,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The relay-release-forms suite on the assembled files, as an operator runs
-  # it: it starts a binary on Linux only, so once on each architecture.
+  # The relay-release-forms and relay-shape-linux-vm suites on the assembled
+  # files, as an operator runs them: they start the binary and boot the image
+  # of their host's architecture alone, so once on each.
   verify:
     needs: assemble
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: ubuntu-24.04
+            qemu: qemu-system-x86
+          - runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,10 +230,11 @@ jobs:
         with:
           name: release
           path: release
-      # Ubuntu 24.04 denies the harness's sandbox the unprivileged user
-      # namespace it is built in.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: cargo xtask release check release
+      - run: sha256sum release/*
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }}
+      - run: cargo build --locked -p xtask
+      # As root, which the boots need; it builds the two suites itself.
+      - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   publish:
     if: github.event_name == 'push'
@@ -172,15 +247,20 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
-      SHA: ${{ github.sha }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release
           path: release
-      # The files that arrived are the ones the manifest was written from.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: notes
+      # The files that arrived are the ones the manifest was written from, and
+      # those it names, every binary's and every shape's, are what is uploaded.
       - working-directory: release
-        run: jq -r '.binaries[].file | "\(.sha256)  \(.name)"' relay-release.json | sha256sum --check --strict
+        run: |
+          jq -r '(.binaries[].file, .shapes[]?.files[]) | "\(.sha256)  \(.name)"' relay-release.json > ../SHA256SUMS
+          sha256sum --check --strict ../SHA256SUMS
       # A release is published whole, once: a published one is refused, and a
       # draft, which a run that failed here left, is replaced.
       - run: |
@@ -195,24 +275,11 @@ jobs:
           done <<< "$releases"
       - working-directory: release
         run: |
-          {
-            echo "The relay's native binaries, built from $SHA, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it."
-            echo
-            echo "It implements:"
-            echo
-            jq -r '.specs[] | "- `\(.)`"' relay-release.json
-            echo
-            echo "To check the files you downloaded against the manifest beside them:"
-            echo
-            echo '```sh'
-            echo "jq -r '.binaries[].file | \"\\(.sha256)  \\(.name)\"' relay-release.json | sha256sum --check --ignore-missing"
-            echo '```'
-          } > ../notes.md
-          cat ../notes.md
           # A tag with a suffix is a pre-release, and never the latest.
           kind=()
           case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
+          mapfile -t files < <(cut -d' ' -f3- ../SHA256SUMS)
           # Nobody sees the draft until every file is in it.
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file ../notes.md "${kind[@]}" \
-            relay_linux_amd64 relay_linux_arm64 relay-release.json
+            "${files[@]}" relay-release.json
           gh release edit "$TAG" --draft=false "${kind[@]}"
