@@ -852,6 +852,56 @@ fn a_proxied_response_is_closed_in_the_ledger_before_its_last_byte() {
     }
 }
 
+/// The end of a chunked response, from its last chunk on, reaches the relay
+/// in several reads: the build gets none of it before the ledger has the
+/// close, since a client may take the last chunk alone for the whole
+/// response (busybox's wget does).
+#[test]
+fn a_chunked_end_in_several_reads_is_closed_in_the_ledger_before_any_of_it() {
+    let head: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let start = [head, b"5\r\nhello\r\n"].concat();
+    let trailers: &[u8] = b"X-Done: yes\r\n\r\n";
+    let req = b"GET /a HTTP/1.1\r\nHost: example.test\r\n\r\n";
+    // The end's reads, and its trailers as recorded.
+    let cases: [(&[&str], Option<&[u8]>); 5] = [
+        (&["0\r\n", "\r\n"], None),
+        (&["0\r\n", "X-Done: yes\r\n", "\r\n"], Some(trailers)),
+        (&["0;last=1\r\n", "\r\n"], None),
+        (&["0", "\r", "\n", "\r", "\n"], None),
+        (&["0\r\nX-Do", "ne: yes\r\n\r", "\n"], Some(trailers)),
+    ];
+    runtime().block_on(async {
+        for (reads, trailers) in cases {
+            let mut h = harness().await;
+            // Room for the start alone: whatever the relay sends of the end
+            // before its close is recorded stops it there.
+            let (mut build, served) = h.connect_holding(None, start.len());
+            build.write_all(req).await.unwrap();
+            let mut from = answered(&mut h, false, Some(&start)).await.unwrap();
+            for read in reads {
+                // The relay takes what came before: each is a read of its own.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                from.write_all(read.as_bytes()).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let mut steps = vec![
+                Step::Open("GET", "http://example.test/a", "HTTP/1.1"),
+                Step::Out(req, headers(req, false)),
+                Step::In(head, headers(head, true)),
+            ];
+            steps.extend(trailers.map(|t| Step::In(t, trailer(t))));
+            steps.push(Step::Close(b"hello", 200));
+            let ledger = within("the ledger", h.ledger()).await;
+            assert_eq!(ledger, expected(&steps), "the ledger of {reads:?}");
+            let whole = [&start[..], reads.concat().as_bytes()].concat();
+            let got = within("the response", read_n(&mut build, whole.len())).await;
+            assert_eq!(got, whole, "the response ended by {reads:?}");
+            drop((build, from));
+            served.await.unwrap();
+        }
+    });
+}
+
 #[test]
 fn an_input_is_closed_in_the_ledger_before_its_last_byte() {
     for (answer, body) in [
@@ -906,12 +956,18 @@ fn a_response_whose_close_cannot_be_recorded_never_reaches_its_end() {
     let input = "GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n";
     let length = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc";
     let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n";
+    // The last chunk has come, what follows it has not: it is held, for a
+    // client may stop there.
+    let last_chunk = [&chunked[..], b"0\r\n"].concat();
+    let trailer_begun = [&chunked[..], b"0\r\nX-Done: yes\r\n"].concat();
     let served_head = super::head_bytes(200, "application/octet-stream", 6, false);
     let served_input = [&served_head[..], b"abc"].concat();
     runtime().block_on(async {
         for (request, answer, before, end) in [
             (proxied, &length[..], &length[..], &b"def"[..]),
             (proxied, chunked, chunked, b"0\r\n\r\n"),
+            (proxied, &last_chunk, chunked, b"\r\n"),
+            (proxied, &trailer_begun, chunked, b"\r\n"),
             (input, length, &served_input, b"def"),
         ] {
             let mut h = harness().await;

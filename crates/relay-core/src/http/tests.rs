@@ -242,6 +242,30 @@ fn gives_the_trailer_block_unchanged() {
     }
 }
 
+/// The last chunk is taken only with all that follows it, so that a caller
+/// that forwards what was taken never sends a part of the body's end.
+#[test]
+fn leaves_the_last_chunk_until_the_body_has_ended() {
+    let data = b"3\r\nabc\r\n";
+    for end in ["0\r\n\r\n", "00;x=y\r\n\r\n", "0\r\nX-T: y\r\n\r\n"] {
+        let body = [data, end.as_bytes()].concat();
+        for cut in data.len()..body.len() {
+            let mut decoder = Chunked::new();
+            let part = decoder.decode(&body[..cut], &mut Vec::new()).unwrap();
+            assert_eq!(
+                (part.consumed, part.end),
+                (data.len(), None),
+                "{end:?} {cut}"
+            );
+            let rest = decoder
+                .decode(&body[data.len()..], &mut Vec::new())
+                .unwrap();
+            assert_eq!(rest.consumed, end.len(), "{end:?} {cut}");
+            assert!(rest.end.is_some(), "{end:?} {cut}");
+        }
+    }
+}
+
 #[test]
 fn refuses_malformed_chunking() {
     for body in [

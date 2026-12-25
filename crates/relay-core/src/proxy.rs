@@ -538,8 +538,9 @@ impl Seen {
 
 /// A body's end, which [`move_body`] has read but not sent.
 struct End {
-    /// The bytes that complete the body: none when it has none, or when
-    /// the connection's close is what ends it.
+    /// The bytes that complete the body, a chunked one's from its last
+    /// chunk on at least: none when it has none, or when the connection's
+    /// close is what ends it.
     last: Vec<u8>,
     /// The trailer block, if any; its bytes are in `last` too.
     trailers: Option<HeaderBlock>,
