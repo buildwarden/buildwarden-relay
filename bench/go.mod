@@ -18,4 +18,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20260907062237-d1e35511e5a4 // indirect
 )
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.8 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7.0.20261225160836-34b3d829f48d
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.8 => github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.7.0.20261225170923-501a8ceb957e

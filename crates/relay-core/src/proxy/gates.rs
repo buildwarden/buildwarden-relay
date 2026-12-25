@@ -227,8 +227,11 @@ impl InProgress<'_> {
         }
     }
 
-    /// Says that the closing record is about to be asked for: with nothing
-    /// awaited in between, it reaches the ledger before its end does.
+    /// Says that the closing record is about to be asked for, so that the
+    /// completion no longer cuts the exchange off. Should the completion end
+    /// the ledger on another thread before that record is queued, the record
+    /// is refused and the build does not get the last bytes, as when it is cut
+    /// off, though the completion's log counts the exchange as ended.
     ///
     /// # Errors
     ///

@@ -1,21 +1,23 @@
 //! The session's signals to the collector after the claim: the heartbeat
 //! (GUEST-20, COLLIN-30) and the completion (GUEST-21, COLLIN-32).
 //!
-//! The completion runs once: it closes the gates, so that no new exchange is
-//! recorded (D18), waits for the exchanges in progress as the claim says and
-//! cuts off the rest (GUEST-61), finishes the ledger and awaits the
-//! collector's reply to it, and only then sends `complete` (COLLIN-35), whose
-//! `error` names a ledger failure (Decision 12), the build running past the
-//! CA (N19) and an exit code that could not be read (N21), joined by `; `. A
-//! signal that is not delivered changes nothing (COLLIN-33, COLLIN-34). The
-//! log says the exit code, and whether the ledger and the completion were
-//! delivered.
+//! The completion runs once, and one made again returns when it has ended, so
+//! that no answer lets the build end while the relay waits. It closes the
+//! gates, so that no new exchange is recorded (D18), waits for the exchanges
+//! in progress as the claim says and cuts off the rest (GUEST-61), finishes
+//! the ledger and awaits the collector's reply to it, and only then sends
+//! `complete` (COLLIN-35), whose `error` names a ledger failure (Decision 12),
+//! the build running past the CA (N19) and an exit code that could not be read
+//! (N21), joined by `; `. A signal that is not delivered changes nothing
+//! (COLLIN-33, COLLIN-34). The log says the exit code, and whether the ledger
+//! and the completion were delivered.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::claim::Trailing;
@@ -130,7 +132,8 @@ pub struct Completion {
     heartbeat: Arc<Heartbeat>,
     trailing: Trailing,
     done: AtomicBool,
-    ended: OnceLock<Result<(), String>>,
+    /// How it ended, once it has; a completion made again waits for it.
+    ended: watch::Sender<Option<Result<(), String>>>,
 }
 
 impl Completion {
@@ -157,7 +160,7 @@ impl Completion {
             heartbeat,
             trailing,
             done: AtomicBool::new(false),
-            ended: OnceLock::new(),
+            ended: watch::Sender::new(None),
         })
     }
 
@@ -172,7 +175,7 @@ impl Completion {
     /// why not. A relay stopped after an `Ok` exits 0, otherwise 1.
     #[must_use]
     pub fn ended(&self) -> Option<Result<(), String>> {
-        self.ended.get().cloned()
+        self.ended.borrow().clone()
     }
 
     /// Closes the gates, waits for the exchanges in progress as the claim
@@ -212,6 +215,10 @@ impl Completion {
 
     async fn run(&self, code: i64, unreadable: Option<String>) {
         if self.done.swap(true, Ordering::SeqCst) {
+            // The first one may still wait for exchanges in progress, and the
+            // answer to this one would let the build end and cut them off
+            // (GUEST-61).
+            let _ = self.ended.subscribe().wait_for(Option::is_some).await;
             return;
         }
         self.settle().await;
@@ -257,7 +264,7 @@ impl Completion {
             (Err(why), _) => Err(format!("the ledger was not finished: {why}")),
             (Ok(()), Err(why)) => Err(format!("the completion was not delivered: {why}")),
         };
-        let _ = self.ended.set(ended);
+        self.ended.send_replace(Some(ended));
     }
 }
 

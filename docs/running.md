@@ -147,10 +147,13 @@ not) are waited for as the claim's `trailing_download_timeout_seconds` says
 (CLAIM-57, GUEST-61): not at all without the field or at 0, up to that many
 seconds, or, at -1, until every one has ended, with no limit of the relay's
 own. The wait ends as soon as none is left, and when the ledger's stream
-fails. One that ends within it is sent and recorded whole; one that is left is
-cut off: its connection closes before the end of its response, and the ledger
-holds its opening and no end. The ledger is finished, the collector told and
-`/exit` answered only after that; the relay's heartbeats go on meanwhile.
+fails. One that ends within it is sent and recorded whole; one whose end the
+ledger does not hold by then is cut off: its connection closes before the end
+of its response, and the ledger holds its opening and no end. One whose end the
+ledger holds, but whose last bytes the build has not taken yet, is not waited
+for any longer and not cut off: it may still get them. The ledger is finished,
+the collector told and `/exit` answered only after that, a repeated `/exit` or
+`/v1/complete` included; the relay's heartbeats go on meanwhile.
 
 ## Claim replies the relay words (the prefixes are the spec's)
 

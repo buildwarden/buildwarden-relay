@@ -440,6 +440,28 @@ fn a_completion_waits_to_its_limit_beating_and_cuts_off_the_rest() {
     });
 }
 
+/// The executor's `/exit` after one the build script made itself: its answer
+/// is what lets the build environment end, so it comes no earlier than the
+/// first one's, and the first one's exit code is the one sent.
+#[test]
+fn a_completion_made_again_during_the_wait_ends_with_the_first() {
+    runtime().block_on(async {
+        let w = waiting(Trailing::Seconds(8)).await;
+        let again = Arc::clone(&w.completion);
+        let later = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let began = tokio::time::Instant::now();
+            again.complete(7, None).await;
+            (began.elapsed().as_secs(), again.ended())
+        });
+        assert_eq!(w.completed().await, 8);
+        // Made 1 s into the wait of 8 s.
+        assert_eq!(later.await.unwrap(), (7, Some(Ok(()))));
+        assert_eq!(w.at("/v1/complete"), [9]);
+        assert!(w.log.lines()[2].starts_with("Info completed with exit code 0"));
+    });
+}
+
 #[test]
 fn a_completion_with_no_limit_waits_until_all_have_ended() {
     runtime().block_on(async {

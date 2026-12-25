@@ -8,11 +8,11 @@ and the two that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | buildwarden-specs `34b3d82`, with CLAIM-57 |
-| `relay-guest-api/` | the relay guest API | buildwarden-specs `34b3d82`, with GUEST-61 |
-| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `34b3d82`, for the harness |
-| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `34b3d82`, with the amended COLLIN-30 |
-| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `34b3d82`, for the harness |
+| `relay-claim/` | the relay's claim | buildwarden-specs `501a8ce`, with CLAIM-57 |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `501a8ce`, with GUEST-61 |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `501a8ce`, for the harness |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `501a8ce`, with the amended COLLIN-30 |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `501a8ce`, for the harness |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
 

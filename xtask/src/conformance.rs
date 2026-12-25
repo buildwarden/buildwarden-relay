@@ -582,7 +582,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 /// head of; the commit that moves the pins to the tags takes it out again.
 const INTERIM: &[&str] = &[
     // buildwarden-specs#28, trailing-download-timeout.
-    "34b3d829f48d",
+    "501a8ceb957e",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own
