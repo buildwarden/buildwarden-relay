@@ -15,15 +15,16 @@ and the three that check a relay's release:
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
-| `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | the commit `ca7ae0fbe0eb`, below |
+| `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-All eight require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
+The harness, buildwarden-specs' `conformance`, is required at `v0.3.0-dev.7`
+by every module but `relay-shape-hyperv-vm/`, which requires `v0.3.0-dev.8`.
+`parity/driver` and `bench` require `v0.3.0-dev.7` too: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
 The three of a release may each require another version, since they run on a
 release's files and beside no other.

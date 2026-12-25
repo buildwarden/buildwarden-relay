@@ -584,10 +584,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-///
-/// `ca7ae0fbe0eb`: the head of buildwarden-specs#29 (relay-release-hyperv-disk),
-/// for relay-shape-hyperv-vm, which has no tag yet.
-const INTERIM: &[&str] = &["ca7ae0fbe0eb"];
+const INTERIM: &[&str] = &[];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
