@@ -1,5 +1,6 @@
 # What the relay is built with, in one place. `cargo xtask check-pins` holds
-# rust-toolchain.toml and the workflows to it.
+# rust-toolchain.toml and the workflows to it, and with --online checks the
+# sha256 of each file of the appliance's kernel source by download.
 
 [toolchains]
 # The toolchain, one exact stable release (rust-toolchain.toml).

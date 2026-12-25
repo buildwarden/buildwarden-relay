@@ -44,13 +44,12 @@ cargo xtask gate
 It runs, in order, and stops at the first failure, naming the step:
 `check-pins`, `cargo fmt --all --check`, clippy on the workspace with
 `-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
-`cargo test --workspace`, then the debug build of the relay
-and the appliance's init for both Linux musl targets, linked by rust-lld;
-then a compile check of xtask for `aarch64-apple-darwin`, since no CI job runs
-on a Mac. A tool or a target it lacks is a failure that says how to install it,
-never a skipped step. CI runs the same gate, the tests on Linux (x86_64 and arm64) and Windows, the
-conformance hook, the smoke tier of the appliance, and the
-parity run.
+`cargo test --workspace`, then the debug build of the relay and the appliance's
+init for both Linux musl targets, linked by rust-lld; then a compile check of
+xtask for `aarch64-apple-darwin`, since no CI job runs on a Mac. A tool or a
+target it lacks is a failure that says how to install it, never a skipped step.
+CI runs the same gate, the tests on Linux (x86_64 and arm64) and Windows, the
+conformance hook, the smoke tier of the appliance, and the parity run.
 
 ## Running the conformance suites
 
@@ -96,8 +95,8 @@ Virtualization framework.
 ## The appliance
 
 On x86_64, `-smoke` runs against the appliance under firecracker as well as
-qemu, so it needs `/dev/kvm` there: without it the firecracker target fails with the launcher's
-refusal.
+qemu, so it needs `/dev/kvm` there: without it the firecracker target fails with
+the launcher's refusal.
 
 ```sh
 cargo xtask appliance build
@@ -241,12 +240,12 @@ gh run download "$run" -n appliance-x86_64-hyperv -D target/appliance/x86_64-hyp
 
 ### Test tiers
 
-- **Smoke**, CI's `images` job on every pull request and trunk push,
-  inside `ci-ok`: both appliances are built; x86_64,
-  under KVM, runs against its appliance, under qemu and firecracker, a claim
-  with a `build_link` and its lease (CLAIM-37), the claim without one refused
-  (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
-  under emulation, runs one claim to completion against its appliance. `conformance run -smoke`
+- **Smoke**, CI's `images` job on every pull request and trunk push, inside
+  `ci-ok`: both appliances are built; x86_64, under KVM, runs against its
+  appliance, under qemu and firecracker, a claim with a `build_link` and its
+  lease (CLAIM-37), the claim without one refused (CLAIM-38), a proxied HTTP
+  and an HTTPS request, and completion; aarch64, under emulation, runs one
+  claim to completion against its appliance. `conformance run -smoke`
   runs exactly these, with the harness's `-case`. Both architectures run
   `appliance check` and `appliance check-firewall`, which alone checks the
   firewall's rules themselves (the build side's 80, 443 and 53 redirected to
@@ -282,7 +281,8 @@ same version, is not. `cargo xtask appliance check-update <base pins.toml>
 simple: `pins.toml` alone, its `[appliance]` tables alone, a higher point
 release of the same stable branch, the URL Alpine's layout gives it, and the
 URLs kernel.org's layout gives the kernel's source, each with the sha256 it had
-if it stays.
+if it stays. `cargo xtask check-pins --online`, which CI runs weekly, downloads
+the source and checks it too.
 
 From the default branch, `appliance-update.yml` runs the update weekly and
 on demand and opens a pull request labelled `appliance-update` from

@@ -3,12 +3,13 @@
 //! rust-toolchain.toml and the workflows to it; it checks that the
 //! workspace's lints forbid the held clippy lints and unsafe code, that
 //! every member sits where lint-sources reads it and has the workspace's
-//! lints and no table of its own,
-//! that no relay crate has a build script, that
+//! lints and no table of its own, that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. It holds the `[appliance]` and
-//! `[firecracker]` tables to their forms.
+//! `[firecracker]` tables to their forms. With `--online` it also checks that
+//! each file of the appliance's kernel source is still where its pin says, with
+//! its sha256.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -97,10 +98,13 @@ impl Pins {
     }
 }
 
-pub fn check(root: &Path) -> Result {
+pub fn check(root: &Path, online: bool) -> Result {
     let pins = Pins::load(root)?;
     let mut problems = problems(root, &pins)?;
     problems.extend(crate::parity::pin_problems(root)?);
+    if online {
+        problems.extend(online_problems(root)?);
+    }
     if problems.is_empty() {
         println!(
             "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires, and the modules of parity/ and bench/ name their pins"
@@ -113,7 +117,7 @@ pub fn check(root: &Path) -> Result {
     Err(format!("{} problem(s) (above)", problems.len()))
 }
 
-/// Every problem under root: a disagreement with pins.toml, or a
+/// Every offline problem under root: a disagreement with pins.toml, or a
 /// member, path package or configuration file that escapes the checks.
 pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
@@ -703,9 +707,80 @@ fn installs(words: &[&str]) -> Vec<(String, Option<String>)> {
     tools
 }
 
+/// Each file of the appliance's kernel source is still where its pin says,
+/// with its sha256.
+fn online_problems(root: &Path) -> Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+    // The build fetches none of these, and a release's notes link them.
+    let cache = root.join("target/appliance/cache");
+    std::fs::create_dir_all(&cache)
+        .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
+    for arch in crate::appliance::pins(&read_toml(&root.join("pins.toml"))?)? {
+        for file in &arch.source {
+            if let Err(text) = crate::appliance::fetch(&cache, file) {
+                problems.push(Problem {
+                    file: format!("pins.toml [appliance.{}]", arch.name),
+                    text: format!("a file of the kernel's source: {text}"),
+                });
+            }
+        }
+    }
+    Ok(problems)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // `--online` reads every file of the kernel's source, on each
+    // architecture, and names each one that is not what its pin says. The
+    // files are put in the cache first, with other contents, so that nothing
+    // is downloaded; aarch64's pins are given sums of their own, since a file
+    // with a wrong sum is removed and the next pin of it would be fetched.
+    #[test]
+    fn a_changed_file_of_the_kernels_source_is_an_online_problem() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let text = std::fs::read_to_string(repository.join("pins.toml")).unwrap();
+        let (before, aarch64) = text.split_once("[appliance.aarch64]").unwrap();
+        let mut aarch64 = aarch64.to_string();
+        for arch in crate::appliance::pins(&text.parse().unwrap()).unwrap() {
+            for file in &arch.source {
+                let reversed: String = file.sha256.chars().rev().collect();
+                aarch64 = aarch64.replace(&file.sha256, &reversed);
+            }
+        }
+        let text = format!("{before}[appliance.aarch64]{aarch64}");
+
+        let root = std::env::temp_dir().join(format!("xtask-pins-online-{}", std::process::id()));
+        let cache = root.join("target/appliance/cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(root.join("pins.toml"), &text).unwrap();
+        let mut want = Vec::new();
+        for arch in crate::appliance::pins(&text.parse().unwrap()).unwrap() {
+            for file in &arch.source {
+                let name = file.url.rsplit('/').next().unwrap();
+                let cached = cache.join(format!("{}-{name}", &file.sha256[..16]));
+                std::fs::write(cached, "another file").unwrap();
+                want.push((arch.name.clone(), file.clone()));
+            }
+        }
+        let problems = online_problems(&root).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        for (arch, file) in want {
+            assert!(
+                problems.iter().any(|p| {
+                    p.file == format!("pins.toml [appliance.{arch}]")
+                        && p.text.starts_with(&format!(
+                            "a file of the kernel's source: {} has",
+                            file.url
+                        ))
+                        && p.text.contains(&file.sha256)
+                }),
+                "{arch}, {}: {problems:?}",
+                file.url
+            );
+        }
+    }
 
     fn pins() -> Pins {
         Pins {

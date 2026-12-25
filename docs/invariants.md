@@ -2,13 +2,13 @@
 
 What the relay's code may never do, and the check that enforces each. Every
 check runs in `cargo xtask gate`, which the loop's fast gate and CI's `gate`
-job run. A check is tested
+job run, but `check-pins --online`, which CI runs weekly. A check is tested
 by a lint fixture that must fail with that check's lint (`cargo xtask
 lint-fixtures`) where its section names one; where it says "no fixture", it
-is not. There is no exemption list and no sanctioned `allow`: "No suppression" says which ways of lowering a
-lint the gate fails on, and those it does not. An exception is a change to
-the relay's design, and every file below raises the loop's security trigger
-when it changes.
+is not. There is no exemption list and no sanctioned `allow`: "No
+suppression" says which ways of lowering a lint the gate fails on, and those
+it does not. An exception is a change to the relay's design, and every file
+below raises the loop's security trigger when it changes.
 
 "Relay code" is every crate under `crates/`. `xtask/` is contributor tooling
 that runs on the host and is held to the lints but not to the filesystem and
@@ -88,9 +88,11 @@ of its `io` module, which that directory gives it over the kernel's sockets.
 
 | Check | Where |
 |---|---|
-| A path or `use` of `tokio::net` or `std::net::{TcpStream, TcpListener, UdpSocket}` in any relay file outside that directory, or a glob that brings one in, in every cfg branch and macro input. The directory is named by its path, so one that moves is held to the rule until `NETWORKING` in `xtask/src/sources.rs` follows | `cargo xtask lint-sources` |
+| A path or `use` of `tokio::net`, `std::net::{TcpStream, TcpListener, UdpSocket}`, `std::os::*::net`, `nix::sys::socket` or `netlink_sys` in any relay file outside that directory, or a glob that brings one in, in every cfg branch and macro input. The directory is named by its path, so one that moves is held to the rule until `NETWORKING` in `xtask/src/sources.rs` follows | `cargo xtask lint-sources` |
 
-Fixture: `sources/socket-outside-unix`.
+Fixture: `sources/socket-outside-unix`; each of the paths, xtask's unit tests.
+A crate the relay comes to depend on that opens sockets of its own adds its
+path to `SOCKETS` there.
 
 ## Errors are returned, not panicked (GLOBAL-03)
 
@@ -215,6 +217,7 @@ process started, which must not be reported).
 | A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give (no fixture: xtask's unit tests) | the same |
 | Every member sits under `crates/` (or is `xtask`, `lint-fixtures` or `appliance/init`) and has `[lints] workspace = true` and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both); and no relay crate depends on `xtask`, `lint-fixtures` or `relay-init`, read from `Cargo.lock`'s dependency lists by name and version the same way | the same |
 | The Go modules that drive a relay (the five suites of `conformance/` that run against one, `parity/driver` and `bench`) name one harness. The two suites of a release, `relay-release-forms` and `relay-shape-linux-vm`, may each name another: they run on a release's files, and no driver or other suite runs beside them (no fixture: xtask's unit tests) | `cargo xtask check-pins` |
+| Each file of the appliance's kernel source is where its pin says, with its sha256 (no fixture: it reads kernel.org; xtask's unit tests hold what it reports) | `cargo xtask check-pins --online`, weekly and on demand in CI |
 
 Fixtures: `pins/toolchain-mismatch`, `pins/legacy-toolchain`,
 `pins/member-lints`, `pins/member-publish`, `pins/member-outside-crates`,

@@ -11,7 +11,7 @@ use crate::{Result, fixtures, pins, sources};
 type Step = (&'static str, fn(&Path) -> Result);
 
 const STEPS: [Step; 9] = [
-    ("check-pins", pins::check),
+    ("check-pins", |root| pins::check(root, false)),
     ("fmt", |root| {
         Cmd::cargo(root).args(["fmt", "--all", "--check"]).run()
     }),

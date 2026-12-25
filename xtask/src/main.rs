@@ -27,13 +27,15 @@ const USAGE: &str = "usage: cargo xtask <command>
   gate                  every check below but conformance, then the tests,
                         the musl debug builds and the compile check of xtask
                         for a Mac, stopping at the first failure
-  check-pins            hold rust-toolchain.toml and the workflows to
+  check-pins [--online] hold rust-toolchain.toml and the workflows to
                         pins.toml, and check the workspace's lints, the
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
                         dependencies, the toolchain, clippy and cargo
                         configuration, and parity/'s and bench/'s
-                        pins
+                        pins;
+                        --online also checks the sha256 of each file of the
+                        appliance's kernel source by download
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions, and the appliance's
                         init's source for the last two
@@ -123,7 +125,8 @@ fn main() -> ExitCode {
     let root = root();
     let result = match args.as_slice() {
         ["gate"] => gate::run(&root),
-        ["check-pins"] => pins::check(&root),
+        ["check-pins"] => pins::check(&root, false),
+        ["check-pins", "--online"] => pins::check(&root, true),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
         ["conformance"] => conformance::build(&root)

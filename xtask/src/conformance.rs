@@ -868,6 +868,44 @@ mod tests {
         assert!(err.contains("no smoke case ran"), "{err}");
     }
 
+    // The smoke cases are about the VM's kernel link, so -smoke leaves out an
+    // image on a frame link, the Mac's targets among them, and a run that names
+    // no target offers -smoke only for one it would run.
+    #[test]
+    fn an_image_on_a_frame_link_runs_only_when_named() {
+        let name = "relay-appliance-x86_64-frames";
+        let mut targets = relay_targets();
+        targets.push(Target {
+            frames: true,
+            ..target(name, Some("x86_64"))
+        });
+        let pick = |which: &Select| {
+            select(&targets, which, "linux", "x86_64", |_| true)
+                .map(|(chosen, lines)| (names(&targets, &chosen), lines))
+                .unwrap()
+        };
+        let (chosen, lines) = pick(&Select::Smoke);
+        assert_eq!(chosen, ["relay-appliance-x86_64"]);
+        assert_eq!(
+            lines.last().unwrap(),
+            &format!("leaving out {name}: -smoke runs an image on its kernel link only")
+        );
+        let (chosen, lines) = pick(&Select::Default);
+        assert_eq!(chosen, ["relay-container", "relay-vm"]);
+        assert_eq!(
+            lines.last().unwrap(),
+            &format!("leaving out {name}: an appliance target runs only when named with -target")
+        );
+        assert_eq!(pick(&Select::Named(vec![name.into()])).0, [name]);
+
+        // This repository's own, on the Mac they are for.
+        let err = select(&own_targets(), &Select::Smoke, "darwin", "aarch64", |_| {
+            true
+        })
+        .unwrap_err();
+        assert!(err.contains("no smoke case ran"), "{err}");
+    }
+
     #[test]
     fn named_targets_run_in_full_or_are_refused() {
         let targets = relay_targets();

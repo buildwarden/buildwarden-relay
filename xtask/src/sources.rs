@@ -41,12 +41,17 @@ const BANNED: [(&[&str], &str); 12] = [
 /// is held to the rule, not let off it.
 pub const NETWORKING: &str = "crates/relay/src/unix";
 
-/// The paths every other relay file may not name besides: the sockets.
-const SOCKETS: [(&[&str], &str); 4] = [
+/// The paths every other relay file may not name besides: the sockets, by the
+/// standard library and by each of the relay's dependencies that opens one.
+/// Those are in one crate's manifest, so every file could name them all.
+const SOCKETS: [(&[&str], &str); 7] = [
     (&["tokio", "net"], "tokio::net"),
     (&["std", "net", "TcpStream"], "std::net::TcpStream"),
     (&["std", "net", "TcpListener"], "std::net::TcpListener"),
     (&["std", "net", "UdpSocket"], "std::net::UdpSocket"),
+    (&["std", "os", "*", "net"], "std::os::*::net"),
+    (&["nix", "sys", "socket"], "nix::sys::socket"),
+    (&["netlink_sys"], "netlink_sys"),
 ];
 
 /// What the scan reports for the keyword, for a feature gate and for a lint
@@ -611,6 +616,34 @@ mod tests {
             vec!["std::net::UdpSocket"]
         );
         assert_eq!(rules("use std::net::*;"), vec!["std::net::TcpStream"]);
+        // Sockets that are neither tokio's nor `std::net`'s: every file of
+        // the one crate can name the dependencies its networking directory
+        // opens them with.
+        let others = [
+            (
+                "fn f() { nix::sys::socket::socket(a, b, c, d); }",
+                "nix::sys::socket",
+            ),
+            ("use nix::sys::socket::*;", "nix::sys::socket"),
+            (
+                "use nix::sys; fn f() { sys::socket::socket(a, b, c, d); }",
+                "nix::sys::socket",
+            ),
+            (
+                "fn f() { netlink_sys::Socket::new(NETLINK_ROUTE); }",
+                "netlink_sys",
+            ),
+            ("use netlink_sys::Socket;", "netlink_sys"),
+            ("use std::os::unix::net::UnixStream;", "std::os::*::net"),
+        ];
+        for (source, rule) in others {
+            assert_eq!(rules(source), vec![rule], "{source}");
+            assert_eq!(
+                rules_of(Code::Networking, source),
+                Vec::<&str>::new(),
+                "{source}"
+            );
+        }
         assert_eq!(
             rules("use std::net::{IpAddr, SocketAddr};"),
             Vec::<&str>::new()
