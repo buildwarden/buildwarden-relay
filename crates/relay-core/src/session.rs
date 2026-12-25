@@ -1,13 +1,15 @@
 //! The session's signals to the collector after the claim: the heartbeat
 //! (GUEST-20, COLLIN-30) and the completion (GUEST-21, COLLIN-32).
 //!
-//! The completion runs once: it closes the gates, so that nothing more is
-//! recorded (D18), finishes the ledger and awaits the collector's reply to
-//! it, and only then sends `complete` (COLLIN-35), whose `error` names a
-//! ledger failure (Decision 12), the build running past the CA (N19) and an
-//! exit code that could not be read (N21), joined by `; `. A signal that is
-//! not delivered changes nothing (COLLIN-33, COLLIN-34). The log says the
-//! exit code, and whether the ledger and the completion were delivered.
+//! The completion runs once: it closes the gates, so that no new exchange is
+//! recorded (D18), waits for the exchanges in progress as the claim says and
+//! cuts off the rest (GUEST-61), finishes the ledger and awaits the
+//! collector's reply to it, and only then sends `complete` (COLLIN-35), whose
+//! `error` names a ledger failure (Decision 12), the build running past the
+//! CA (N19) and an exit code that could not be read (N21), joined by `; `. A
+//! signal that is not delivered changes nothing (COLLIN-33, COLLIN-34). The
+//! log says the exit code, and whether the ledger and the completion were
+//! delivered.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +18,7 @@ use std::time::Duration;
 
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::claim::Trailing;
 use crate::clock::Clock;
 use crate::collector::Client;
 use crate::io::BoxFuture;
@@ -34,6 +37,9 @@ pub const ALIVE: Duration = Duration::from_secs(4);
 #[derive(Debug, Default)]
 pub struct Heartbeat {
     last: Mutex<Option<Instant>>,
+    /// Whether the completion waits for exchanges in progress, which is the
+    /// build's activity for as long as it lasts (GUEST-20, COLLIN-30).
+    waiting: AtomicBool,
 }
 
 impl Activity for Heartbeat {
@@ -45,13 +51,26 @@ impl Activity for Heartbeat {
 }
 
 impl Heartbeat {
-    /// Whether the last activity is recent enough for a beat now.
+    /// Whether a beat goes now: the completion waits, or the last activity is
+    /// recent enough.
     fn alive(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst) || self.recent()
+    }
+
+    fn recent(&self) -> bool {
         self.last
             .lock()
             .ok()
             .and_then(|last| *last)
             .is_some_and(|at| at.elapsed() < ALIVE)
+    }
+
+    /// Awaits `work` as the build's activity.
+    async fn during(&self, work: impl Future<Output = ()>) {
+        self.waiting.store(true, Ordering::SeqCst);
+        work.await;
+        self.touch();
+        self.waiting.store(false, Ordering::SeqCst);
     }
 
     /// Beats for ever: at each beat, `POST /v1/heartbeat` when the build
@@ -108,6 +127,8 @@ pub struct Completion {
     gates: Arc<Gates>,
     interceptor: Arc<Interceptor>,
     clock: Arc<dyn Clock>,
+    heartbeat: Arc<Heartbeat>,
+    trailing: Trailing,
     done: AtomicBool,
     ended: OnceLock<Result<(), String>>,
 }
@@ -115,7 +136,8 @@ pub struct Completion {
 impl Completion {
     /// A completion that finishes `writer`'s ledger, closes `gates`, and
     /// reports to `client`, the CA's expiry read from `interceptor` and
-    /// `clock`.
+    /// `clock`. It waits for the exchanges in progress as `trailing` says,
+    /// `heartbeat` beating meanwhile.
     #[must_use]
     pub fn new(
         client: Client,
@@ -123,6 +145,8 @@ impl Completion {
         gates: Arc<Gates>,
         interceptor: Arc<Interceptor>,
         clock: Arc<dyn Clock>,
+        heartbeat: Arc<Heartbeat>,
+        trailing: Trailing,
     ) -> Arc<Self> {
         Arc::new(Self {
             client,
@@ -130,6 +154,8 @@ impl Completion {
             gates,
             interceptor,
             clock,
+            heartbeat,
+            trailing,
             done: AtomicBool::new(false),
             ended: OnceLock::new(),
         })
@@ -149,11 +175,46 @@ impl Completion {
         self.ended.get().cloned()
     }
 
+    /// Closes the gates, waits for the exchanges in progress as the claim
+    /// says, and cuts off those that are left (GUEST-61).
+    async fn settle(&self) {
+        let open = self.gates.complete();
+        if open == 0 || self.trailing == Trailing::None {
+            // Nothing waited, so nothing is said of what is cut off.
+            let _ = self.gates.cut_off();
+            return;
+        }
+        let log = self.client.log();
+        log.event(
+            Level::Info,
+            &format!("completion: waiting for {open} exchanges in progress"),
+        );
+        self.heartbeat
+            .during(async {
+                let drained = self.gates.drained();
+                if let Trailing::Seconds(limit) = self.trailing {
+                    // At the limit what is left is cut off below.
+                    let _ = tokio::time::timeout(Duration::from_secs(limit), drained).await;
+                } else {
+                    drained.await;
+                }
+            })
+            .await;
+        let cut = self.gates.cut_off();
+        log.event(
+            Level::Info,
+            &format!(
+                "completion: {} exchanges ended, {cut} cut off",
+                open.saturating_sub(cut)
+            ),
+        );
+    }
+
     async fn run(&self, code: i64, unreadable: Option<String>) {
         if self.done.swap(true, Ordering::SeqCst) {
             return;
         }
-        self.gates.complete();
+        self.settle().await;
         let mut errors = Vec::new();
         let finished = self.writer.finish().await;
         if let Err(why) = &finished {

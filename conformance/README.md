@@ -8,11 +8,11 @@ and the two that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | `v0.2.0-dev.5` |
-| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.4` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.5` |
-| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
-| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
+| `relay-claim/` | the relay's claim | buildwarden-specs `34b3d82`, with CLAIM-57 |
+| `relay-guest-api/` | the relay guest API | buildwarden-specs `34b3d82`, with GUEST-61 |
+| `collector-outputs/` | the collector protocol, outputs | buildwarden-specs `34b3d82`, for the harness |
+| `collector-inputs/` | the collector protocol, inputs | buildwarden-specs `34b3d82`, with the amended COLLIN-30 |
+| `bootstrap-config/` | the bootstrap configuration | buildwarden-specs `34b3d82`, for the harness |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
 
@@ -21,11 +21,11 @@ its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
-All seven require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
-check-pins` holds those two to the harness that the five of a relay require.
-The two of a release may each require another version, since they run on a
-release's files and beside no other.
+The five of a relay require the harness, buildwarden-specs' `conformance`, at
+`v0.3.0-dev.8`, and so do `parity/driver` and `bench`: `cargo xtask
+check-pins` holds those two to the harness that the five require. The two of a
+release may each require another version, since they run on a release's files
+and beside no other: they require `v0.3.0-dev.7`.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -33,7 +33,8 @@ specifications' pull request instead, so that the new suites run in this
 repository's CI while the item is built and reviewed. The item lists the
 commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
-otherwise. Every module that needs an untagged version then names that one commit: its specification is
+otherwise; now it holds the head of buildwarden-specs#28
+(`trailing-download-timeout`). Every module that needs an untagged version then names that one commit: its specification is
 required at its pseudo-version, and the harness version the specification's
 `go.mod` requires, when it has no tag yet either, is mapped by one `replace`
 line to the same harness at the same commit:

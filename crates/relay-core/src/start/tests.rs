@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use super::{Platform, Segment, Services, Start, identity};
 use crate::claim::endpoint::Starter;
-use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal};
+use crate::claim::{Capture, Claim, Collector, CollectorUrl, Environment, Refusal, Trailing};
 use crate::clock::{Clock, SystemClock};
 use crate::http;
 use crate::io::{BoxFuture, BoxStream, DatagramDialer, Datagrams, Dialer};
@@ -108,6 +108,7 @@ fn claim() -> Claim {
         upstream_dns: vec![Ipv4Addr::new(192, 0, 2, 53)],
         build_timeout_seconds: None,
         upstream_allow: Vec::new(),
+        trailing_download_timeout: Trailing::None,
     }
 }
 
@@ -173,21 +174,22 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         // The log says how the claim was read, and holds no token.
         let lines = platform.log.lines();
         assert_eq!(
-            lines[..5],
+            lines[..6],
             [
                 "Info claimed: collector 192.0.2.80:80, capture none",
                 "Info resolvers from the claim: 192.0.2.53",
                 "Info upstream TLS off (upstream_ca_certs null)",
                 "Info relay address 10.0.0.1, build link none",
                 "Info upstream exceptions: none",
+                "Info wait at completion: none",
             ]
         );
         assert!(
-            lines[5].starts_with("Info CA: ECDSA P-256, valid "),
+            lines[6].starts_with("Info CA: ECDSA P-256, valid "),
             "{}",
-            lines[5]
+            lines[6]
         );
-        assert_eq!(lines.len(), 6);
+        assert_eq!(lines.len(), 7);
 
         // The services answer: the control plane's health.
         let services = platform.services.lock().unwrap().take().unwrap();
@@ -201,6 +203,36 @@ fn a_start_opens_the_ledger_lands_the_environment_listens_then_says_ready() {
         let mut got = Vec::new();
         near.read_to_end(&mut got).await.unwrap();
         assert!(got.ends_with(b"\r\n\r\nok"));
+    });
+}
+
+#[test]
+fn the_log_names_the_wait_the_claim_gave() {
+    runtime().block_on(async {
+        for (trailing, want) in [
+            (Trailing::Seconds(30), "Info wait at completion: up to 30s"),
+            (
+                Trailing::Unlimited,
+                "Info wait at completion: until every exchange in progress has ended",
+            ),
+        ] {
+            let (tx, streams) = mpsc::unbounded_channel();
+            let _seen = collector(streams);
+            let platform = Arc::new(Fake {
+                dialer: Arc::new(Memory(tx)),
+                refuse: false,
+                link: None,
+                services: Mutex::new(None),
+                log: Arc::default(),
+            });
+            let mut claim = claim();
+            claim.trailing_download_timeout = trailing;
+            Start::new(Arc::clone(&platform) as Arc<dyn Platform>)
+                .start(claim, None)
+                .await
+                .unwrap();
+            assert_eq!(platform.log.lines()[5], want);
+        }
     });
 }
 
