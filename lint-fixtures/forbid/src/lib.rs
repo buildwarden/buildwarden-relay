@@ -1,8 +1,8 @@
-//! An `allow` of each of the eight clippy lints relay-core forbids, as a raw
-//! identifier, which the source scan once missed. `cargo xtask lint-fixtures`
-//! compiles it under the `[lints]` table check-pins holds relay-core to: each
-//! `allow` must be error E0453, so that no form of `allow`, scanned or not,
-//! lowers one in relay-core.
+//! An `allow` of each of the eight clippy lints the workspace forbids, as a
+//! raw identifier, which the source scan once missed. `cargo xtask
+//! lint-fixtures` compiles it under the table the relay inherits: each `allow`
+//! must be error E0453, so that no form of `allow`, scanned or not, lowers
+//! one in the relay.
 
 #[r#allow(clippy::disallowed_types)]
 pub fn disallowed_types() {}

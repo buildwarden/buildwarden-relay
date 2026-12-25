@@ -8,4 +8,4 @@ exclude = ["elsewhere"]
 publish = false
 
 [workspace.lints.clippy]
-unwrap_used = "deny"
+unwrap_used = "forbid"

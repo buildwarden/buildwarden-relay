@@ -1,6 +1,0 @@
-# A pin-check fixture: no member is named relay-core.
-[toolchains]
-host = "1.100.1"
-
-[tools]
-cargo-deny = "0.22.3"

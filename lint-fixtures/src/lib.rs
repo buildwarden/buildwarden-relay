@@ -4,9 +4,8 @@
 //! each in turn and requires it to fail with its own lint, so a lint that
 //! stops firing after a toolchain bump is a failure, not a silence.
 //!
-//! This crate has the workspace's lints, which relay-native and
-//! xtask have too. The other cases are beside it: `forbid/` for relay-core's
-//! lints, `sources/` for the source scan, `deny/` for cargo-deny and `pins/`
+//! This crate has the workspace's lints, as every member does. The other
+//! cases are beside it: `forbid/` for an `allow` of a forbidden lint, `sources/` for the source scan, `deny/` for cargo-deny and `pins/`
 //! for the pin check.
 
 #[cfg(feature = "dbg")]

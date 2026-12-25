@@ -23,7 +23,7 @@ todo = []
 unimplemented = []
 dbg = []
 
-# The workspace's lints, which relay-native and xtask have too:
+# The workspace's lints, which every member has:
 # its cases in src/ test that table, not a copy of it.
 [lints]
 workspace = true

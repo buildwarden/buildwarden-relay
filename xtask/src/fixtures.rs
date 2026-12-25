@@ -21,7 +21,7 @@ struct Compiled {
 }
 
 /// Cases clippy must fail on the host toolchain. lint-fixtures has the
-/// workspace's lints, as xtask and relay-native do, so these cases test that table.
+/// workspace's lints, as every member does, so these cases test that table.
 const CLIPPY: [Compiled; 12] = [
     Compiled {
         feature: "unsafe-code",
@@ -124,7 +124,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 22] = [
+const PINS: [(&str, &str, &str); 19] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -155,24 +155,13 @@ const PINS: [(&str, &str, &str); 22] = [
     (
         "workspace-lints",
         "Cargo.toml",
-        "does not deny disallowed_methods (at \"allow\"), unwrap_used (missing)",
+        "does not forbid disallowed_methods (at \"allow\"), unwrap_used (missing), panic (at \"deny\")",
     ),
     (
         "workspace-lints",
         "Cargo.toml",
         "[workspace.lints.rust] does not forbid unsafe_code (at \"deny\")",
     ),
-    (
-        "workspace-lints",
-        "crates/relay-core/Cargo.toml",
-        "at forbid, at rust.unsafe_code: write",
-    ),
-    (
-        "core-lints",
-        "crates/core/Cargo.toml",
-        "is relay-core's, and has a `[lints]` table that differs",
-    ),
-    ("no-core", "Cargo.toml", "no member named relay-core"),
     (
         "tooling-dependency",
         "crates/a/Cargo.toml",
@@ -293,17 +282,22 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
 
 /// Clippy on the `allow-forbidden` case, lint-fixtures/forbid, must fail
 /// with E0453 for each lint in `pins::FORBIDDEN`. xtask copies the case under
-/// target/ and appends `pins::core_lints`, the table check-pins holds
-/// relay-core to, so one of the eight that table leaves at deny, which an
-/// `allow` overrides, is found.
+/// target/ and appends the workspace's lints, which the relay inherits, so
+/// one of the eight that table leaves at deny, which an `allow` overrides, is
+/// found.
 fn forbidden(root: &Path) -> Result {
     let work = root.join("target/lint-fixtures/forbid");
     copy_case(&root.join("lint-fixtures/forbid"), &work)?;
-    let lints = pins::core_lints(&pins::read_toml(&root.join("Cargo.toml"))?);
+    let workspace = pins::read_toml(&root.join("Cargo.toml"))?;
+    let lints = workspace
+        .get("workspace")
+        .and_then(|w| w.get("lints"))
+        .and_then(Value::as_table)
+        .ok_or("Cargo.toml has no [workspace.lints]")?;
     let manifest = work.join("Cargo.toml");
     let mut text = std::fs::read_to_string(&manifest)
         .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
-    text.push_str(&lints_text(&lints)?);
+    text.push_str(&lints_text(lints)?);
     std::fs::write(&manifest, text)
         .map_err(|e| format!("cannot write {}: {e}", manifest.display()))?;
     let cmd = Cmd::cargo(&work).args([
@@ -328,7 +322,7 @@ fn forbidden(root: &Path) -> Result {
         Ok(())
     } else {
         Err(format!(
-            "`{shown}` in {} did not fail with E0453 for clippy::{}: xtask's pins::core_lints must set each to \"forbid\"",
+            "`{shown}` in {} did not fail with E0453 for clippy::{}: Cargo.toml's [workspace.lints.clippy] must set each to \"forbid\"",
             work.display(),
             missing.join(", clippy::")
         ))

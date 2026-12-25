@@ -38,6 +38,9 @@ const BANNED: [(&[&str], &str); 12] = [
     (&["smol", "process"], "smol::process"),
 ];
 
+/// The package whose files may not name [`CORE_BANNED`]'s paths.
+const CORE: &str = "relay-core";
+
 /// The paths relay-core may not name besides: the sockets, which only an
 /// entry point opens (design, Decision 9).
 const CORE_BANNED: [(&[&str], &str); 4] = [
@@ -102,7 +105,7 @@ pub fn run(root: &Path) -> Result {
 
 /// Every `.rs` file under `crates/*/src/` and the init's `src/`, each with whether it is
 /// relay-core's: whether the crate's Cargo.toml names the package
-/// `pins::CORE`, as check-pins finds it, whatever its directory is called.
+/// [`CORE`], whatever its directory is called.
 pub fn files(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
     let crates = root.join("crates");
     let entries =
@@ -140,7 +143,7 @@ pub fn scan_file(root: &Path, path: &Path, text: &str, core: bool) -> Result<Vec
     Ok(findings)
 }
 
-/// Whether the crate at dir is `pins::CORE`: its Cargo.toml's package name.
+/// Whether the crate at dir is [`CORE`]: its Cargo.toml's package name.
 /// A directory with no Cargo.toml is no package, so not relay-core; one
 /// whose Cargo.toml does not parse is an error, not a guess.
 fn is_core(dir: &Path) -> Result<bool> {
@@ -154,7 +157,7 @@ fn is_core(dir: &Path) -> Result<bool> {
         .and_then(Value::as_table)
         .and_then(|p| p.get("name"))
         .and_then(Value::as_str)
-        == Some(pins::CORE))
+        == Some(CORE))
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result {

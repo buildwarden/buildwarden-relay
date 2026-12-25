@@ -1,9 +1,8 @@
-# A pin-check fixture: the workspace's lints without unwrap_used, and with
-# disallowed_methods at allow, which relay-core's forbid table hides; and
-# unsafe_code lowered to deny here and in relay-core's table alike.
+# A pin-check fixture: the workspace's lints without unwrap_used, with
+# disallowed_methods at allow and panic at deny, and with unsafe_code at deny.
 [workspace]
 resolver = "3"
-members = ["crates/relay-core"]
+members = ["crates/a"]
 
 [workspace.package]
 publish = false
@@ -12,10 +11,10 @@ publish = false
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
-disallowed_types = "deny"
+disallowed_types = "forbid"
 disallowed_methods = "allow"
-expect_used = "deny"
+expect_used = "forbid"
 panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"
