@@ -13,7 +13,7 @@ names, and the two ledgers to each other on what is material to what a build pro
 
 `cargo xtask check-pins` holds `gorelay/go.mod`'s pseudo-version to the full
 commit in `pins.toml`, and `driver/go.mod`'s harness lines to those of
-the same five suites' pins. A release's two suites may each name another
+the same five suites' pins. A release's suites may each name another
 harness (`conformance/README.md`). To move the Go relay, change both in one commit and run
 `GOWORK=off go mod tidy` in `gorelay/`.
 

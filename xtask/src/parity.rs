@@ -338,7 +338,7 @@ require (
     }
 
     /// Each suite in turn at another harness than the driver and the rest: a
-    /// relay's is refused, by name, and only a release's three are let be.
+    /// relay's is refused, by name, and only a release's own are let be.
     #[test]
     fn only_a_releases_suites_may_name_another_harness() {
         let at = |version: &str| format!("require {SPECS}/conformance {version}\n");
@@ -349,11 +349,7 @@ require (
             "relay-claim",
             "relay-guest-api",
         ];
-        let releases = [
-            "relay-release-forms",
-            "relay-shape-linux-vm",
-            "relay-shape-oci-image",
-        ];
+        let releases = crate::conformance::RELEASE_SUITES;
         let pins = |moved: &str| -> Vec<(String, String)> {
             relays
                 .iter()

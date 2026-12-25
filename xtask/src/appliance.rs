@@ -67,6 +67,10 @@ pub struct Arch {
     /// `x86_64`'s alone: the `systemd-efistub` package of the release's branch,
     /// whose stub the Hyper-V variant's UKI is built on ([`hyperv`]).
     pub efistub: Option<Download>,
+    /// The upstream files that package is built from
+    /// ([`source::stub_version_urls`]), as `source` is the kernel's; empty
+    /// where there is no stub.
+    pub efistub_source: Vec<Download>,
     /// The version of its kernel, `X.Y.Z`.
     pub linux: String,
     /// The upstream files that kernel is built from, in the order of
@@ -111,7 +115,10 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
     // The Hyper-V variant is x86_64's alone, and so is its stub.
     let mut want = BTreeSet::from(["alpine", "netboot", "linux", "source"]);
     if arch == hyperv::ARCH {
-        want.insert("efistub");
+        want.extend(["efistub", "efistub_source"]);
+        if !keys.contains("efistub_source") {
+            return Err(format!("{at} has no efistub_source"));
+        }
     }
     if keys != want {
         return Err(format!(
@@ -133,13 +140,19 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
             netboot.url
         ));
     }
-    let efistub = match t.get("efistub") {
+    let (efistub, efistub_source) = match t.get("efistub") {
         Some(value) => {
             let d = download(Some(value), &format!("{at} efistub"), MIRROR)?;
-            hyperv::efistub_version(&d.url, &alpine).map_err(|e| format!("{at} efistub: {e}"))?;
-            Some(d)
+            let version = hyperv::efistub_version(&d.url, &alpine)
+                .map_err(|e| format!("{at} efistub: {e}"))?;
+            let want = source::stub_version_urls(&version).ok_or_else(|| {
+                format!("{at} efistub {version} is not of a systemd release whose source is known")
+            })?;
+            let of = format!("systemd-efistub {version}");
+            let files = sources(t, "efistub_source", &at, source::SYSTEMD, &want, &of)?;
+            (Some(d), files)
         }
-        None => None,
+        None => (None, Vec::new()),
     };
     let linux = t
         .get("linux")
@@ -148,27 +161,49 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .to_string();
     let want =
         source::urls(&linux).ok_or_else(|| format!("{at} linux is not a kernel version X.Y.Z"))?;
-    let source = t
-        .get("source")
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{at} source is not a list of files"))?
-        .iter()
-        .map(|file| download(Some(file), &format!("{at} source"), source::KERNEL_ORG))
-        .collect::<Result<Vec<_>>>()?;
-    let urls: Vec<&str> = source.iter().map(|f| &f.url[..]).collect();
-    if urls != want {
-        return Err(format!(
-            "{at}: the source's urls {urls:?} are not {want:?}, the files of Linux {linux}"
-        ));
-    }
+    let source = sources(
+        t,
+        "source",
+        &at,
+        source::KERNEL_ORG,
+        &want,
+        &format!("Linux {linux}"),
+    )?;
     Ok(Arch {
         name: arch.to_string(),
         alpine,
         netboot,
         efistub,
+        efistub_source,
         linux,
         source,
     })
+}
+
+/// The list of pinned downloads at `key` of the table `t`, each under
+/// `under`, which must be `want`, the upstream files of `of`.
+fn sources(
+    t: &Table,
+    key: &str,
+    at: &str,
+    under: &str,
+    want: &[String],
+    of: &str,
+) -> Result<Vec<Download>> {
+    let files = t
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{at} {key} is not a list of files"))?
+        .iter()
+        .map(|file| download(Some(file), &format!("{at} {key}"), under))
+        .collect::<Result<Vec<_>>>()?;
+    let urls: Vec<&str> = files.iter().map(|f| &f.url[..]).collect();
+    if urls != want {
+        return Err(format!(
+            "{at}: the {key}'s urls {urls:?} are not {want:?}, the files of {of}"
+        ));
+    }
+    Ok(files)
 }
 
 /// The pinned download at `at`, a table of exactly `url`, under `under`, and
@@ -233,6 +268,17 @@ pub fn point_release(v: &str) -> Option<(u32, u32, u32)> {
 /// The `[appliance]` tables' text, as `update` writes them at the end of
 /// pins.toml.
 pub fn render(pins: &[Arch]) -> String {
+    let list = |out: &mut String, key: &str, files: &[Download]| {
+        let _ = writeln!(out, "{key} = [");
+        for f in files {
+            let _ = writeln!(
+                out,
+                "  {{ url = \"{}\", sha256 = \"{}\" }},",
+                f.url, f.sha256
+            );
+        }
+        out.push_str("]\n");
+    };
     let mut out = String::from(APPLIANCE_HEADER);
     for p in pins {
         let _ = write!(
@@ -246,16 +292,10 @@ pub fn render(pins: &[Arch]) -> String {
                 "efistub = {{ url = \"{}\", sha256 = \"{}\" }}",
                 stub.url, stub.sha256
             );
+            list(&mut out, "efistub_source", &p.efistub_source);
         }
-        let _ = write!(out, "linux = \"{}\"\nsource = [\n", p.linux);
-        for f in &p.source {
-            let _ = writeln!(
-                out,
-                "  {{ url = \"{}\", sha256 = \"{}\" }},",
-                f.url, f.sha256
-            );
-        }
-        out.push_str("]\n");
+        let _ = writeln!(out, "linux = \"{}\"", p.linux);
+        list(&mut out, "source", &p.source);
     }
     out
 }
@@ -268,11 +308,12 @@ const APPLIANCE_HEADER: &str =
 # taken from; on x86_64 also the branch's systemd-efistub package, whose stub
 # the Hyper-V variant's UKI is built on. Pinned only so that a release known
 # to carry a critical CVE can be moved past surgically. Besides, the version
-# of that kernel and the upstream files Alpine builds it from, by URL and
-# sha256: the build fetches none of them, and holds the version to the
-# kernel's; they are what the image and a release's notes give as its source,
-# and offer (Alpine's recipe gives their sha512). `cargo xtask appliance
-# update` rewrites these tables, which stay the last of this file.
+# of that kernel, and the upstream files Alpine builds it (source) and the stub
+# (efistub_source) from, by URL and sha256: the build fetches none of them,
+# and holds the version to the kernel's; they are what the image and a
+# release's notes give as the source of each, and offer (Alpine's recipes give
+# their sha512). `cargo xtask appliance update` rewrites these tables, which
+# stay the last of this file.
 [appliance]
 ";
 
@@ -900,18 +941,19 @@ pub(crate) fn verify_files(
 }
 
 /// The sha256 a manifest gives the relay in the initramfs, and whether it is
-/// `arch`'s and describes a kernel and an initramfs of these sizes and
-/// sha256s: what a release holds its image to. `None` when it gives no relay.
+/// `arch`'s and describes `files`, each a name, a size and a sha256: what a
+/// release holds its images to. `None` when it gives no relay.
 pub fn described<'a>(
     text: &'a str,
     arch: &str,
-    [kernel, initramfs]: [(u64, &str); 2],
+    files: &[(&str, u64, &str)],
 ) -> Option<(&'a str, bool)> {
     let (_, relay) = text.split_once(r#""path": "sbin/relay", "#)?;
     let (_, sum) = relay.split_once(r#""sha256": ""#)?;
     let same = text.contains(&arch_entry(arch))
-        && text.contains(&file_entry("vmlinuz", kernel.0, kernel.1))
-        && text.contains(&file_entry("initramfs", initramfs.0, initramfs.1));
+        && files
+            .iter()
+            .all(|(name, size, sha256)| text.contains(&file_entry(name, *size, sha256)));
     Some((sum.split('"').next()?, same))
 }
 
@@ -1053,7 +1095,15 @@ pub fn update(root: &Path) -> Result {
         // package in the release's branch, which Alpine's index names. The
         // index gives no sha256 of the package file, so the download does.
         if p.efistub.is_some() {
-            next.efistub = Some(hyperv::latest_efistub(root, &cache, &next.alpine)?);
+            let (stub, commit) = hyperv::latest_efistub(root, &cache, &next.alpine)?;
+            // Its source is by the recipe at the commit the package names,
+            // which the offer links, so it moves with the package alone: one
+            // Alpine has built again since the release is as good as another.
+            if p.efistub.as_ref() != Some(&stub) {
+                let version = hyperv::efistub_version(&stub.url, &next.alpine)?;
+                next.efistub_source = source::fetch_stub(&cache, &commit, &version)?;
+            }
+            next.efistub = Some(stub);
         }
         new.push(next);
     }
@@ -1130,8 +1180,9 @@ pub fn updated(
             url: netboot_url(&release.version, &p.name),
             sha256: release.netboot_sha256.clone(),
         },
-        // `update` moves it to the new release's branch.
+        // `update` moves both to the new release's branch.
         efistub: p.efistub.clone(),
+        efistub_source: p.efistub_source.clone(),
         linux,
         source,
     })
@@ -1224,15 +1275,23 @@ fn arch_update(b: &Arch, h: &Arch) -> Vec<String> {
     if b.alpine == h.alpine && b.linux != h.linux {
         why.push("the kernel's version changes with no version change of Alpine".into());
     }
-    // A file that keeps its URL keeps its bytes: kernel.org replaces none.
-    if h.source
-        .iter()
-        .any(|f| b.source.iter().any(|o| o.url == f.url && o != f))
-    {
-        why.push("a file of the kernel's source changes its sha256 and keeps its url".into());
+    // A file that keeps its URL keeps its bytes: neither kernel.org nor a tag
+    // of systemd replaces one.
+    for (what, before, after) in [
+        ("kernel", &b.source, &h.source),
+        ("stub", &b.efistub_source, &h.efistub_source),
+    ] {
+        if after
+            .iter()
+            .any(|f| before.iter().any(|o| o.url == f.url && o != f))
+        {
+            why.push(format!(
+                "a file of the {what}'s source changes its sha256 and keeps its url"
+            ));
+        }
     }
     // pins() holds every URL to the one Alpine's layout gives its name and
-    // version, and the source's to its kernel's, so a URL that changes in more than its version (a host, a
+    // version, and each source's to its kernel's or stub's, so a URL that changes in more than its version (a host, a
     // path, a file) fails there, as the head's parse.
     why
 }
@@ -1291,18 +1350,28 @@ mod tests {
                 url: hyperv::efistub_url(alpine, efistub),
                 sha256: stub_sha.into(),
             }),
+            efistub_source: if arch == hyperv::ARCH {
+                upstream(source::stub_version_urls(efistub), SHA_A)
+            } else {
+                Vec::new()
+            },
             linux: "7.3.7".into(),
             source: source("7.3.7", SHA_A),
         }
     }
 
-    /// The source of the kernel `linux`, each file with the sum `sha`.
-    fn source(linux: &str, sha: &str) -> Vec<Download> {
+    /// The upstream files at `urls`, each with the sum `sha`.
+    fn upstream(urls: Option<Vec<String>>, sha: &str) -> Vec<Download> {
         let file = |url| Download {
             url,
             sha256: sha.into(),
         };
-        source::urls(linux).unwrap().into_iter().map(file).collect()
+        urls.unwrap().into_iter().map(file).collect()
+    }
+
+    /// The source of the kernel `linux`, each file with the sum `sha`.
+    fn source(linux: &str, sha: &str) -> Vec<Download> {
+        upstream(source::urls(linux), sha)
     }
 
     fn file(alpine: &str, sha: &str) -> String {
@@ -1346,7 +1415,7 @@ mod tests {
             assert!(
                 err.contains("[appliance.x86_64] has the keys")
                     && err.contains(
-                        "it has exactly {\"alpine\", \"efistub\", \"linux\", \"netboot\", \"source\"}"
+                        "it has exactly {\"alpine\", \"efistub\", \"efistub_source\", \"linux\", \"netboot\", \"source\"}"
                     ),
                 "{err}"
             );
@@ -1370,14 +1439,40 @@ mod tests {
         let other = text.replace("v3.25/main/x86_64", "v3.24/main/x86_64");
         let err = pins(&other.parse().unwrap()).unwrap_err();
         assert!(err.contains("[appliance.x86_64] efistub: the url"), "{err}");
-        let none = text.replace("efistub = ", "# efistub = ");
+        let none = text.replace("\nefistub = ", "\n# efistub = ");
         let err = pins(&none.parse().unwrap()).unwrap_err();
         assert!(
             err.contains(
-                "it has exactly {\"alpine\", \"efistub\", \"linux\", \"netboot\", \"source\"}"
+                "it has exactly {\"alpine\", \"efistub\", \"efistub_source\", \"linux\", \"netboot\", \"source\"}"
             ),
             "{err}"
         );
+    }
+
+    // The offer's links would lead to another stub's source, or to none.
+    #[test]
+    fn a_stub_s_source_that_is_not_its_package_s_is_refused() {
+        let good = file("3.25.0", SHA_A);
+        for (from, to, why) in [
+            (
+                "/tags/v262.2.tar.gz",
+                "/tags/v262.1.tar.gz",
+                "the files of systemd-efistub 262.2-r0",
+            ),
+            (
+                "https://github.com/systemd/systemd/",
+                "https://example.org/",
+                "efistub_source url \"https://example.org/",
+            ),
+            (
+                "efistub_source = [",
+                "x = [",
+                "pins.toml [appliance.x86_64] has no efistub_source",
+            ),
+        ] {
+            let err = pins(&good.replacen(from, to, 1).parse().unwrap()).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
     }
 
     /// The stub moves with the release, and is then still simple; alone, or
@@ -1485,6 +1580,19 @@ mod tests {
             why.iter()
                 .any(|w| w.contains("the kernel's version changes with no version change")),
             "{why:?}"
+        );
+    }
+
+    // GitHub's file of a systemd tag, by the same rule as kernel.org's.
+    #[test]
+    fn a_changed_source_of_the_same_stub_is_not_simple() {
+        let base = file("3.25.0", SHA_A);
+        let url = "tags/v262.2.tar.gz\", sha256 = \"";
+        let head =
+            file("3.25.1", SHA_B).replace(&format!("{url}{SHA_A}"), &format!("{url}{SHA_B}"));
+        assert_eq!(
+            check(&base, &head, &["pins.toml"]),
+            ["x86_64: a file of the stub's source changes its sha256 and keeps its url"]
         );
     }
 

@@ -1,8 +1,9 @@
 //! `cargo xtask release`: a release of the relay as buildwarden-specs'
 //! relay-release-forms gives it, a directory with one binary for each
 //! platform, the appliance of each as the shape `linux-vm/v1`
-//! (relay-shape-linux-vm), the container image of each as the shape
-//! `oci-image/v1` (relay-shape-oci-image), and the manifest
+//! (relay-shape-linux-vm), the appliance's Hyper-V variant as the shape
+//! `hyperv-vm/v1` (relay-shape-hyperv-vm), the container image of each as
+//! the shape `oci-image/v1` (relay-shape-oci-image), and the manifest
 //! `relay-release.json` that describes them.
 //! `.github/workflows/release.yml` makes one from a tag; an operator makes
 //! one of their own build with the same commands.
@@ -88,13 +89,28 @@ const INITRAMFS: &str = "initramfs";
 const CONTENTS: &str = "contents";
 const ROLES: [&str; 3] = [KERNEL, INITRAMFS, CONTENTS];
 
+/// The shape the appliance's Hyper-V variant is released as, for `amd64`
+/// alone, and the files' roles in it (relay-shape-hyperv-vm): the build's
+/// `appliance.vhdx` and `manifest.json`. The last is optional, as the other
+/// shape's.
+const HYPERV_SHAPE: &str = "hyperv-vm/v1";
+const HYPERV_ARCH: &str = "amd64";
+const DISK: &str = "disk";
+const HYPERV_ROLES: [&str; 2] = [DISK, CONTENTS];
+
+/// The file name in a release of the Hyper-V variant's file of `role`.
+fn hyperv_file(role: &str) -> String {
+    let suffix = if role == CONTENTS { ".json" } else { ".vhdx" };
+    format!("hyperv-vm_{HYPERV_ARCH}_{role}{suffix}")
+}
+
 /// The shape a container image is released as, and its one file's role
 /// (relay-shape-oci-image). The entry states no memory: its relay is the
 /// binary, whose entry would.
 const OCI_SHAPE: &str = "oci-image/v1";
 const ARCHIVE: &str = "archive";
 
-/// The least memory the image runs in, which every test boots it with: the
+/// The least memory an image runs in, which every test boots it with: the
 /// conformance targets', `appliance check`'s and the shape's suite, which
 /// reads it from the manifest.
 const MEMORY_MIB: u32 = 512;
@@ -288,8 +304,9 @@ struct Binary {
     file: File,
 }
 
-/// An image of a release: its files, by role.
+/// An image of a release: the shape it is, and its files, by role.
 struct Image {
+    shape: &'static str,
     platform: &'static Platform,
     files: Vec<(&'static str, File)>,
 }
@@ -317,7 +334,8 @@ pub fn write_manifest(root: &Path, dir: &Path, repository: Option<&str>) -> Resu
     let version = version()?;
     let specs: Vec<String> = pins(root)?.into_iter().map(|p| p.spec).collect();
     let binaries = binaries(dir)?;
-    let images = images(dir, &binaries)?;
+    let mut images = images(dir, &binaries)?;
+    images.extend(hyperv_disk(dir, &binaries)?);
     let containers = containers(dir, &binaries)?;
     if repository.is_some() && containers.is_empty() {
         return Err(format!(
@@ -344,7 +362,7 @@ pub fn write_manifest(root: &Path, dir: &Path, repository: Option<&str>) -> Resu
             .chain(
                 images
                     .iter()
-                    .map(|i| format!("the shape {SHAPE} for {}", i.platform.arch))
+                    .map(|i| format!("the shape {} for {}", i.shape, i.platform.arch))
             )
             .chain(
                 containers
@@ -375,11 +393,14 @@ fn binaries(dir: &Path) -> Result<Vec<Binary>> {
                 || name == p.oci_file().as_str()
                 || ROLES.iter().any(|r| name == p.image_file(r).as_str())
         };
-        if name != MANIFEST && !PLATFORMS.iter().any(of) {
+        let hyperv = HYPERV_ROLES.iter().any(|r| name == hyperv_file(r).as_str());
+        if name != MANIFEST && !hyperv && !PLATFORMS.iter().any(of) {
             return Err(format!(
-                "{} is no file of a release: its binaries are {}, and its images' files linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs, linux-vm_<arch>_contents.json and oci-image_<arch>.tar",
+                "{} is no file of a release: its binaries are {}, and its images' files linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs, linux-vm_<arch>_contents.json, {}, {} and oci-image_<arch>.tar",
                 entry.path().display(),
-                known()
+                known(),
+                hyperv_file(DISK),
+                hyperv_file(CONTENTS)
             ));
         }
     }
@@ -439,24 +460,13 @@ fn images(dir: &Path, binaries: &[Binary]) -> Result<Vec<Image>> {
         // An image without contents says nothing here of the relay in it;
         // `release check` holds the relay itself to the binary either way.
         if let Some(contents) = has(CONTENTS) {
-            let path = dir.join(&contents.name);
-            let text = std::fs::read_to_string(&path)
-                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            let of = [kernel, initramfs].map(|f| (f.size, &f.sha256[..]));
-            let Some((relay, same)) =
-                crate::appliance::described(&text, platform.alpine_arch(), of)
-            else {
-                return Err(format!(
-                    "release: {} gives no sbin/relay: it is the manifest.json that `cargo xtask appliance build` wrote beside the image",
-                    contents.name
-                ));
-            };
-            if relay != binary.file.sha256 {
-                return Err(format!(
-                    "release: {} gives sbin/relay sha256 {relay}, and {} is {}: build the image from that binary",
-                    contents.name, binary.file.name, binary.file.sha256
-                ));
-            }
+            let same = described(
+                dir,
+                contents,
+                binary,
+                "image",
+                &[("vmlinuz", kernel), ("initramfs", initramfs)],
+            )?;
             if !same {
                 return Err(format!(
                     "release: {} does not describe the {} and {} beside it: take the three files of one build",
@@ -464,7 +474,11 @@ fn images(dir: &Path, binaries: &[Binary]) -> Result<Vec<Image>> {
                 ));
             }
         }
-        images.push(Image { platform, files });
+        images.push(Image {
+            shape: SHAPE,
+            platform,
+            files,
+        });
     }
     Ok(images)
 }
@@ -535,6 +549,86 @@ fn containers(dir: &Path, binaries: &[Binary]) -> Result<Vec<Container>> {
     Ok(out)
 }
 
+/// The Hyper-V variant's disk `dir` holds, whose binaries are `binaries`.
+/// Its contents alone, a disk without its binary, and one whose contents say
+/// that it runs another relay or is another build's are refused.
+fn hyperv_disk(dir: &Path, binaries: &[Binary]) -> Result<Option<Image>> {
+    let file = |role: &str| {
+        let name = hyperv_file(role);
+        dir.join(&name)
+            .exists()
+            .then(|| File::read(dir, name))
+            .transpose()
+    };
+    let (disk, contents) = match (file(DISK)?, file(CONTENTS)?) {
+        (None, None) => return Ok(None),
+        (None, Some(contents)) => {
+            return Err(format!(
+                "release: {} holds {} but not {}: the Hyper-V disk ships with its contents or alone",
+                dir.display(),
+                contents.name,
+                hyperv_file(DISK)
+            ));
+        }
+        (Some(disk), contents) => (disk, contents),
+    };
+    let Some(binary) = binaries.iter().find(|b| b.platform.arch == HYPERV_ARCH) else {
+        return Err(format!(
+            "release: {} holds the hyperv-vm disk for {HYPERV_ARCH} but no relay_linux_{HYPERV_ARCH}: a disk ships with its binary",
+            dir.display()
+        ));
+    };
+    if let Some(contents) = &contents
+        && !described(dir, contents, binary, "disk", &[("appliance.vhdx", &disk)])?
+    {
+        return Err(format!(
+            "release: {} does not describe the {} beside it: take the two files of one build",
+            contents.name, disk.name
+        ));
+    }
+    Ok(Some(Image {
+        shape: HYPERV_SHAPE,
+        platform: binary.platform,
+        files: std::iter::once((DISK, disk))
+            .chain(contents.map(|c| (CONTENTS, c)))
+            .collect(),
+    }))
+}
+
+/// Whether `contents`, the `manifest.json` of an `appliance build`, describes
+/// `files`, each beside the name the build gave it. One that gives no relay,
+/// or another than `binary`, is refused; `what` is the thing it is of.
+fn described(
+    dir: &Path,
+    contents: &File,
+    binary: &Binary,
+    what: &str,
+    files: &[(&str, &File)],
+) -> Result<bool> {
+    let path = dir.join(&contents.name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, f)| (*name, f.size, &f.sha256[..]))
+        .collect();
+    let Some((relay, same)) =
+        crate::appliance::described(&text, binary.platform.alpine_arch(), &files)
+    else {
+        return Err(format!(
+            "release: {} gives no sbin/relay: it is the manifest.json that `cargo xtask appliance build` wrote beside the {what}",
+            contents.name
+        ));
+    };
+    if relay != binary.file.sha256 {
+        return Err(format!(
+            "release: {} gives sbin/relay sha256 {relay}, and {} is {}: build the {what} from that binary",
+            contents.name, binary.file.name, binary.file.sha256
+        ));
+    }
+    Ok(same)
+}
+
 /// The manifest (FORM-3). No string in it needs escaping: [`version`] and
 /// go.mod's versions hold no quote, backslash or control character. A binary
 /// gives no `memory_mib`, which nothing has measured; an image's is the
@@ -573,6 +667,7 @@ fn manifest(
     let images = list(
         &mut images.iter().map(|i| {
             let Platform { os, arch, .. } = i.platform;
+            let shape = i.shape;
             let files = list(
                 &mut i.files.iter().map(|(role, f)| {
                     format!(
@@ -588,7 +683,7 @@ fn manifest(
             );
             format!(
                 r#"    {{
-      "shape": "{SHAPE}",
+      "shape": "{shape}",
       "os": "{os}",
       "arch": "{arch}",
       "memory_mib": {MEMORY_MIB},
@@ -1039,7 +1134,8 @@ require (
             std::fs::write(dir.0.join(file), content).unwrap();
         }
         let binaries = binaries(&dir.0)?;
-        let images = images(&dir.0, &binaries)?;
+        let mut images = images(&dir.0, &binaries)?;
+        images.extend(hyperv_disk(&dir.0, &binaries)?);
         let containers = containers(&dir.0, &binaries)?;
         Ok(manifest(
             "0.1.0-dev.2",
@@ -1333,6 +1429,141 @@ require (
         assert!(!dir.0.join(MANIFEST).exists());
     }
 
+    /// The Hyper-V variant's `manifest.json` as far as a release reads it: the
+    /// common one's keys, and its disk, whose bytes the fixtures give as the
+    /// "root" of [`ROOT_SUM`].
+    #[cfg(unix)]
+    fn hyperv_contents(relay: &str) -> String {
+        let common = contents("x86_64", relay);
+        format!(
+            r#"{common}  "disk": {{
+    "file": "appliance.vhdx",
+    "size": 4,
+    "sha256": "{ROOT_SUM}",
+    "format": "vhdx-fixed"
+"#
+        )
+    }
+
+    // Its entry follows the images', and an operator's may have no contents
+    // and stand beside no linux-vm image.
+    #[cfg(unix)]
+    #[test]
+    fn the_hyper_v_disk_is_a_shape_beside_its_binary() {
+        let binary = ("relay_linux_amd64", "linux");
+        let disk = ("hyperv-vm_amd64_disk.vhdx", "root");
+        let contents = hyperv_contents(RELAY_SUM);
+        let sum = {
+            let dir = Dir::new("hyperv-contents", &[("c", &contents)]);
+            crate::appliance::sha256(&dir.0.join("c")).unwrap()
+        };
+        let described = ("hyperv-vm_amd64_contents.json", &contents[..]);
+        let text = release_of(
+            "hyperv",
+            &[
+                binary,
+                ("linux-vm_amd64_kernel", "kernel"),
+                ("linux-vm_amd64_initramfs", "root"),
+                disk,
+                described,
+            ],
+        )
+        .unwrap();
+        let head = r#"    {
+      "shape": "hyperv-vm/v1",
+      "os": "linux",
+      "arch": "amd64",
+      "memory_mib": 512,
+      "files": {
+"#;
+        let file = format!(
+            r#"        "disk": {{
+          "name": "hyperv-vm_amd64_disk.vhdx",
+          "size": 4,
+          "sha256": "{ROOT_SUM}"
+        }}"#
+        );
+        let end = "\n      }\n    }\n  ]\n}\n";
+        let want = format!(
+            r#"    }},
+{head}{file},
+        "contents": {{
+          "name": "hyperv-vm_amd64_contents.json",
+          "size": {},
+          "sha256": "{sum}"
+        }}{end}"#,
+            contents.len()
+        );
+        assert!(text.contains(r#""shape": "linux-vm/v1""#), "{text}");
+        assert!(text.ends_with(&want), "{text}\ndoes not end\n{want}");
+
+        let alone = release_of("hyperv-alone", &[binary, disk]).unwrap();
+        let want = format!("  \"shapes\": [\n{head}{file}{end}");
+        assert!(alone.ends_with(&want), "{alone}\ndoes not end\n{want}");
+    }
+
+    #[cfg(unix)]
+    fn hyperv_named(text: &str) -> (&str, &str) {
+        ("hyperv-vm_amd64_contents.json", text)
+    }
+
+    // The disk in a release is one build's, and runs the relay beside it: the
+    // one the suites tested.
+    #[cfg(unix)]
+    #[test]
+    fn a_hyper_v_disk_that_is_not_whole_or_not_its_binary_s_is_refused() {
+        let binary = ("relay_linux_amd64", "linux");
+        let disk = ("hyperv-vm_amd64_disk.vhdx", "root");
+        let good = hyperv_contents(RELAY_SUM);
+        let other_relay = hyperv_contents(ROOT_SUM);
+        // A linux-vm image's own contents, which describe no disk.
+        let of_the_image = contents("x86_64", RELAY_SUM);
+        let other_relay_why = format!(
+            "release: hyperv-vm_amd64_contents.json gives sbin/relay sha256 {ROOT_SUM}, and relay_linux_amd64 is {RELAY_SUM}: build the disk from that binary"
+        );
+        let other_disk = "release: hyperv-vm_amd64_contents.json does not describe the hyperv-vm_amd64_disk.vhdx beside it: take the two files of one build";
+        for (files, why) in [
+            (
+                &[binary, hyperv_named(&good)][..],
+                "holds hyperv-vm_amd64_contents.json but not hyperv-vm_amd64_disk.vhdx: the Hyper-V disk ships with its contents or alone",
+            ),
+            (
+                &[("relay_linux_arm64", "arm"), disk],
+                "holds the hyperv-vm disk for amd64 but no relay_linux_amd64: a disk ships with its binary",
+            ),
+            (
+                &[binary, disk, hyperv_named(&other_relay)],
+                &other_relay_why,
+            ),
+            // The same length, so that the sum alone tells.
+            (
+                &[
+                    binary,
+                    ("hyperv-vm_amd64_disk.vhdx", "boot"),
+                    hyperv_named(&good),
+                ],
+                other_disk,
+            ),
+            (&[binary, disk, hyperv_named(&of_the_image)], other_disk),
+            (&[binary, disk, hyperv_named("{}")], "gives no sbin/relay"),
+            (
+                &[binary, ("hyperv-vm_arm64_disk.vhdx", "x")],
+                "hyperv-vm_arm64_disk.vhdx is no file of a release",
+            ),
+            // The refusal lists every file a release may hold, the
+            // Hyper-V disk's two among them; the container image's archive,
+            // which the list ends with since oci-image/v1, does not change
+            // that it names them.
+            (
+                &[binary, ("hyperv-vm_amd64_disk", "x")],
+                "linux-vm_<arch>_contents.json, hyperv-vm_amd64_disk.vhdx, hyperv-vm_amd64_contents.json and oci-image_<arch>.tar",
+            ),
+        ] {
+            let err = release_of("bad-hyperv", files).unwrap_err();
+            assert!(err.contains(why), "{err}\nnot\n{why}");
+        }
+    }
+
     #[test]
     fn a_directory_that_is_no_release_is_refused() {
         let empty = Dir::new("empty", &[(MANIFEST, "{}")]);
@@ -1350,7 +1581,7 @@ require (
         }
     }
 
-    // This repository's own pins, the manifest's `specs`: all eight
+    // This repository's own pins, the manifest's `specs`: all nine
     // specifications of a relay, of its release and of the shapes in it.
     #[test]
     fn this_repository_s_pins_are_the_specs() {
@@ -1369,6 +1600,7 @@ require (
                 "relay-claim",
                 "relay-guest-api",
                 "relay-release-forms",
+                "relay-shape-hyperv-vm",
                 "relay-shape-linux-vm",
                 "relay-shape-oci-image"
             ]
@@ -1398,6 +1630,7 @@ require (
             ("linux-vm_amd64_kernel", "kernel"),
             ("linux-vm_amd64_initramfs", "root"),
             named(&contents),
+            ("hyperv-vm_amd64_disk.vhdx", "root"),
         ];
         for files in [&image[..], &[binary]] {
             let text = release_of("publish-manifest", files).unwrap();
