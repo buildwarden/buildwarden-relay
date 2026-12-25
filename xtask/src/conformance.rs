@@ -587,7 +587,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 const INTERIM: &[&str] = &[
     // relay-shape-oci-image: the head of buildwarden-specs#31, the shape
     // oci-image/v1 and the harness that starts its archive.
-    "2434190046a1",
+    "e65a6fdef27f",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own
@@ -1184,6 +1184,23 @@ require (
             let pin = format!("{PIN}\n{replace}");
             let problem = pin_problem("relay-claim", &pin, LISTED).unwrap();
             assert!(problem.contains("replace"), "{problem}");
+        }
+    }
+
+    /// A pin module is its go.mod and go.sum and nothing else: `go build`
+    /// run by hand in one writes the suite's binary beside them, which
+    /// `conformance build` never does (it builds into target/conformance/bin/),
+    /// and that binary was once committed. This fails while one is there.
+    #[test]
+    fn a_pin_module_holds_only_go_mod_and_go_sum() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
+        for suite in suites(&dir).unwrap() {
+            let mut files: Vec<String> = std::fs::read_dir(dir.join(&suite))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            files.sort();
+            assert_eq!(files, ["go.mod", "go.sum"], "conformance/{suite}");
         }
     }
 

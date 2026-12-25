@@ -15,7 +15,7 @@ and the three that check a relay's release:
 | `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.5` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.2` |
-| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | buildwarden-specs#31's head, `2434190`, while no tag is made |
+| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | buildwarden-specs#31's head, `e65a6fd`, while no tag is made |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
