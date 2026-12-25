@@ -587,7 +587,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 const INTERIM: &[&str] = &[
     // relay-shape-oci-image: the head of buildwarden-specs#31, the shape
     // oci-image/v1 and the harness that starts its archive.
-    "9d9875761254",
+    "2434190046a1",
 ];
 
 /// What is wrong with a pin module, if anything: it must require its own
