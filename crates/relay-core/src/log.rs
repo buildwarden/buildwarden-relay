@@ -29,8 +29,7 @@ pub trait Log: Send + Sync {
     fn event(&self, level: Level, message: &str);
 }
 
-/// The log on the standard error, which every entry point writes: a native
-/// relay's stream, and the unikernel's serial console.
+/// The log on the standard error, which the entry point writes.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stderr;
 
@@ -65,7 +64,7 @@ pub struct Lines(std::sync::Mutex<Vec<String>>);
 impl Lines {
     /// The lines so far.
     pub fn lines(&self) -> Vec<String> {
-        self.0.lock().map(|l| l.clone()).unwrap_or_default()
+        self.0.lock().map_or_default(|l| l.clone())
     }
 }
 

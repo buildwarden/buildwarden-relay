@@ -333,8 +333,7 @@ pub fn image(root: &Path, tag: &str) -> Result {
     let revision = Cmd::new("git", root)
         .args(["rev-parse", "HEAD"])
         .read()
-        .map(|r| r.trim().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|r| r.trim().to_owned());
     Cmd::new("docker", &context)
         .args(["build", "--file"])
         .args([root.join("image/Dockerfile").as_os_str()])

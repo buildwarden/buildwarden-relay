@@ -34,8 +34,8 @@ func TestATableRowNamesAVMsOneCPU(t *testing.T) {
 	for i := range r {
 		r[i] = result{1, 2, 3, 4, 5}
 	}
-	got := table("a stack", []row{{form{"unikernel", "", true}, r}})
-	if !strings.Contains(got, "| unikernel | 1 | 3 (1 to 5) |") {
+	got := table("a stack", []row{{form{"appliance", "", true}, r}})
+	if !strings.Contains(got, "| appliance | 1 | 3 (1 to 5) |") {
 		t.Errorf("the table:\n%s", got)
 	}
 }

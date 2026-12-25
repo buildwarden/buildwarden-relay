@@ -14,7 +14,6 @@ mod pins;
 mod relay;
 mod release;
 mod sources;
-mod unikernel;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,19 +25,15 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 const USAGE: &str = "usage: cargo xtask <command>
 
   gate                  every check below but conformance, then the tests,
-                        the Hermit channel's builds and clippy, the musl
-                        debug builds and the compile check of xtask for a
-                        Mac, stopping at the first failure
-  check-pins [--online] hold rust-toolchain.toml and the workflows to
+                        the musl debug builds and the compile check of xtask
+                        for a Mac, stopping at the first failure
+  check-pins            hold rust-toolchain.toml and the workflows to
                         pins.toml, and check the workspace's lints, the
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
                         dependencies, the toolchain, clippy and cargo
                         configuration, and parity/'s and bench/'s
-                        pins;
-                        --online also checks the forks' tags, the Hermit
-                        channel against hermit-rs, and the sha256 of each
-                        file of the appliance's kernel source by download
+                        pins
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions, and the appliance's
                         init's source for the last two
@@ -82,10 +77,6 @@ const USAGE: &str = "usage: cargo xtask <command>
                         point release of one stable branch, in
                         pins.toml [appliance] alone; <changed files> lists
                         the changed paths, one to a line
-  unikernel build [-arch x86_64|aarch64]
-                        the unikernel for the host's architecture, or the
-                        one given, from the forks pins.toml names, to
-                        target/unikernel/<arch>/{loader,relay}
   conformance [build|run [-smoke | -target <name>...]]
                         build: the pinned suites and, where a target of the
                         host's system runs its binary, the static relay for
@@ -94,12 +85,12 @@ const USAGE: &str = "usage: cargo xtask <command>
                         target's VM, and on Linux on x86_64 the pinned
                         firecracker, which starts the firecracker target's;
                         run: each suite against every target in
-                        conformance/targets that needs no appliance or
-                        unikernel, as root; -target <name>, repeatable, runs
+                        conformance/targets that needs no appliance, as
+                        root; -target <name>, repeatable, runs
                         every suite against the targets named instead;
                         -smoke runs the smoke cases against the host
-                        architecture's appliance and unikernel; one not
-                        built is refused; with neither build nor run, both
+                        architecture's appliance; one not built is refused;
+                        with neither build nor run, both
   release manifest <dir>
                         write <dir>/relay-release.json, the manifest of the
                         relay binaries <dir> holds as relay_linux_amd64 and
@@ -132,8 +123,7 @@ fn main() -> ExitCode {
     let root = root();
     let result = match args.as_slice() {
         ["gate"] => gate::run(&root),
-        ["check-pins"] => pins::check(&root, false),
-        ["check-pins", "--online"] => pins::check(&root, true),
+        ["check-pins"] => pins::check(&root),
         ["lint-sources"] => sources::run(&root),
         ["lint-fixtures"] => fixtures::run(&root),
         ["conformance"] => conformance::build(&root)
@@ -165,11 +155,6 @@ fn main() -> ExitCode {
         ["release", "manifest", dir] => release::write_manifest(&root, Path::new(dir)),
         ["release", "check", source] => release::check(&root, source),
         ["release", "check-tag", tag] => release::check_tag(&root, tag),
-        ["unikernel", "build"] => unikernel::build(&root, None),
-        ["unikernel", "build", "-arch", arch] => match unikernel::Arch::named(arch) {
-            Some(arch) => unikernel::build(&root, Some(arch)),
-            None => Err(USAGE.to_string()),
-        },
         ["parity"] => parity::build(&root).and_then(|()| parity::run(&root)),
         ["parity", "build"] => parity::build(&root),
         ["parity", "run"] => parity::run(&root),

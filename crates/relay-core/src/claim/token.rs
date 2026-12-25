@@ -1,5 +1,5 @@
 //! The claim token as every launcher gives it: an environment variable
-//! (FORM-28), which the unikernel's kernel reads from its command line.
+//! (FORM-28).
 
 use std::ffi::OsString;
 

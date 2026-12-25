@@ -1,4 +1,4 @@
-//! The frame path (host mode, and the unikernel's frames): the relay's own
+//! The frame path (host mode): the relay's own
 //! TCP/IP stack on a frame link (`relay-guest-api` GUEST-3 to GUEST-7).
 //!
 //! A [`Link`] reads the link's Ethernet frames from the first moment, and

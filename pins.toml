@@ -1,35 +1,9 @@
 # What the relay is built with, in one place. `cargo xtask check-pins` holds
-# rust-toolchain.toml and the workflows to it, and with --online checks each
-# fork's tag against its commit, the Hermit channel against hermit-rs, and the
-# sha256 of each file of the appliance's kernel source by download.
+# rust-toolchain.toml and the workflows to it.
 
 [toolchains]
-# The host toolchain, one exact stable release (rust-toolchain.toml).
+# The toolchain, one exact stable release (rust-toolchain.toml).
 host = "1.100.1"
-# The nightly the carried hermit-rs pins in its rust-toolchain.toml. The
-# workspace's rust-version is this nightly's last stable release, 1.94.
-hermit = "nightly-2026-02-01"
-# The nightly the carried hermit-loader is built with, whose repository names
-# none: it needs a newer one than the kernel, and a later one than this built
-# a loader that hangs.
-hermit-loader = "nightly-2026-08-15"
-
-# The carried forks of Hermit (umbrella design, Decision 15), each by tag and
-# the full commit that tag names.
-[forks.hermit-rs]
-repository = "https://github.com/buildwarden/hermit-rs"
-tag = "hermit-0.13.2-bw.1"
-commit = "d73a481110ed6b3e8d233654fabf4cb77266eade"
-
-[forks.hermit-kernel]
-repository = "https://github.com/buildwarden/hermit-kernel"
-tag = "v0.13.2-bw.3"
-commit = "4cc6e0b331111124aacd77ec896955fa882658e8"
-
-[forks.hermit-loader]
-repository = "https://github.com/buildwarden/hermit-loader"
-tag = "v0.5.7-bw.1"
-commit = "47c70ab7c247dd72d38b3c9a2d3c4a1405be69ed"
 
 # The buildwarden commit the parity run (parity/README.md) builds the Go relay
 # from and reads the metadata schemas of: parity/gorelay/go.mod requires

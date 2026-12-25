@@ -11,8 +11,7 @@ sudo env "PATH=$PATH" target/debug/xtask bench run
 ```
 
 `build`, as yourself, builds every form (the static relay, the Go relay of
-`pins.toml`'s `[parity]` commit, the appliance and the unikernel), vets, tests
-and builds the driver, and writes the commits it built from to
+`pins.toml`'s `[parity]` commit and the appliance), vets, tests and builds the driver, and writes the commits it built from to
 `target/bench/versions`. `run`, as root, on Linux on x86_64, has no cargo,
 rustup or Go build in it. It needs `/dev/kvm`, `qemu-system-x86_64` and an
 otherwise idle machine; without `/dev/kvm` it is an error, never an emulated
@@ -41,8 +40,7 @@ bytes sent; at the end the build completes, and the whole ledger verifies.
 
 Rows are grouped by the network stack on the build's side, which costs as much
 as the relay may: Linux's for a form whose build link is a kernel interface,
-the harness's in-process one for a frame link. Compare within a group. The
-unikernel is in both, and so relates them.
+the harness's in-process one for a frame link. Compare within a group.
 
 A VM has one CPU, a process all of the host's: the table says which. The
 harness, its origin and its TLS run on the same machine as the form, and

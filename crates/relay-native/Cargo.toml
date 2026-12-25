@@ -3,7 +3,6 @@ name = "relay-native"
 description = "The relay as a native binary, on the host's stable toolchain."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
@@ -45,7 +44,6 @@ unsafe_code = "deny"
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-incompatible_msrv = "deny"
 disallowed_types = "deny"
 disallowed_methods = "deny"
 unwrap_used = "deny"

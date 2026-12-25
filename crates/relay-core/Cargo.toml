@@ -1,25 +1,23 @@
 [package]
 name = "relay-core"
-description = "The relay's logic, shared by every entry point; it builds on the host stable and on Hermit's pinned nightly."
+description = "The relay's logic, behind its entry point."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# The workspace's lints, with the nine clippy lints it denies at "forbid":
+# The workspace's lints, with the eight clippy lints it denies at "forbid":
 # an `allow` or `expect` of one here, however it is written or generated, is
 # error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member,
 # so the table is written out; `cargo xtask check-pins` holds it equal to
-# Cargo.toml's [workspace.lints] with those nine and unsafe_code at "forbid".
+# Cargo.toml's [workspace.lints] with those eight and unsafe_code at "forbid".
 [lints.rust]
 unsafe_code = "forbid"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-incompatible_msrv = "forbid"
 disallowed_types = "forbid"
 disallowed_methods = "forbid"
 unwrap_used = "forbid"
@@ -50,7 +48,7 @@ rustls = { version = "0.23.48", default-features = false, features = ["std", "tl
 rustls-graviola = { version = "0.4.6", default-features = false }
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
-# The frame path's TCP/IP stack (host mode, and the unikernel's frames):
+# The frame path's TCP/IP stack (host mode):
 # IPv4 and TCP sockets with their wakers, under an Ethernet layer of the
 # frame path's own (ARP, framing); pure Rust, 0BSD. It
 # brings bitflags 1.3.2, the one crate deny.toml admits at a second version.

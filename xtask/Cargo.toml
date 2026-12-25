@@ -3,7 +3,6 @@ name = "xtask"
 description = "The relay's contributor tooling: the gate, the pin check, the source scan, the lint fixtures and the conformance hook."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

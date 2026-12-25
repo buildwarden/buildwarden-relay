@@ -1,5 +1,5 @@
 # A pin-check fixture: relay-core, moved to crates/core, inheriting the
-# workspace's lints in place of holding the nine at forbid.
+# workspace's lints in place of holding the eight at forbid.
 [workspace]
 resolver = "3"
 members = ["crates/core"]
@@ -8,7 +8,6 @@ members = ["crates/core"]
 publish = false
 
 [workspace.lints.clippy]
-incompatible_msrv = "deny"
 disallowed_types = "deny"
 disallowed_methods = "deny"
 unwrap_used = "deny"

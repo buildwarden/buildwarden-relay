@@ -7,7 +7,6 @@ members = ["crates/a"]
 publish = false
 
 [workspace.lints.clippy]
-incompatible_msrv = "deny"
 disallowed_types = "deny"
 disallowed_methods = "deny"
 unwrap_used = "deny"

@@ -11,8 +11,7 @@ reported for the one thing its first comment names. They are never compiled.
 `unsafe-beside-adoption/` is a tree too: its
 `crates/relay-native/src/unix/frames.rs` is the file where the scan allows
 the frame socket's adoption, and a second `unsafe` beside it must be
-reported. `unsafe-beside-packet-socket/` is the same for the packet socket's
-opening, in `crates/relay-hermit/src/link.rs`.
+reported.
 
 `init-allow/` is a tree whose appliance init reads a file, starts a process
 and lowers a lint: the first two are the init's to do, so only the `allow`

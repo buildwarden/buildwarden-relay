@@ -9,7 +9,7 @@ use toml::{Table, Value};
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::gate::{HERMIT_TARGET_DIR, HERMIT_TARGETS, require_deny, require_hermit};
+use crate::gate::require_deny;
 use crate::pins::{self, Pins};
 use crate::sources;
 
@@ -21,9 +21,9 @@ struct Compiled {
 }
 
 /// Cases clippy must fail on the host toolchain. lint-fixtures has the
-/// workspace's lints, as xtask does and as relay-native and relay-hermit
-/// write them out, so these cases test that table.
-const CLIPPY: [Compiled; 13] = [
+/// workspace's lints, as xtask does and as relay-native
+/// writes them out, so these cases test that table.
+const CLIPPY: [Compiled; 12] = [
     Compiled {
         feature: "unsafe-code",
         code: "unsafe_code",
@@ -72,29 +72,6 @@ const CLIPPY: [Compiled; 13] = [
         feature: "dbg",
         code: "clippy::dbg_macro",
     },
-    Compiled {
-        feature: "api-after-msrv",
-        code: "clippy::incompatible_msrv",
-    },
-];
-
-/// Cases the Hermit channel's compiler must reject.
-const HERMIT: [Compiled; 1] = [Compiled {
-    feature: "syntax-after-msrv",
-    code: "E0658",
-}];
-
-/// Cases compiled only for Hermit that clippy on the Hermit channel must fail,
-/// for each Hermit target, as the gate's hermit step runs it.
-const HERMIT_CLIPPY: [Compiled; 2] = [
-    Compiled {
-        feature: "hermit-unwrap",
-        code: "clippy::unwrap_used",
-    },
-    Compiled {
-        feature: "hermit-path-exists",
-        code: "clippy::disallowed_methods",
-    },
 ];
 
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
@@ -120,12 +97,11 @@ const SOURCES: [(&str, bool, &str); 14] = [
 /// directory under lint-fixtures/sources, the file in it that must be
 /// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
 /// so the scan must find it by its package name. In
-/// `unsafe-beside-adoption` and `unsafe-beside-packet-socket`, each `unsafe`
-/// block the scan allows, the frame socket's adoption and the packet
-/// socket's opening, has a second `unsafe` beside it in its own file, which
-/// must still be reported. In `init-allow` the appliance's init, which may
+/// `unsafe-beside-adoption`, the one `unsafe` block the scan allows, the
+/// frame socket's adoption, has a second `unsafe` beside it in its own file,
+/// which must still be reported. In `init-allow` the appliance's init, which may
 /// read files and start a process, does both and suppresses a lint.
-const SOURCE_TREES: [(&str, &str, &str); 4] = [
+const SOURCE_TREES: [(&str, &str, &str); 3] = [
     (
         "core-moved",
         "crates/core/src/lib.rs",
@@ -134,11 +110,6 @@ const SOURCE_TREES: [(&str, &str, &str); 4] = [
     (
         "unsafe-beside-adoption",
         sources::SITES[0].file,
-        sources::UNSAFE,
-    ),
-    (
-        "unsafe-beside-packet-socket",
-        sources::SITES[1].file,
         sources::UNSAFE,
     ),
     (
@@ -162,7 +133,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 24] = [
+const PINS: [(&str, &str, &str); 23] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -215,11 +186,6 @@ const PINS: [(&str, &str, &str); 24] = [
         "crates/native/Cargo.toml",
         "is relay-native's, and has a `[lints]` table that differs",
     ),
-    (
-        "hermit-lints",
-        "crates/hermit/Cargo.toml",
-        "is relay-hermit's, and has a `[lints]` table that differs",
-    ),
     ("no-core", "Cargo.toml", "no member named relay-core"),
     (
         "tooling-dependency",
@@ -247,7 +213,6 @@ const PINS: [(&str, &str, &str); 24] = [
 
 pub fn run(root: &Path) -> Result {
     let pins = Pins::load(root)?;
-    require_hermit(root, &pins)?;
     require_deny(root, &pins)?;
     let mut failed = Vec::new();
     let mut count = 0;
@@ -262,7 +227,7 @@ pub fn run(root: &Path) -> Result {
         }
     };
 
-    for (case, cmd, code) in compilations(root, &pins) {
+    for (case, cmd, code) in compilations(root) {
         check(case, compiled(cmd, code));
     }
     check("clippy, allow-forbidden".into(), forbidden(root));
@@ -300,9 +265,8 @@ pub fn run(root: &Path) -> Result {
 }
 
 /// The compiler runs of the Rust cases, each with its name and the code it
-/// must fail with: clippy on the host; the Hermit channel's compiler on the
-/// host; and clippy on the Hermit channel for each Hermit target.
-fn compilations(root: &Path, pins: &Pins) -> Vec<(String, Cmd, &'static str)> {
+/// must fail with.
+fn compilations(root: &Path) -> Vec<(String, Cmd, &'static str)> {
     let mut runs = Vec::new();
     for case in &CLIPPY {
         let cmd = Cmd::cargo(root)
@@ -321,50 +285,6 @@ fn compilations(root: &Path, pins: &Pins) -> Vec<(String, Cmd, &'static str)> {
                 "warnings",
             ]);
         runs.push((format!("clippy, {}", case.feature), cmd, case.code));
-    }
-    for case in &HERMIT {
-        let cmd = Cmd::cargo_on(&pins.hermit, root)
-            .args([
-                "check",
-                "--locked",
-                "--package",
-                "lint-fixtures",
-                "--features",
-            ])
-            .args([
-                case.feature,
-                "--message-format=json",
-                "--target-dir",
-                HERMIT_TARGET_DIR,
-            ]);
-        runs.push((format!("{}, {}", pins.hermit, case.feature), cmd, case.code));
-    }
-    for target in HERMIT_TARGETS {
-        for case in &HERMIT_CLIPPY {
-            let cmd = Cmd::cargo_on(&pins.hermit, root)
-                .args([
-                    "clippy",
-                    "--locked",
-                    "--package",
-                    "lint-fixtures",
-                    "--features",
-                ])
-                .args([case.feature, "--target", target])
-                .args([
-                    "-Zbuild-std=std,panic_abort",
-                    "--message-format=json",
-                    "--target-dir",
-                    HERMIT_TARGET_DIR,
-                    "--",
-                    "-D",
-                    "warnings",
-                ]);
-            runs.push((
-                format!("{}, clippy, {target}, {}", pins.hermit, case.feature),
-                cmd,
-                case.code,
-            ));
-        }
     }
     runs
 }
@@ -388,7 +308,7 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
 /// Clippy on the `allow-forbidden` case, lint-fixtures/forbid, must fail
 /// with E0453 for each lint in `pins::FORBIDDEN`. xtask copies the case under
 /// target/ and appends `pins::core_lints`, the table check-pins holds
-/// relay-core to, so one of the nine that table leaves at deny, which an
+/// relay-core to, so one of the eight that table leaves at deny, which an
 /// `allow` overrides, is found.
 fn forbidden(root: &Path) -> Result {
     let work = root.join("target/lint-fixtures/forbid");

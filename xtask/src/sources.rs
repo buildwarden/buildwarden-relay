@@ -1,16 +1,15 @@
 //! `cargo xtask lint-sources`: a syntactic scan of every `.rs` file under
 //! `crates/*/src/` and, for all but the filesystem, process and socket
 //! paths, which it uses, of the appliance's init's. Clippy sees only the cfg branches the gate compiles, the
-//! host's and the Hermit targets'; this reads the tokens, so it covers every
+//! host's; this reads the tokens, so it covers every
 //! branch and every macro's input for what it scans for. It fails on a path
 //! or `use` of the filesystem and process APIs the relay may not use, on the
 //! keyword `unsafe`, on a feature gate in relay-core (the crate whose
 //! Cargo.toml names that package, wherever it sits), on an `allow` or
 //! `expect` of a lint the workspace holds, and on a cfg that hides code from
 //! clippy. There is no suppression: an exception is a change to the relay's
-//! design. The exceptions there are, host mode's adoption of its frame
-//! socket (Jeff, m3-relay-host-mode q3) and the unikernel's opening of its
-//! packet socket (Jeff, m3-relay-unikernel q1), are each one `unsafe` block
+//! design. The one exception there is, host mode's adoption of its frame
+//! socket (Jeff, m3-relay-host-mode q3), is one `unsafe` block
 //! and one `allow(unsafe_code)` in one file, [`SITES`]: the block must hold
 //! what is written there and nothing else, and a second of either, or either
 //! anywhere else, is reported.
@@ -66,21 +65,11 @@ pub struct Site {
     block: &'static str,
 }
 
-/// The files with an `unsafe` site: the frame socket's adoption, and the
-/// packet socket's opening.
-pub const SITES: [Site; 2] = [
-    Site {
-        file: "crates/relay-native/src/unix/frames.rs",
-        block: "OwnedFd::from_raw_fd(fd)",
-    },
-    Site {
-        file: "crates/relay-hermit/src/link.rs",
-        block: "match hermit_abi::socket(AF_PACKET, SOCK_RAW | hermit_abi::SOCK_NONBLOCK, 0) {
-            fd if fd >= 0 => Ok(OwnedFd::from_raw_fd(fd)),
-            errno => Err(io::Error::from_raw_os_error(-errno)),
-        }",
-    },
-];
+/// The file with an `unsafe` site: the frame socket's adoption.
+pub const SITES: [Site; 1] = [Site {
+    file: "crates/relay-native/src/unix/frames.rs",
+    block: "OwnedFd::from_raw_fd(fd)",
+}];
 
 /// The lints an `allow` or `expect` may not name in relay code: every clippy
 /// lint, `unsafe_code`, and `warnings`, which would silence what
@@ -510,7 +499,7 @@ fn has_feature(stream: TokenStream) -> bool {
 
 /// What starts at i, if it suppresses a lint the workspace holds or hides
 /// code from clippy: `allow(..)` or `expect(..)` naming one of `HELD_LINTS`;
-/// `clippy::msrv`, which moves the bound `incompatible_msrv` checks; or a
+/// `clippy::msrv`, which sets the version clippy lints this item for; or a
 /// `cfg(..)` or `cfg_attr(..)` whose condition names `clippy`, which compiles
 /// code clippy never sees. It is matched wherever it is written, in an
 /// attribute or in a macro's input that may become one, and a raw identifier
@@ -689,7 +678,7 @@ mod tests {
     #[test]
     fn every_cfg_branch_and_macro_input() {
         let source = "
-            #[cfg(target_os = \"hermit\")]
+            #[cfg(windows)]
             fn f() { tokio::process::Command::new(\"x\"); }
             some_macro! { smol::fs::read(x) }
         ";
@@ -805,7 +794,7 @@ mod tests {
             "#[expect(clippy::panic)] fn f() {}",
             "#![allow(clippy::pedantic)]",
             "#![cfg_attr(test, allow(clippy::unwrap_used))]",
-            "#[cfg_attr(target_os = \"hermit\", expect(clippy::disallowed_types))] fn f() {}",
+            "#[cfg_attr(windows, expect(clippy::disallowed_types))] fn f() {}",
             "#[allow(warnings)] fn f() {}",
             "#[allow(unsafe_code)] fn f() {}",
             "#[allow(reason = \"x\", clippy::todo)] fn f() {}",

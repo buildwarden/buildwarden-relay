@@ -60,7 +60,7 @@ every suite but the two of a release, which `cargo xtask release check` runs on
 its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
 kernel links on Linux, under qemu or firecracker, by frame links on macOS,
-under qemu or Apple's Virtualization framework) or the unikernel runs only when named (`run -target <name>`) or through `run -smoke`
+under qemu or Apple's Virtualization framework) runs only when named (`run -target <name>`) or through `run -smoke`
 ([`targets/README.md`](targets/README.md)). With no target file it says so and passes: the relay has
 no behaviour to run a suite against until M2 adds a target. It needs Go, at
 the version the modules' `go` line names, and is not part of `cargo xtask

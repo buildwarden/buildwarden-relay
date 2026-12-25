@@ -1,9 +1,4 @@
-//! The relay's logic, shared by every entry point: relay-native on the host
-//! and relay-hermit on the unikernel.
-//!
-//! It builds on the host's stable toolchain and on Hermit's pinned nightly
-//! (pins.toml), so it uses nothing newer than that nightly's rust-version and
-//! no feature gate (docs/invariants.md).
+//! The relay's logic, behind its entry point, relay-native.
 //!
 //! What it holds so far:
 //!
@@ -37,7 +32,7 @@
 //! - [`upstream`]: the proxy's way upstream, under the egress rule and the
 //!   claim's roots;
 //! - [`frames`]: the frame path, the relay's own TCP/IP stack on a frame
-//!   link (host mode, and the unikernel's frames).
+//!   link (host mode).
 
 #![forbid(unsafe_code)]
 

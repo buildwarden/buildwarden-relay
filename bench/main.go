@@ -37,7 +37,7 @@ type form struct {
 }
 
 // group is the rows whose build side runs on one network stack. A number is
-// comparable within its group only; the unikernel is in both.
+// comparable within its group only.
 type group struct {
 	name  string
 	forms []form
@@ -45,13 +45,11 @@ type group struct {
 
 var groups = []group{
 	{"Linux's stack (`ip`)", []form{
-		{"unikernel", "conformance/targets/relay-unikernel-x86_64.toml", true},
 		{"appliance", "conformance/targets/relay-appliance-x86_64.toml", true},
 		{"Rust relay, vm mode", "parity/targets/rust-vm.toml", false},
 		{"Go relay, vm mode", "parity/targets/go-vm.toml", false},
 	}},
 	{"The harness's stack (`frames`)", []form{
-		{"unikernel", "conformance/targets/relay-unikernel-x86_64-frames.toml", true},
 		{"Rust relay, host mode", "parity/targets/rust-host.toml", false},
 		{"Go relay, host mode", "parity/targets/go-host.toml", false},
 	}},

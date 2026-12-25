@@ -1,19 +1,16 @@
 //! `cargo xtask check-pins`: pins.toml is the one place the relay's
-//! toolchains, forks and tool versions are named. This holds
+//! toolchain and tool versions are named. This holds
 //! rust-toolchain.toml and the workflows to it; it checks that the
 //! workspace's lints deny the held clippy lints and forbid unsafe code, that
 //! every member sits where lint-sources reads it and has the workspace's
 //! lints (relay-core, found by its package name, with the held clippy lints
-//! and `unsafe_code` at forbid; relay-native and relay-hermit with
+//! and `unsafe_code` at forbid; relay-native with
 //! `unsafe_code` at deny),
 //! that no relay crate has a build script, that
 //! every path package in Cargo.lock is such a member and no relay crate
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. It holds the `[appliance]` and
-//! `[firecracker]` tables to their forms. With `--online` it also checks each
-//! fork's tag still names its commit, that the carried hermit-rs pins the
-//! Hermit channel, and that each file of the appliance's kernel source is
-//! still where its pin says, with its sha256.
+//! `[firecracker]` tables to their forms.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -22,26 +19,12 @@ use std::path::Path;
 use toml::{Table, Value};
 
 use crate::Result;
-use crate::cmd::Cmd;
 
 /// What pins.toml holds.
 #[derive(Debug)]
 pub struct Pins {
     pub host: String,
-    pub hermit: String,
-    /// The nightly the carried hermit-loader is built with.
-    pub hermit_loader: String,
-    pub forks: Vec<Fork>,
     pub tools: BTreeMap<String, String>,
-}
-
-/// One carried fork of Hermit.
-#[derive(Debug)]
-pub struct Fork {
-    pub name: String,
-    pub repository: String,
-    pub tag: String,
-    pub commit: String,
 }
 
 /// One way a file disagrees with pins.toml, and how to fix it.
@@ -62,8 +45,7 @@ impl fmt::Display for Problem {
 /// generated, is error E0453. The entry crates hold them at deny, where the
 /// source scan fails on their `allow` and `expect`, so that a dependency's
 /// derive or attribute macro that allows one in its own expansion compiles.
-pub const FORBIDDEN: [&str; 9] = [
-    "incompatible_msrv",
+pub const FORBIDDEN: [&str; 8] = [
     "disallowed_types",
     "disallowed_methods",
     "unwrap_used",
@@ -81,16 +63,11 @@ pub const FORBIDDEN: [&str; 9] = [
 pub const CORE: &str = "relay-core";
 
 /// The packages with one `unsafe` site each, and what it is: relay-native
-/// adopts host mode's frame socket (Jeff, m3-relay-host-mode q3), and
-/// relay-hermit opens the build link's packet socket (Jeff,
-/// m3-relay-unikernel q1). The `[lints]` table of each is the workspace's
+/// adopts host mode's frame socket (Jeff, m3-relay-host-mode q3). The `[lints]` table of each is the workspace's
 /// with `unsafe_code` at deny, so that its one site can allow it, and `cargo
 /// xtask lint-sources` holds every other `unsafe` and `allow(unsafe_code)`
 /// out.
-pub const UNSAFE_SITES: [(&str, &str); 2] = [
-    ("relay-native", "the frame socket's adoption"),
-    ("relay-hermit", "the packet socket's opening"),
-];
+pub const UNSAFE_SITES: [(&str, &str); 1] = [("relay-native", "the frame socket's adoption")];
 
 /// The rustc lint every member holds at forbid, but those of `UNSAFE_SITES`
 /// at deny.
@@ -121,21 +98,6 @@ impl Pins {
     pub fn load(root: &Path) -> Result<Pins> {
         let doc = read_toml(&root.join("pins.toml"))?;
         let toolchains = table(&doc, "toolchains", "pins.toml")?;
-        let mut forks = Vec::new();
-        if let Some(entries) = doc.get("forks").and_then(Value::as_table) {
-            for (name, fork) in entries {
-                let fork = fork
-                    .as_table()
-                    .ok_or_else(|| format!("pins.toml: forks.{name} is not a table"))?;
-                let file = format!("pins.toml [forks.{name}]");
-                forks.push(Fork {
-                    name: name.clone(),
-                    repository: string(fork, "repository", &file)?.to_string(),
-                    tag: string(fork, "tag", &file)?.to_string(),
-                    commit: string(fork, "commit", &file)?.to_string(),
-                });
-            }
-        }
         let mut tools = BTreeMap::new();
         for (name, version) in table(&doc, "tools", "pins.toml")? {
             let version = version
@@ -145,10 +107,6 @@ impl Pins {
         }
         Ok(Pins {
             host: string(toolchains, "host", "pins.toml [toolchains]")?.to_string(),
-            hermit: string(toolchains, "hermit", "pins.toml [toolchains]")?.to_string(),
-            hermit_loader: string(toolchains, "hermit-loader", "pins.toml [toolchains]")?
-                .to_string(),
-            forks,
             tools,
         })
     }
@@ -159,29 +117,12 @@ impl Pins {
             .map(String::as_str)
             .ok_or_else(|| format!("pins.toml names no version of {name} under [tools]"))
     }
-
-    /// The carried fork `name`.
-    pub fn fork(&self, name: &str) -> Result<&Fork> {
-        self.forks
-            .iter()
-            .find(|f| f.name == name)
-            .ok_or_else(|| format!("pins.toml has no [forks.{name}]"))
-    }
-
-    fn is_channel(&self, channel: &str) -> bool {
-        [&self.host, &self.hermit, &self.hermit_loader]
-            .into_iter()
-            .any(|c| c == channel)
-    }
 }
 
-pub fn check(root: &Path, online: bool) -> Result {
+pub fn check(root: &Path) -> Result {
     let pins = Pins::load(root)?;
     let mut problems = problems(root, &pins)?;
     problems.extend(crate::parity::pin_problems(root)?);
-    if online {
-        problems.extend(online_problems(root, &pins)?);
-    }
     if problems.is_empty() {
         println!(
             "check-pins: rust-toolchain.toml and the workflows agree with pins.toml; the workspace's lints, the members, their lints, their build scripts (none in relay crates), the lock file's path packages, the relay crates' dependencies and the toolchain, clippy and cargo configuration are as docs/invariants.md requires, and the modules of parity/ and bench/ name their pins"
@@ -194,7 +135,7 @@ pub fn check(root: &Path, online: bool) -> Result {
     Err(format!("{} problem(s) (above)", problems.len()))
 }
 
-/// Every offline problem under root: a disagreement with pins.toml, or a
+/// Every problem under root: a disagreement with pins.toml, or a
 /// member, path package or configuration file that escapes the checks.
 pub fn problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
@@ -304,8 +245,8 @@ fn level(value: &Value) -> Option<&str> {
 
 /// Each lint of `FORBIDDEN` is at deny, or forbid, in Cargo.toml's
 /// `[workspace.lints.clippy]`: that table is the only one that bans them in
-/// the members that inherit it (xtask and lint-fixtures; relay-native and
-/// relay-hermit write it out), and
+/// the members that inherit it (xtask and lint-fixtures; relay-native
+/// writes it out), and
 /// `core_lints` raises them to forbid whatever the table says. And
 /// `unsafe_code` is at forbid in `[workspace.lints.rust]`, for every member.
 fn workspace_lints(manifest: &Table) -> Vec<Problem> {
@@ -346,7 +287,7 @@ fn workspace_lints(manifest: &Table) -> Vec<Problem> {
         problems.push(Problem {
             file: "Cargo.toml".into(),
             text: format!(
-                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; xtask and lint-fixtures inherit this table, and check-pins holds relay-core's at forbid too and relay-native's and relay-hermit's at deny (docs/invariants.md, \"No `unsafe`\")",
+                "[workspace.lints.rust] does not forbid {UNSAFE} ({}): set it to \"forbid\"; xtask and lint-fixtures inherit this table, and check-pins holds relay-core's at forbid too and relay-native's at deny (docs/invariants.md, \"No `unsafe`\")",
                 at(rust, UNSAFE)
             ),
         });
@@ -767,7 +708,7 @@ const INSTALL_VALUE_FLAGS: [&str; 16] = [
 ];
 
 /// What in one workflow names a toolchain or a tool version that pins.toml
-/// does not: a nightly by date, a channel given to rustup or cargo, or a
+/// does not: a nightly by date, another channel given to rustup or cargo, or a
 /// `cargo install` of a tool at another version or at none.
 pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
     let mut problems = Vec::new();
@@ -792,12 +733,12 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
                     .collect();
-                if nightly.len() >= "nightly-0000-00-00".len() && !pins.is_channel(&nightly[..18]) {
+                if nightly.len() >= "nightly-0000-00-00".len() {
                     bad(
                         n,
                         format!(
-                            "names {nightly}, and pins.toml's nightlies are {} (Hermit) and {} (Hermit's loader): name one of those, or move pins.toml",
-                            pins.hermit, pins.hermit_loader
+                            "names {nightly}, and pins.toml names one toolchain, {:?}: use it",
+                            pins.host
                         ),
                     );
                 }
@@ -855,12 +796,12 @@ pub fn workflow_problems(file: &str, text: &str, pins: &Pins) -> Vec<Problem> {
             }
         }
         for channel in channels {
-            if !pins.is_channel(&channel) {
+            if channel != pins.host {
                 bad(
                     n,
                     format!(
-                        "names the toolchain {channel:?}, and pins.toml names {:?} (host), {:?} (Hermit) and {:?} (Hermit's loader): use one of them",
-                        pins.host, pins.hermit, pins.hermit_loader
+                        "names the toolchain {channel:?}, and pins.toml names {:?}: use it",
+                        pins.host
                     ),
                 );
             }
@@ -904,95 +845,6 @@ fn installs(words: &[&str]) -> Vec<(String, Option<String>)> {
     tools
 }
 
-/// Each fork's tag still names its commit, and hermit-rs at that commit pins
-/// the Hermit channel.
-fn online_problems(root: &Path, pins: &Pins) -> Result<Vec<Problem>> {
-    let mut problems = Vec::new();
-    for fork in &pins.forks {
-        let tag = format!("refs/tags/{}", fork.tag);
-        let listing = Cmd::new("git", root)
-            .args(["ls-remote", &fork.repository, &tag, &format!("{tag}^{{}}")])
-            .read()?;
-        let commit = tag_commit(&listing, &tag);
-        if commit.as_deref() != Some(fork.commit.as_str()) {
-            problems.push(Problem {
-                file: format!("pins.toml [forks.{}]", fork.name),
-                text: format!(
-                    "tag {} of {} names {}, not {}: find out why the tag moved before changing the pin",
-                    fork.tag,
-                    fork.repository,
-                    commit.as_deref().unwrap_or("nothing"),
-                    fork.commit
-                ),
-            });
-        }
-    }
-    // The build fetches none of these, and a release's notes link them.
-    let cache = root.join("target/appliance/cache");
-    std::fs::create_dir_all(&cache)
-        .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
-    for arch in crate::appliance::pins(&read_toml(&root.join("pins.toml"))?)? {
-        for file in &arch.source {
-            if let Err(text) = crate::appliance::fetch(&cache, file) {
-                problems.push(Problem {
-                    file: format!("pins.toml [appliance.{}]", arch.name),
-                    text: format!("a file of the kernel's source: {text}"),
-                });
-            }
-        }
-    }
-    let hermit_rs = pins.fork("hermit-rs")?;
-    let path = hermit_rs
-        .repository
-        .strip_prefix("https://github.com/")
-        .ok_or("pins.toml: forks.hermit-rs.repository is not a https://github.com/ URL")?;
-    let url = format!(
-        "https://raw.githubusercontent.com/{path}/{}/rust-toolchain.toml",
-        hermit_rs.commit
-    );
-    let text = Cmd::new("curl", root).args(["-fsSL", &url]).read()?;
-    let channel = text
-        .parse::<Table>()
-        .ok()
-        .and_then(|t| {
-            t.get("toolchain")
-                .and_then(Value::as_table)
-                .and_then(|t| t.get("channel"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
-    if channel != pins.hermit {
-        problems.push(Problem {
-            file: "pins.toml [toolchains]".into(),
-            text: format!(
-                "hermit is {}, and hermit-rs at {} pins {channel:?}: make them equal, and move the workspace's rust-version with it",
-                pins.hermit, hermit_rs.commit
-            ),
-        });
-    }
-    Ok(problems)
-}
-
-/// The commit a `git ls-remote` listing gives a tag: the peeled line of an
-/// annotated tag, else the tag's own.
-fn tag_commit(listing: &str, tag: &str) -> Option<String> {
-    let mut direct = None;
-    for line in listing.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(sha), Some(name)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if name == format!("{tag}^{{}}") {
-            return Some(sha.to_string());
-        }
-        if name == tag {
-            direct = Some(sha.to_string());
-        }
-    }
-    direct
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1000,9 +852,6 @@ mod tests {
     fn pins() -> Pins {
         Pins {
             host: "1.100.1".into(),
-            hermit: "nightly-2026-02-01".into(),
-            hermit_loader: "nightly-2026-08-15".into(),
-            forks: Vec::new(),
             tools: BTreeMap::from([("cargo-deny".into(), "0.22.3".into())]),
         }
     }
@@ -1018,17 +867,16 @@ mod tests {
     fn a_workflow_on_the_pins_passes() {
         let workflow = "
       - run: rustup toolchain install
-      - run: rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src
-      - run: rustup toolchain install nightly-2026-08-15 --profile minimal --component llvm-tools
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       - run: cargo install --locked cargo-deny@0.22.3
-      - run: cargo +nightly-2026-02-01 build
+      - run: cargo +1.100.1 build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ";
         assert_eq!(texts(workflow), Vec::<String>::new());
     }
 
     #[test]
-    fn another_nightly_fails() {
+    fn a_nightly_fails() {
         let found = texts("      - run: rustup toolchain install nightly-2026-11-04");
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found[0].contains("nightly-2026-11-04"));
@@ -1183,16 +1031,5 @@ mod tests {
         );
         let clippy = lints.get("clippy").and_then(Value::as_table).unwrap();
         assert_eq!(clippy.get("panic").and_then(Value::as_str), Some("deny"));
-    }
-
-    #[test]
-    fn the_peeled_commit_of_an_annotated_tag() {
-        let listing = "1b14 refs/tags/t\nd73a refs/tags/t^{}\n";
-        assert_eq!(tag_commit(listing, "refs/tags/t").as_deref(), Some("d73a"));
-        assert_eq!(
-            tag_commit("47c7 refs/tags/t\n", "refs/tags/t").as_deref(),
-            Some("47c7")
-        );
-        assert_eq!(tag_commit("", "refs/tags/t"), None);
     }
 }

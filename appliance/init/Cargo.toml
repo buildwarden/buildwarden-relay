@@ -3,7 +3,6 @@ name = "relay-init"
 description = "PID 1 of the relay's appliance: loads the kernel's modules, sets the links and the firewall over netlink, and runs the relay."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

@@ -99,7 +99,7 @@ async fn receive(s: &mut DuplexStream) -> Received {
                 let progress = decoder.decode(&buf, &mut body).unwrap();
                 buf.drain(..progress.consumed);
                 if let Some(end) = progress.end {
-                    trailers = end.map(|b| b.as_bytes().to_vec()).unwrap_or_default();
+                    trailers = end.map_or_default(|b| b.as_bytes().to_vec());
                     break;
                 }
                 let mut chunk = [0; 4096];

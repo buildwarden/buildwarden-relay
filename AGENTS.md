@@ -8,20 +8,20 @@ rewrite of the relay: the build environment's only network path, which records
 every byte the build receives to a signed ledger and streams every output to
 the host's collector. It is a component of the componentization program. The
 relay's behaviour is in `relay-core`, over the kernel's network path or its
-own stack on a frame link; `relay-native` serves it on Linux only,
-and `relay-hermit` as a Hermit unikernel. The appliance is a Linux VM image
+own stack on a frame link; `relay-native` serves it on Linux only.
+The appliance is a Linux VM image
 whose one service is `relay-native`.
 
 ## Where things are
 
 | You need | Read |
 |---|---|
-| The relay's invariants (no `unsafe`, no filesystem, no process, no build script, nothing Hermit cannot compile, admitted dependencies), what the appliance's init may do, and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
-| How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies; the appliance's boot keys, NICs, firewall and console; the unikernel's command line and console | [`docs/running.md`](docs/running.md) |
+| The relay's invariants (no `unsafe`, no filesystem, no process, no build script, admitted dependencies), what the appliance's init may do, and the check that enforces each | [`docs/invariants.md`](docs/invariants.md) |
+| How the relay is launched and what a user sees: refusals, exit statuses, log, ports, replies; the appliance's boot keys, NICs, firewall and console | [`docs/running.md`](docs/running.md) |
 | The gate, run before every push and by the loop and CI | `cargo xtask gate` ([`xtask/`](xtask/)); [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup |
-| The toolchains, the Hermit forks, the tool versions, the Go relay's commit and the appliance's Alpine release | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
+| The toolchain, the tool versions, the Go relay's commit and the appliance's Alpine release | [`pins.toml`](pins.toml), held by `cargo xtask check-pins` |
 | The appliance: its init, its firewall in nft's words, the kernel modules it loads, the offer of its kernel's source | [`appliance/`](appliance/); `cargo xtask appliance` |
-| The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`), `relay-hermit` (the unikernel, which `cargo xtask unikernel build` links with its kernel) |
+| The crates | [`crates/`](crates/): `relay-core` (the logic), `relay-native` (the binary `relay`) |
 | The standards until M6 moves them here: GLOBAL- and RELAY- rules | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
 | How a release is made: the tag, `release.yml`, `cargo xtask release` | [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing" |

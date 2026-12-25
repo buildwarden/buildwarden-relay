@@ -2,11 +2,11 @@
 
 What the relay's code may never do, and the check that enforces each. Every
 check runs in `cargo xtask gate`, which the loop's fast gate and CI's `gate`
-job run, but `check-pins --online`, which CI runs weekly. A check is tested
+job run. A check is tested
 by a lint fixture that must fail with that check's lint (`cargo xtask
 lint-fixtures`) where its section names one; where it says "no fixture", it
-is not. There is no exemption list and no sanctioned `allow` but at the two
-sites "No `unsafe`" names: "No suppression" says which ways of lowering a
+is not. There is no exemption list and no sanctioned `allow` but at the one
+site "No `unsafe`" names: "No suppression" says which ways of lowering a
 lint the gate fails on, and those it does not. An exception is a change to
 the relay's design, and every file below raises the loop's security trigger
 when it changes.
@@ -21,8 +21,7 @@ check-pins`), so no code the relay links escapes the checks.
 
 Clippy sees the cfg branches the gate compiles: the host's target
 (`x86_64-unknown-linux-gnu` in CI), in the dev profile, with each crate's
-default features, and on the Hermit channel those of `x86_64-unknown-hermit`
-and `aarch64-unknown-hermit`. The source scan reads every cfg branch and macro
+default features. The source scan reads every cfg branch and macro
 input, but only for what it scans for: the paths, the keyword and the
 attributes its rows below name. What clippy alone bans (`Path`'s filesystem
 methods, `std::env`'s, the panicking calls) is checked in the branches the
@@ -35,8 +34,8 @@ build and never seen by clippy ("No suppression").
 
 ## No `unsafe`
 
-The relay's code has two `unsafe` blocks, one in each entry crate, and no
-other is allowed. The rule behind both (Jeff, m3-relay-host-mode q3): `unsafe` is
+The relay's code has one `unsafe` block, in relay-native, and no
+other is allowed. The rule behind it (Jeff, m3-relay-host-mode q3): `unsafe` is
 acceptable where the relay's own code guards what the compiler cannot
 check, and the guarded line is a notable simplification over the safe
 alternative, since lower complexity is easier to maintain. Each such site is
@@ -57,30 +56,16 @@ anything is served. The safe alternative, a reader thread on nix's raw-fd
 `recv` and `send`, carries the same hazard unlabelled and cannot read the
 socket's type.
 
-relay-hermit's site (Jeff, m3-relay-unikernel q1): `socket` in
-`crates/relay-hermit/src/link.rs` opens the build link's packet socket with
-`hermit_abi::socket` and adopts the descriptor with `OwnedFd::from_raw_fd`.
-The call takes three integers and no memory of the caller's, so I/O safety
-alone is at stake again, and the block guarantees it: a descriptor that is
-not negative is open and new, and nothing else has seen it. It runs once,
-before the reactor or any other thread starts; reads and writes then go
-through mio's safe socket type. There is no safe alternative: nothing in std, and no safe crate,
-opens a packet socket on Hermit. Hermit has one address space, so the
-kernel's own `unsafe` code, which these checks do not read, is not isolated
-from the relay's.
-
 | Check | Where |
 |---|---|
-| `unsafe_code = "forbid"` for every member but relay-native and relay-hermit; those two at `deny`, so that the one site of each can allow it | `Cargo.toml`, `[workspace.lints.rust]`; relay-core's, relay-native's and relay-hermit's `[lints.rust]`; `cargo xtask check-pins` fails when the workspace's or relay-core's is anything but `forbid`, or when relay-native's or relay-hermit's table is anything but the workspace's with `unsafe_code` at `deny` |
-| `#![forbid(unsafe_code)]` at each relay crate's root, `#![deny(unsafe_code)]` at relay-native's and relay-hermit's (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
-| The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input, but the two sites' blocks, each held to its exact tokens in its own file (`crates/relay-native/src/unix/frames.rs`, `crates/relay-hermit/src/link.rs`), with one `allow(unsafe_code)` over it: a second of either there, or either anywhere else, is reported | `cargo xtask lint-sources` |
+| `unsafe_code = "forbid"` for every member but relay-native; that one at `deny`, so that its one site can allow it | `Cargo.toml`, `[workspace.lints.rust]`; relay-core's and relay-native's `[lints.rust]`; `cargo xtask check-pins` fails when the workspace's or relay-core's is anything but `forbid`, or when relay-native's table is anything but the workspace's with `unsafe_code` at `deny` |
+| `#![forbid(unsafe_code)]` at each relay crate's root, `#![deny(unsafe_code)]` at relay-native's (no fixture, and nothing checks it stays: the row above holds without it) | `crates/*/src/{lib,main}.rs` |
+| The keyword `unsafe` anywhere in relay code, in every cfg branch and macro input, but the site's block, held to its exact tokens in its own file (`crates/relay-native/src/unix/frames.rs`), with one `allow(unsafe_code)` over it: a second of either there, or either anywhere else, is reported | `cargo xtask lint-sources` |
 
 Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`;
 `sources/unsafe-beside-adoption` (a second `unsafe` beside the adoption, in
-its own file) and `sources/unsafe-beside-packet-socket` (the same beside
-relay-hermit's); `pins/workspace-lints` (`unsafe_code` at `deny` in the
-workspace's table and in relay-core's); `pins/native-lints` and
-`pins/hermit-lints` (relay-native's and relay-hermit's tables with
+its own file); `pins/workspace-lints` (`unsafe_code` at `deny` in the
+workspace's table and in relay-core's); `pins/native-lints` (relay-native's table with
 `unsafe_code` at `allow`).
 
 ## No filesystem (RELAY-07)
@@ -91,12 +76,11 @@ RELAY-07).
 
 | Check | Where |
 |---|---|
-| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, denied (forbidden in relay-core), on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
+| `std::fs`'s types and free functions, the filesystem methods of `std::path::Path`, `std::env::{temp_dir, set_current_dir}`: `disallowed_types` and `disallowed_methods`, denied (forbidden in relay-core) | `clippy.toml`; `cargo xtask gate`'s clippy step |
 | A path or `use` of `std::fs`, `std::os::*::fs`, `tokio::fs`, `async_std::fs` or `smol::fs`, in every cfg branch and macro input | `cargo xtask lint-sources` |
 | tokio's `fs` and `full` features | `deny.toml`, `[[bans.features]]` |
 
 Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
-`hermit-path-exists` (clippy on the Hermit channel, for each Hermit target);
 `sources/tokio_fs.rs`, `sources/cfg_branch.rs`, `sources/os_fs.rs`,
 `sources/in_macro.rs`; `deny/tokio-feature` (`feature-banned`).
 
@@ -104,7 +88,7 @@ Fixtures: `fs-read`, `fs-file`, `path-exists`, `env-temp-dir` (clippy);
 
 | Check | Where |
 |---|---|
-| `std::process::{Command, Child, Stdio}` and `Command::new`, denied (forbidden in relay-core), on the host and for both Hermit targets | `clippy.toml`; `cargo xtask gate`'s clippy and hermit steps |
+| `std::process::{Command, Child, Stdio}` and `Command::new`, denied (forbidden in relay-core) | `clippy.toml`; `cargo xtask gate`'s clippy step |
 | A path or `use` of those, of `std::os::*::process`, `tokio::process`, `async_process` or `smol::process`, a glob that brings one in, or a name bound to a module that holds one | `cargo xtask lint-sources` |
 | tokio's `process` and `full` features | `deny.toml`, `[[bans.features]]` |
 
@@ -131,13 +115,12 @@ No fixture: the scan's own tests hold it.
 | Check | Where |
 |---|---|
 | `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` denied (forbidden in relay-core); the panicking ones not applied to tests (`clippy.toml`) | `Cargo.toml`, `[workspace.lints.clippy]`; relay-core's `Cargo.toml`, `[lints.clippy]`; `clippy.toml` |
-| Clippy's `all` and `pedantic` groups, run with `-D warnings`, on the host and for both Hermit targets | the same; `cargo xtask gate`'s clippy and hermit steps |
+| Clippy's `all` and `pedantic` groups, run with `-D warnings` | the same; `cargo xtask gate`'s clippy step |
 
 A pedantic lint that proves noise is turned off by name, in a pull request that
 says why.
 
-Fixtures: `unwrap`, `expect`, `panic`, `todo`, `unimplemented`, `dbg`;
-`hermit-unwrap` (clippy on the Hermit channel, for each Hermit target).
+Fixtures: `unwrap`, `expect`, `panic`, `todo`, `unimplemented`, `dbg`.
 
 ## No suppression
 
@@ -145,9 +128,9 @@ No relay code may lower a lint the workspace holds, or hide code from clippy.
 
 | Check | Where |
 |---|---|
-| In relay-core, `incompatible_msrv`, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member but relay-native and relay-hermit: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those nine at `forbid` | relay-core's `Cargo.toml`, `[lints]`; `cargo xtask check-pins` finds relay-core by its package name, wherever it sits, holds its table to `Cargo.toml`'s `[workspace.lints]` with the nine and `unsafe_code` at `forbid`, and fails when no member is named `relay-core` |
-| In the entry crates (relay-native, relay-hermit), and in xtask, the same nine are `deny`, so that a dependency's macro may allow one in its own expansion (clap's derive emits `allow(clippy::restriction)`, tokio's attribute macros `allow(clippy::expect_used)`), which `forbid` makes E0453 (Jeff, q4). An `allow` or `expect` of one written in an entry crate's source fails the scan, in the next row | `Cargo.toml`, `[workspace.lints.clippy]`, the table those crates inherit; `cargo xtask check-pins` fails when one of the nine is missing from it or set below `deny` |
-| An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which moves the bound `incompatible_msrv` checks; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch, but the two `allow(unsafe_code)` "No `unsafe`" names | `cargo xtask lint-sources` |
+| In relay-core, `disallowed_types`, `disallowed_methods`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` are `forbid`, as `unsafe_code` is in every member but relay-native: an `allow` or `expect` of one, however it is written or generated (a raw identifier, a macro, a file the scan does not read), is compile error E0453 (Jeff, q4). Cargo cannot raise a workspace lint for one member, so relay-core's `[lints]` is the workspace's written out with those eight at `forbid` | relay-core's `Cargo.toml`, `[lints]`; `cargo xtask check-pins` finds relay-core by its package name, wherever it sits, holds its table to `Cargo.toml`'s `[workspace.lints]` with the eight and `unsafe_code` at `forbid`, and fails when no member is named `relay-core` |
+| In relay-native, and in xtask, the same eight are `deny`, so that a dependency's macro may allow one in its own expansion (clap's derive emits `allow(clippy::restriction)`, tokio's attribute macros `allow(clippy::expect_used)`), which `forbid` makes E0453 (Jeff, q4). An `allow` or `expect` of one written in relay-native's source fails the scan, in the next row | `Cargo.toml`, `[workspace.lints.clippy]`, the table those crates have; `cargo xtask check-pins` fails when one of the eight is missing from it or set below `deny` |
+| An `allow` or `expect` naming a clippy lint, `unsafe_code` or `warnings` (what holds clippy's `all` and `pedantic` groups, which are `warn` under `-D warnings`), written as a raw identifier or not, in an attribute, inside `cfg_attr`, or in a macro's input; `clippy::msrv`, which sets the version clippy lints an item for; and a `cfg` or `cfg_attr` whose condition names `clippy`, which compiles code that clippy never sees. In every `.rs` file under `crates/*/src/`, in every cfg branch, but the one `allow(unsafe_code)` "No `unsafe`" names | `cargo xtask lint-sources` |
 | No `clippy.toml` but the root's, xtask's and the init's, and no `.clippy.toml`, in any member's directory or above it: clippy reads the nearest, which would replace the root's bans | `cargo xtask check-pins` |
 | `.cargo/config.toml` holds the `xtask` alias and nothing else, and `.cargo/config` does not exist: any other key (`rustflags`, `[env]`'s `CLIPPY_CONF_DIR`, a `rustc-wrapper`) can change what rustc or clippy enforces | the same |
 
@@ -158,14 +141,14 @@ Not checked: an `allow` the scan does not read. That is one a procedural
 macro builds from strings, and one in a file outside `crates/*/src/` that a
 crate compiles: by `#[path = "../extra.rs"]`, by `include!`, or as a `[lib]`
 or `[[bin]]` path its manifest sets. In relay-core such an `allow` can lower
-only the `warn` lints, clippy's groups; in the entry crates it can lower the
-nine denied ones too, which is what `deny` there costs (Jeff, q4).
+only the `warn` lints, clippy's groups; in relay-native it can lower the
+eight denied ones too, which is what `deny` there costs (Jeff, q4).
 
-Fixtures: `allow-forbidden` (clippy, E0453 for each of the nine, under the
+Fixtures: `allow-forbidden` (clippy, E0453 for each of the eight, under the
 table check-pins holds relay-core to); the clippy cases of the sections
-above, which lint-fixtures compiles under the workspace's table, the one the
-entry crates inherit; `pins/workspace-lints` (the workspace's table without
-one of the nine, and with one at `allow`; and `unsafe_code` at `deny` in it
+above, which lint-fixtures compiles under the workspace's table, relay-native's
+but for `unsafe_code`; `pins/workspace-lints` (the workspace's table without
+one of the eight, and with one at `allow`; and `unsafe_code` at `deny` in it
 and in relay-core's); `pins/core-lints` (relay-core,
 moved to `crates/core`, with the workspace's lints); `pins/no-core` (no
 member named `relay-core`);
@@ -191,23 +174,6 @@ the relay's design.
 
 Fixtures: `pins/build-script` (a `build.rs`, and a `package.build` key).
 
-## Nothing newer than Hermit can compile
-
-The unikernel builds on the nightly the carried `hermit-rs` pins, so
-relay-core must build with it as well as with the host's stable.
-
-| Check | Where |
-|---|---|
-| `rust-version = "1.94"`, the Hermit channel's last stable release, and `incompatible_msrv` denied: a std API stabilized later fails | `Cargo.toml` |
-| No feature gate (`#![feature]`, also inside `cfg_attr`) in relay-core, the crate under `crates/` whose `Cargo.toml` names that package, whatever its directory is called | `cargo xtask lint-sources` |
-| On the Hermit channel, with `-Zbuild-std`, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`: relay-core built, then clippy with `-D warnings` on relay-core and relay-hermit, the aarch64 target with `-C target-feature=+aes,+sha2` (graviola's instructions, which the unikernel cannot detect at run time) in the step's own environment; relay-core's tests run on that channel on the host: syntax stabilized later fails | `cargo xtask gate`'s hermit step |
-
-`rust-version` moves only when `pins.toml`'s Hermit channel moves.
-
-Fixtures: `api-after-msrv` (clippy, `incompatible_msrv`); `syntax-after-msrv`
-(the Hermit channel, E0658); `sources/feature_gate.rs`; `sources/core-moved`
-(relay-core in `crates/core`, a feature gate inside `cfg_attr` for Hermit).
-
 ## Dependencies are locked and admitted
 
 | Check | Where |
@@ -228,7 +194,7 @@ between smoltcp and nix. It goes when a smoltcp release moves to bitflags 2.
 Every other crate is held to one version.
 
 The graph cargo-deny checks covers every target the relay's forms and its
-tooling are built for: the two musl Linux targets, both Hermit targets,
+tooling are built for: the two musl Linux targets,
 `aarch64-apple-darwin`, for xtask and what its tests use alone, and
 `x86_64-pc-windows-msvc`; and every feature, so nothing banned waits behind
 one that a later build turns on.
@@ -236,15 +202,6 @@ one that a later build turns on.
 Fixtures: `deny/banned` and `deny/banned-feature` (`banned`), `deny/duplicate`
 (`duplicate`), `deny/wildcard` (`wildcard`), `deny/git-source`
 (`source-not-allowed`), `deny/licence` (`rejected`).
-
-The unikernel holds more than that graph. Its kernel and its loader are built
-from BuildWarden's forks (`hermit-kernel`, `hermit-loader`), and their
-dependencies are linked into the image, outside `deny.toml`. What holds them
-is the forks' commits in `pins.toml` and the lock files in those commits:
-`cargo xtask unikernel build` builds a checkout at that commit and no other,
-and fails when the checkout, its lock file included, differs from the commit
-before or after its build. The image is not reproducible, so nobody can
-confirm one by building it again; none is released.
 
 ## The appliance's init
 
@@ -282,16 +239,14 @@ Fixtures: `pins/init-dependency` (a relay crate that depends on it);
 `sources/init-allow` (an `allow` in its source, beside a file read and a
 process started, which must not be reported).
 
-## Toolchains and forks are pinned in one place
+## The toolchain and the tools are pinned in one place
 
 | Check | Where |
 |---|---|
 | `rust-toolchain.toml` names `pins.toml`'s host channel, and no legacy `rust-toolchain` file, which rustup reads in its place, exists | `cargo xtask check-pins` |
 | A workflow names no toolchain, and installs no tool, at a version `pins.toml` does not give (no fixture: xtask's unit tests) | the same |
 | Every member sits under `crates/` (or is `xtask`, `lint-fixtures` or `appliance/init`) and has `[lints] workspace = true` (relay-core: the table "No suppression" gives) and `publish.workspace = true`; every path package in `Cargo.lock` is such a member, by name and version, which together name one path package (cargo refuses two that share both); and no relay crate depends on `xtask`, `lint-fixtures` or `relay-init`, read from `Cargo.lock`'s dependency lists by name and version the same way | the same |
-| The unikernel's kernel and loader are built at the commits `pins.toml` names, on its `toolchains.hermit` and `toolchains.hermit-loader` (no fixture: xtask's unit tests) | `cargo xtask unikernel build` |
 | The Go modules that drive a relay (the five suites of `conformance/` that run against one, `parity/driver` and `bench`) name one harness. The two suites of a release, `relay-release-forms` and `relay-shape-linux-vm`, may each name another: they run on a release's files, and no driver or other suite runs beside them (no fixture: xtask's unit tests) | `cargo xtask check-pins` |
-| Each fork's tag still names its commit, `hermit-rs` at that commit still pins the Hermit channel, and each file of the appliance's kernel source is where its pin says, with its sha256 (no fixture: it reads the forks' repositories and kernel.org) | `cargo xtask check-pins --online`, weekly and on demand in CI |
 
 Fixtures: `pins/toolchain-mismatch`, `pins/legacy-toolchain`,
 `pins/member-lints`, `pins/member-publish`, `pins/member-outside-crates`,

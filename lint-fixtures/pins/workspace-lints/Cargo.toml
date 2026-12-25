@@ -12,7 +12,6 @@ publish = false
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
-incompatible_msrv = "deny"
 disallowed_types = "deny"
 disallowed_methods = "allow"
 expect_used = "deny"

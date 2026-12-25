@@ -396,8 +396,7 @@ pub fn target(request: &http::Request, sni: Option<&str>) -> Result<Target, Stri
     let host_field = http::values(&request.fields, "host")
         .next()
         .and_then(|v| std::str::from_utf8(v).ok())
-        .map(str::trim)
-        .unwrap_or_default();
+        .map_or_default(str::trim);
     if let Some(sni) = sni {
         // Inside TLS the request decides whether it is a reserved host's,
         // by its Host or else the server name (GUEST-17); anything else goes
@@ -438,8 +437,7 @@ fn response_fields(block: &HeaderBlock) -> Vec<Field> {
     http::read_response(block.as_bytes())
         .ok()
         .flatten()
-        .map(|(r, _)| r.fields)
-        .unwrap_or_default()
+        .map_or_default(|(r, _)| r.fields)
 }
 
 /// A head with `Connection: close` added before its end.

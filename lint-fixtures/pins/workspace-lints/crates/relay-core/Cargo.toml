@@ -8,7 +8,6 @@ publish.workspace = true
 unsafe_code = "deny"
 
 [lints.clippy]
-incompatible_msrv = "forbid"
 disallowed_types = "forbid"
 disallowed_methods = "forbid"
 unwrap_used = "forbid"
