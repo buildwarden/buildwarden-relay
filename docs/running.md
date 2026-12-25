@@ -77,10 +77,12 @@ What is logged:
   - the upstream roots, as a count plus each root's SHA-256 fingerprint, or `upstream TLS off (upstream_ca_certs null)`;
   - the relay's address and build link;
   - the addresses the claim excepts from what the relay refuses upstream, `upstream exceptions: <address or network>, ...`, or `upstream exceptions: none`;
+  - how long the completion waits for the exchanges in progress, `wait at completion: none`, `wait at completion: up to <n>s` or `wait at completion: until every exchange in progress has ended`;
   - the CA's algorithm (RSA 2048; its leaves' keys are ECDSA P-256), dates and fingerprint.
 - Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause; for an address the relay refuses, `<host> resolves to <address>, which is refused`, followed, when it is outside the build link, by `: a private or local address that upstream_allow does not list`.
 - Each handshake refused on 443: no SNI, or past the CA's not-after (once).
 - Each resolver that times out or fails. Each collector failure, once per request; an input the collector answers 404 is absent, not failed. A failed ledger stream, as an error.
+- At a completion that waits ("At the completion"): `completion: waiting for <k> exchanges in progress`, then `completion: <j> exchanges ended, <m> cut off`.
 - At completion: the exit code, and whether the ledger and the completion were delivered.
 - A build-facing listener's accept or receive that fails for the moment (out of descriptors or memory, or an error a peer brought), as a warning, tried again after 100 ms; one that fails otherwise, as an error, and the relay exits 1.
 
@@ -109,6 +111,23 @@ claim there is none: not for a resolver of `upstream_dns` or the host of a
 In container mode the relay refuses no address: what its container may reach
 is its launcher's to bound.
 
+## At the completion
+
+When the build completes, the relay answers every new request it would record
+`503 build complete`. The exchanges still in progress then (a download, an
+input or an artifact whose opening the ledger holds and whose end it does
+not) are waited for as the claim's `trailing_download_timeout_seconds` says
+(CLAIM-57, GUEST-61): not at all without the field or at 0, up to that many
+seconds, or, at -1, until every one has ended, with no limit of the relay's
+own. The wait ends as soon as none is left, and when the ledger's stream
+fails. One that ends within it is sent and recorded whole; one whose end the
+ledger does not hold by then is cut off: its connection closes before the end
+of its response, and the ledger holds its opening and no end. One whose end the
+ledger holds, but whose last bytes the build has not taken yet, is not waited
+for any longer and not cut off: it may still get them. The ledger is finished,
+the collector told and `/exit` answered only after that, a repeated `/exit` or
+`/v1/complete` included; the relay's heartbeats go on meanwhile.
+
 ## Claim replies the relay words (the prefixes are the spec's)
 
 ```
@@ -125,6 +144,7 @@ is its launcher's to bound.
 400 invalid claim: upstream_allow: [<i>] "<entry>" is not its own network address
 400 invalid claim: upstream_allow: [<i>] "<entry>" is not a private or link-local address
 400 invalid claim: upstream_allow: [<i>] "<entry>" is inside the build_link
+400 invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer of seconds
 400 claim refused: build_link: container mode does not take one
 400 claim refused: upstream_allow: container mode does not take one
 400 claim refused: --build-if=<name> holds no IPv4 address | holds more than one IPv4 address
@@ -152,8 +172,8 @@ A recorded response ends only once the ledger holds its close: the relay
 records the close, then sends the response's last bytes, so a build that
 completes on them has it in its ledger. Of a chunked response those are its last
 chunk and all that follows it, held until its trailers and final CRLF have come.
-A response still on its way when the build completes, or when the ledger's
-stream fails, is cut short: the connection closes before the response's end. A
+A response still on its way when the build completes and its wait is over ("At
+the completion"), or when the ledger's stream fails, is cut short: the connection closes before the response's end. A
 response with neither a length nor chunks ends when its connection closes, so
 the build cannot tell such a cut from its end.
 

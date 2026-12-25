@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::claim::endpoint::Starter;
 use sha2::{Digest as _, Sha256};
 
-use crate::claim::{Capture, Claim, Collector, Refusal};
+use crate::claim::{Capture, Claim, Collector, Refusal, Trailing};
 use crate::clock::Clock;
 use crate::collector::tunnel::Tunnel;
 use crate::collector::{Client, Http1, Transport};
@@ -88,7 +88,8 @@ pub struct Segment {
 
 /// What the log says of a claim taken: the collector and the capture
 /// mode, the resolvers, the upstream roots, the relay's address and build
-/// link, the exceptions to what is refused upstream, and the CA.
+/// link, the exceptions to what is refused upstream, the wait at the
+/// completion, and the CA.
 fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
     let collector = match &claim.collector {
         Collector::Tunnel => "the tunnel".to_owned(),
@@ -143,6 +144,12 @@ fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
         exceptions.join(", ")
     };
     log.event(Level::Info, &format!("upstream exceptions: {exceptions}"));
+    let wait = match claim.trailing_download_timeout {
+        Trailing::None => "none".to_owned(),
+        Trailing::Seconds(limit) => format!("up to {limit}s"),
+        Trailing::Unlimited => "until every exchange in progress has ended".to_owned(),
+    };
+    log.event(Level::Info, &format!("wait at completion: {wait}"));
     log.event(
         Level::Info,
         &format!(
@@ -300,14 +307,16 @@ impl Start {
             roots,
             Arc::clone(&log),
         ));
+        let heartbeat = Arc::new(Heartbeat::default());
         let completion = Completion::new(
             client.clone(),
             writer.clone(),
             Arc::clone(&gates),
             interceptor,
             clock,
+            Arc::clone(&heartbeat),
+            claim.trailing_download_timeout,
         );
-        let heartbeat = Arc::new(Heartbeat::default());
         let complete = Arc::clone(&completion) as Arc<dyn Complete>;
         let guest = Guest {
             client: client.clone(),

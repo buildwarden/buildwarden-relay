@@ -96,6 +96,19 @@ pub enum Capture {
     All,
 }
 
+/// How long the completion waits for the exchanges in progress (CLAIM-57,
+/// GUEST-61).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Trailing {
+    /// 0, or no field: not at all.
+    #[default]
+    None,
+    /// A positive number: at most that many seconds.
+    Seconds(u64),
+    /// -1: until every one has ended.
+    Unlimited,
+}
+
 /// A collector the relay requests itself (CLAIM-23): `http` only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollectorUrl {
@@ -173,10 +186,12 @@ pub struct Claim {
     /// network and its prefix length, an address with 32 (CLAIM-56); empty
     /// when the claim gives none.
     pub upstream_allow: Vec<(Ipv4Addr, u8)>,
+    /// How long the completion waits for the exchanges in progress.
+    pub trailing_download_timeout: Trailing,
 }
 
 /// The members of the claim, in the order the rules look at them.
-const MEMBERS: [&str; 9] = [
+const MEMBERS: [&str; 10] = [
     "collector_url",
     "collector_token",
     "capture_mode",
@@ -186,6 +201,7 @@ const MEMBERS: [&str; 9] = [
     "upstream_dns",
     "build_timeout_seconds",
     "upstream_allow",
+    "trailing_download_timeout_seconds",
 ];
 
 /// Reads a claim's body, for a relay in `mode` whose tunnel is open or not.
@@ -251,6 +267,9 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
         Some(v) => upstream_allow(v, build_link.as_ref())
             .map_err(|why| invalid(format!("upstream_allow: {why}")))?,
     };
+    let trailing_download_timeout =
+        trailing_download_timeout(fields.get("trailing_download_timeout_seconds"))
+            .map_err(invalid)?;
 
     let refused = |why: &str| Refusal::Refused(why.into());
     let Some(upstream_dns) = upstream_dns else {
@@ -290,6 +309,7 @@ pub fn read(body: &[u8], mode: Mode, tunnel_open: bool) -> Result<Claim, Refusal
         upstream_dns,
         build_timeout_seconds,
         upstream_allow,
+        trailing_download_timeout,
     })
 }
 
@@ -734,6 +754,24 @@ fn positive_integer(value: &Value) -> Option<u64> {
         return None;
     }
     text.parse().ok().filter(|&n| n > 0)
+}
+
+/// The wait of `trailing_download_timeout_seconds` (CLAIM-57): `-1`, `0` or a
+/// positive integer up to `i64::MAX`; no field is 0.
+fn trailing_download_timeout(value: Option<&Value>) -> Result<Trailing, String> {
+    let Some(value) = value else {
+        return Ok(Trailing::None);
+    };
+    match value {
+        Value::Number(text) if text == "-1" => Some(Trailing::Unlimited),
+        Value::Number(text) if text == "0" => Some(Trailing::None),
+        _ => positive_integer(value)
+            .filter(|&n| i64::try_from(n).is_ok())
+            .map(Trailing::Seconds),
+    }
+    .ok_or_else(|| {
+        "trailing_download_timeout_seconds is not -1, 0 or a positive integer of seconds".into()
+    })
 }
 
 /// The collector's base URL (CLAIM-23): `http://host[:port][/path]`, with

@@ -20,18 +20,18 @@
 //! The [`Gates`] come first: after completion every recordable request gets
 //! `503 build complete` (D18), and after the ledger's stream has failed
 //! `503 ledger unavailable` (Decision 12), unrecorded, and the connection
-//! closes. An exchange in flight when the stream fails is aborted where it
-//! stands, and its build connection ends ([`Gates::recording`]). A record
-//! that cannot be written aborts the exchange.
+//! closes. An exchange in flight when the stream fails, or when the
+//! completion stops waiting for it (GUEST-61), is aborted where it stands,
+//! and its build connection ends ([`Gates::recording`]). A record that cannot
+//! be written aborts the exchange.
 //!
 //! A response's close is recorded before its last bytes are sent
 //! ([`Exchange::end`]): the build can complete the moment it has them, and
 //! the completion ends the ledger, which must hold how the exchange ended.
 
-use std::future::{Future, poll_fn};
-use std::pin::pin;
+use std::future::poll_fn;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ use crate::collector::Upload;
 use crate::guest;
 use crate::http::{self, Chunked, Field, Framing, HeaderBlock};
 use crate::io::{BoxFuture, BoxStream, Through};
-use crate::ledger::writer::{FailClosed, Writer};
+use crate::ledger::writer::Writer;
 use crate::ledger::{Channel, Hasher, Kind, Metadata, Payload};
 use crate::log::Level;
 
@@ -51,65 +51,6 @@ pub const HEAD_TIME: Duration = Duration::from_secs(30);
 
 /// How much is read at once.
 const READ: usize = 64 << 10;
-
-/// What refuses every recordable request: the build's completion (D18) and
-/// the ledger stream's failure (Decision 12).
-#[derive(Debug, Default)]
-pub struct Gates {
-    /// The fail-closed state the ledger's writer sets.
-    pub failed: Arc<FailClosed>,
-    completed: AtomicBool,
-}
-
-impl Gates {
-    /// Gates over the ledger writer's fail-closed state.
-    #[must_use]
-    pub fn new(failed: Arc<FailClosed>) -> Arc<Self> {
-        Arc::new(Self {
-            failed,
-            completed: AtomicBool::new(false),
-        })
-    }
-
-    /// Marks the build complete: nothing more is recorded.
-    pub fn complete(&self) {
-        self.completed.store(true, Ordering::SeqCst);
-    }
-
-    /// Whether the build has completed.
-    #[must_use]
-    pub fn completed(&self) -> bool {
-        self.completed.load(Ordering::SeqCst)
-    }
-
-    /// The body of the `503` a recordable request gets now, if any.
-    #[must_use]
-    pub fn refusal(&self) -> Option<&'static str> {
-        if self.completed() {
-            Some("build complete")
-        } else if self.failed.cause().is_some() {
-            Some("ledger unavailable")
-        } else {
-            None
-        }
-    }
-
-    /// Runs `work`, an exchange the ledger records, unless the ledger's
-    /// stream fails first: `work` is then dropped where it stands, which
-    /// aborts the exchange and leaves nothing more of it to reach the build
-    /// (Decision 12), and the answer is `None`.
-    pub async fn recording<T>(&self, work: impl Future<Output = T>) -> Option<T> {
-        let mut work = pin!(work);
-        let mut failed = pin!(self.failed.failed());
-        poll_fn(|cx| {
-            if let Poll::Ready(done) = work.as_mut().poll(cx) {
-                return Poll::Ready(Some(done));
-            }
-            failed.as_mut().poll(cx).map(|()| None)
-        })
-        .await
-    }
-}
 
 /// Opens connections upstream on the build's behalf: the name resolved
 /// through the claim's resolvers, the egress rule applied (GUEST-45,
@@ -634,6 +575,8 @@ pub struct Proxy {
 struct Exchange<'a> {
     writer: &'a Writer,
     channel: Channel,
+    /// What the completion sees of it, begun before `channel` was opened.
+    progress: &'a InProgress<'a>,
 }
 
 impl Exchange<'_> {
@@ -678,16 +621,18 @@ impl Exchange<'_> {
             .await
     }
 
+    /// Records the exchange's last record, the close or the artifact, unless
+    /// the completion has cut the exchange off.
+    async fn last(&self, kind: Kind, payload: Payload, meta: Metadata) -> Result<(), String> {
+        self.progress.close()?;
+        self.writer
+            .record(kind, &self.channel, payload, Some(meta))
+            .await
+    }
+
     async fn close(&self, hashed: Hasher, status: u16) -> Result<(), String> {
         let meta = Metadata::http_body(Some(status));
-        self.writer
-            .record(
-                Kind::Close,
-                &self.channel,
-                Payload::inbound(hashed),
-                Some(meta),
-            )
-            .await
+        self.last(Kind::Close, Payload::inbound(hashed), meta).await
     }
 
     /// Ends a recorded response, the one way one ends whole: records its
@@ -712,6 +657,13 @@ impl Exchange<'_> {
 
 /// Whether the connection stays open after an exchange.
 type Keep = bool;
+
+/// Flushes what an exchange that is to `keep` its connection, or not, wrote:
+/// its last bytes too are the build's before the completion stops waiting
+/// for it, which a TLS stream may still hold.
+async fn sent(conn: &mut Conn, keep: Keep) -> Result<Keep, String> {
+    Ok(conn.stream.flush().await.is_ok() && keep)
+}
 
 /// An upstream connection kept for the next request of the same build
 /// connection, while host, port and TLS stay the same.
@@ -823,24 +775,38 @@ impl Proxy {
         if let Some(host) = guest::reserved(&target.routed) {
             return self.reserved(conn, request, &target, host).await;
         }
-        if let Some(why) = self.gates.refusal() {
+        let progress = self.gates.exchange();
+        if let Err(why) = progress.begin() {
             let refused = answering(&request.method, reply(503, why, true));
             let _ = conn.stream.write_all(&refused).await;
             return false;
         }
         self.activity.touch();
-        let proxied = self.proxy(conn, request, &target, kept);
-        matches!(self.gates.recording(proxied).await, Some(Ok(true)))
+        let proxied = async {
+            let keep = self.proxy(conn, request, &target, kept, &progress).await?;
+            sent(conn, keep).await
+        };
+        matches!(
+            self.gates.recording(&progress, proxied).await,
+            Some(Ok(true))
+        )
     }
 
-    /// Opens the exchange's record: the open and the request's head.
-    async fn open(&self, request: &http::Request, url: &str) -> Result<Exchange<'_>, String> {
+    /// Opens the record of the exchange `progress`: the open and the
+    /// request's head.
+    async fn open<'a>(
+        &'a self,
+        request: &http::Request,
+        url: &str,
+        progress: &'a InProgress<'a>,
+    ) -> Result<Exchange<'a>, String> {
         let protocol = format!("HTTP/1.{}", request.minor);
         let meta = Metadata::http_open(&request.method, url, &protocol);
         let channel = self.writer.open(Some(meta)).await?;
         let exchange = Exchange {
             writer: &self.writer,
             channel,
+            progress,
         };
         exchange
             .head(&request.block, &request.fields, false)
@@ -945,8 +911,9 @@ impl Proxy {
         request: &http::Request,
         target: &Target,
         kept: &mut Option<Held>,
+        progress: &InProgress<'_>,
     ) -> Result<Keep, String> {
-        let exchange = self.open(request, &target.url).await?;
+        let exchange = self.open(request, &target.url, progress).await?;
         // The capture names (N15): a sequence, the method, host and path.
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let path = target.path.split('?').next().unwrap_or_default();
@@ -1142,6 +1109,8 @@ impl Proxy {
     }
 }
 
+mod gates;
+pub use gates::{Gates, InProgress};
 mod reserved;
 pub use reserved::{Complete, Guest, MAX_ARTIFACT};
 

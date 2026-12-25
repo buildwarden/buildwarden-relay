@@ -8,11 +8,11 @@ and the four that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | `v0.2.0-dev.5` |
-| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.4` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.5` |
-| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.4` |
-| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.4` |
+| `relay-claim/` | the relay's claim | `v0.2.0-dev.6` |
+| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.5` |
+| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.6` |
+| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.5` |
+| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.5` |
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.6` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.3` |
 | `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
@@ -24,7 +24,7 @@ no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
 The five of a relay require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
+`v0.3.0-dev.8`, and so do `parity/driver` and `bench`: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
 The four of a release require it at `v0.3.0-dev.8`, but
 `relay-shape-oci-image/` at `v0.3.0-dev.9`: they may each require another
@@ -36,10 +36,10 @@ specifications' pull request instead, so that the new suites run in this
 repository's CI while the item is built and reviewed. The item lists the
 commit in `INTERIM` in
 [`xtask/src/conformance.rs`](../xtask/src/conformance.rs), which is empty
-otherwise. Every module that needs an untagged version then names that one commit: its specification is
-required at its pseudo-version, and the harness version the specification's
-`go.mod` requires, when it has no tag yet either, is mapped by one `replace`
-line to the same harness at the same commit:
+otherwise. Every module that needs an untagged version then names that one
+commit: its specification is required at its pseudo-version, and the harness
+version the specification's `go.mod` requires, when it has no tag yet either,
+is mapped by one `replace` line to the same harness at the same commit:
 
 ```
 require github.com/buildwarden/buildwarden-specs/relay-claim <pseudo-version of the commit>
