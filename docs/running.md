@@ -192,6 +192,46 @@ the build cannot tell such a cut from its end.
 
 They are joined with `; ` when there are several.
 
+## The image
+
+`image/Dockerfile` makes the image: `FROM scratch`, the binary alone at
+`/relay`, mode 0555 and owned by 0:0, entry point `/relay`, no `Cmd`, user
+65532:65532. A release carries it for each architecture as the shape
+`oci-image/v1` (buildwarden-specs' `relay-shape-oci-image`), the file
+`oci-image_<arch>.tar`, which `docker load -i` takes, and pushes the same
+image to `ghcr.io/buildwarden/relay` under the release's own tag, an index
+of the two architectures:
+
+```sh
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --sysctl net.ipv4.ip_unprivileged_port_start=53 --network <the build network> \
+  --env WARDEN_CLAIM_TOKEN ghcr.io/buildwarden/relay:v1.0.0-dev.1 \
+  --mode=container --claim-addr=<address>:8301 --build-if=eth0
+```
+
+With the container driver: `relay_image = "ghcr.io/buildwarden/relay:<tag>"`.
+The `latest` tag and the v0 tags of that package are the Go relay's.
+
+What its launcher gives it, as the shape's document has it:
+
+- the arguments of container mode and `WARDEN_CLAIM_TOKEN`, and nothing else;
+  the image's own entry point and user, unchanged;
+- in the container's network namespace, the interface `--build-if` names with
+  the relay's one IPv4 address, a route upstream, and a claim address the
+  claimant reaches; what the container may reach is the launcher's to bound;
+- `net.ipv4.ip_unprivileged_port_start` at most 53, so that its ordinary user
+  binds 53, 80 and 443: podman's default is 1024, docker's 0. No capability
+  and no root;
+- a read-only root and no volume: it writes nothing;
+- a claim with `upstream_dns` and no `build_link`: the image has no resolver
+  configuration (CLAIM-32), and container mode refuses a `build_link`;
+- no restart: a relay that exited is never claimed again with its token. The
+  launcher stops and removes the container, and keeps its log, the relay's
+  standard error.
+
+The claim token is in the container's environment, which whoever can inspect
+the host's containers can read.
+
 ## The appliance
 
 The relay's Linux appliance for qemu (`appliance/`): a kernel and one

@@ -1,10 +1,12 @@
 name: release
 
 # A relay release (CONTRIBUTING.md, "Releasing"): Jeff's tag builds the
-# static binary for Linux on amd64 and on arm64 and the appliance with that
-# binary in it, each on a runner of its own, tests those exact files, writes
-# their manifest, relay-release.json, checks the whole against
-# relay-release-forms and relay-shape-linux-vm, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
+# static binary for Linux on amd64 and on arm64, the appliance with that
+# binary in it and the container image of that binary alone, each on a
+# runner of its own, tests those exact files, writes their manifest,
+# relay-release.json, checks the whole against relay-release-forms,
+# relay-shape-linux-vm and relay-shape-oci-image, pushes the images to
+# ghcr.io/buildwarden/relay under the release's own tag, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
 # program/componentization, are pre-releases; vX.Y.Z, on main, is a release;
 # any other tag fails before anything is built.
 #
@@ -16,7 +18,11 @@ name: release
 # pinned by full commit SHA, a timeout on every job. Besides: no cache is
 # restored, so nothing a pull request or a trunk's run wrote is in a release;
 # and the publish job, the only one whose token can write, runs only on a
-# tag, checks out nothing and runs nothing of this repository.
+# tag, checks out nothing and runs nothing of this repository. It alone holds
+# a credential of the registry, packages: write, which reaches every tag of
+# the package, the Go relay's and latest included: it pushes two digests and
+# the release's own tag, and that only after finding the tag absent or
+# already naming exactly those two.
 
 on:
   pull_request:
@@ -40,6 +46,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The package the images are pushed to, the Go relay's too: its v0 tags and
+  # latest are the Go relay's, which check-tag's refusal of v0 keeps apart.
+  IMAGE: ghcr.io/buildwarden/relay
 
 jobs:
   check:
@@ -114,6 +123,16 @@ jobs:
       - run: cargo xtask conformance build
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run
+      # The very image the oci target's suites just ran, saved before
+      # anything else is built: one platform's manifest alone, as
+      # relay-shape-oci-image's archive is, under the release's own tag.
+      - env:
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || 'dev' }}
+        run: |
+          mkdir -p release
+          docker tag buildwarden-relay:conformance "$IMAGE:$TAG"
+          docker save --platform "linux/$ARCH" "$IMAGE:$TAG" > "release/oci-image_$ARCH.tar"
       - run: cargo xtask appliance build
       - run: cargo xtask appliance check
       # Every suite against the image, as qualification.yml runs them.
@@ -125,7 +144,6 @@ jobs:
           ARCH: ${{ matrix.arch }}
           APPLIANCE: target/appliance/${{ matrix.appliance }}
         run: |
-          mkdir release
           cp target/conformance/relay "release/relay_linux_$ARCH"
           cp "$APPLIANCE/vmlinuz" "release/linux-vm_${ARCH}_kernel"
           cp "$APPLIANCE/initramfs" "release/linux-vm_${ARCH}_initramfs"
@@ -158,9 +176,11 @@ jobs:
       - working-directory: release
         run: |
           for arch in amd64 arm64; do
-            ls -l relay_linux_$arch linux-vm_${arch}_kernel linux-vm_${arch}_initramfs linux-vm_${arch}_contents.json
+            ls -l relay_linux_$arch linux-vm_${arch}_kernel linux-vm_${arch}_initramfs linux-vm_${arch}_contents.json oci-image_$arch.tar
           done
-      - run: cargo xtask release manifest release
+      # Each image's entry names it in the package by its digest, which the
+      # publish job pushes it to.
+      - run: cargo xtask release manifest release -image "$IMAGE"
       - run: cat release/relay-release.json
       # The release's notes, which the publish job takes as they are. What
       # they say of the kernel's source is the images' own words
@@ -168,11 +188,14 @@ jobs:
       - working-directory: release
         env:
           SHA: ${{ github.sha }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || 'dev' }}
         run: |
           spec=$(jq -r '.specs[] | select(startswith("relay-shape-linux-vm/"))' relay-release.json)
+          oci_spec=$(jq -r '.specs[] | select(startswith("relay-shape-oci-image/"))' relay-release.json)
+          images=$(jq -r '.shapes[] | select(.shape == "oci-image/v1") | "- linux/\(.arch): `\(.image)`"' relay-release.json)
           offer=$(jq -rse 'map(.kernel.source_offer // error("a contents file has no source_offer")) | unique | join("\n\n")' linux-vm_*_contents.json)
           {
-            echo "The relay's native binaries, built from $SHA, and for each architecture the Linux VM image \`linux-vm/v1\`, a kernel and an initramfs with that binary in it, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it, and [relay-shape-linux-vm](https://github.com/buildwarden/buildwarden-specs/blob/$spec/relay-shape-linux-vm/v1.md) says how a launcher boots the image."
+            echo "The relay's native binaries, built from $SHA, and for each architecture the Linux VM image \`linux-vm/v1\`, a kernel and an initramfs with that binary in it, and the container image \`oci-image/v1\`, that binary alone, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it, [relay-shape-linux-vm](https://github.com/buildwarden/buildwarden-specs/blob/$spec/relay-shape-linux-vm/v1.md) says how a launcher boots the VM image, and [relay-shape-oci-image](https://github.com/buildwarden/buildwarden-specs/blob/$oci_spec/relay-shape-oci-image/v1.md) how it starts the container image."
             echo
             echo "It implements:"
             echo
@@ -183,6 +206,14 @@ jobs:
             echo '```sh'
             echo "jq -r '(.binaries[].file, .shapes[]?.files[]) | \"\\(.sha256)  \\(.name)\"' relay-release.json | sha256sum --check --ignore-missing"
             echo '```'
+            echo
+            echo "## The container image"
+            echo
+            echo "\`$IMAGE:$TAG\`, for linux/amd64 and linux/arm64. Each architecture's, by digest:"
+            echo
+            printf '%s\n' "$images"
+            echo
+            echo "\`oci-image_<arch>.tar\` is the same image, as a file, which \`docker load -i\` takes."
             echo
             echo "## The image's kernel and its source"
             echo
@@ -202,9 +233,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The relay-release-forms and relay-shape-linux-vm suites on the assembled
-  # files, as an operator runs them: they start the binary and boot the image
-  # of their host's architecture alone, so once on each.
+  # The suites of a release on the assembled files, as an operator runs
+  # them: they start the binary, boot the VM image and start the container
+  # image of their host's architecture alone, so once on each. Nothing is
+  # pulled or pushed: the container image is its archive.
   verify:
     needs: assemble
     strategy:
@@ -232,8 +264,12 @@ jobs:
           path: release
       - run: sha256sum release/*
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }}
+      # The container image's suite is never skipped: a runner without Docker
+      # gets it.
+      - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
       - run: cargo build --locked -p xtask
-      # As root, which the boots need; it builds the two suites itself.
+      # As root, which the boots and the container need; it builds the
+      # suites itself.
       - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   publish:
@@ -243,6 +279,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      packages: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -273,13 +310,78 @@ jobs:
             fi
             gh api --method DELETE "repos/$GH_REPO/releases/$id"
           done <<< "$releases"
+      # The images as the manifest names them, one per architecture, each in
+      # the package by its digest.
+      - working-directory: release
+        run: |
+          jq -r '.shapes[] | select(.shape == "oci-image/v1") | "\(.arch) \(.image) \(.files.archive.name)"' relay-release.json > ../images
+          cat ../images
+          if [ "$(wc -l < ../images)" != 2 ] || grep -qv " $IMAGE@sha256:" ../images; then
+            echo "::error::the manifest does not name one image in $IMAGE for each architecture"
+            exit 1
+          fi
+      # With the job's token, which skopeo and docker buildx then use.
+      - run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # The tag is absent, or names exactly this release's two images, which
+      # is what a run made again after a failure finds. Anything else, or an
+      # answer that is not clear, stops the release: a tag is never moved.
+      - run: |
+          want=$(cut -d' ' -f2 ../images | sed 's/.*@//' | sort)
+          if out=$(skopeo inspect --raw "docker://$IMAGE:$TAG" 2> ../inspect.err); then
+            have=$(jq -r 'select(.mediaType == "application/vnd.oci.image.index.v1+json") | .manifests[].digest' <<< "$out" | sort)
+            if [ "$have" != "$want" ]; then
+              echo "::error::$IMAGE:$TAG is already another image, and a tag is never moved: tag another version"
+              exit 1
+            fi
+            echo "$IMAGE:$TAG already names this release's two images"
+          elif grep -qi 'manifest unknown' ../inspect.err; then
+            echo "$IMAGE:$TAG is absent"
+          else
+            cat ../inspect.err
+            echo "::error::cannot tell whether $IMAGE:$TAG names an image: see above"
+            exit 1
+          fi
       - working-directory: release
         run: |
           # A tag with a suffix is a pre-release, and never the latest.
           kind=()
           case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
           mapfile -t files < <(cut -d' ' -f3- ../SHA256SUMS)
-          # Nobody sees the draft until every file is in it.
+          # Nobody sees the draft until every file is in it, and its images
+          # and their tag are in the package.
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file ../notes.md "${kind[@]}" \
             "${files[@]}" relay-release.json
+      # Each archive's own bytes, pushed by its digest and with no tag. A
+      # registry digest other than the manifest's fails the job.
+      - working-directory: release
+        run: |
+          while read -r arch image archive; do
+            skopeo copy --preserve-digests --digestfile "../digest_$arch" "oci-archive:$archive" "docker://$image"
+            if [ "$(cat "../digest_$arch")" != "${image#*@}" ]; then
+              echo "::error::$archive was pushed as $(cat "../digest_$arch"), not ${image#*@}"
+              exit 1
+            fi
+          done < ../images
+      # The release's tag names an index of the two, so that one reference
+      # works on both architectures; then it is read back.
+      - run: |
+          if ! skopeo inspect --raw "docker://$IMAGE:$TAG" > /dev/null 2>&1; then
+            mapfile -t refs < <(cut -d' ' -f2 ../images)
+            docker buildx imagetools create --tag "$IMAGE:$TAG" "${refs[@]}"
+          fi
+          index=$(skopeo inspect --raw "docker://$IMAGE:$TAG")
+          have=$(jq -r 'select(.mediaType == "application/vnd.oci.image.index.v1+json") | .manifests[] | "\(.platform.os)/\(.platform.architecture) \(.digest)"' <<< "$index" | sort)
+          want=$(while read -r arch image _; do echo "linux/$arch ${image#*@}"; done < ../images | sort)
+          if [ "$have" != "$want" ]; then
+            echo "$index"
+            echo "::error::$IMAGE:$TAG does not name exactly this release's two images"
+            exit 1
+          fi
+      # The release is made visible last: a manifest anyone can read names
+      # images that resolve.
+      - run: |
+          kind=()
+          case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
           gh release edit "$TAG" --draft=false "${kind[@]}"

@@ -9,6 +9,7 @@ mod conformance;
 mod firecracker;
 mod fixtures;
 mod gate;
+mod oci;
 mod parity;
 mod pins;
 mod relay;
@@ -100,19 +101,24 @@ const USAGE: &str = "usage: cargo xtask <command>
                         -smoke runs the smoke cases against the host
                         architecture's appliance and unikernel; one not
                         built is refused; with neither build nor run, both
-  release manifest <dir>
+  release manifest <dir> [-image <repository>]
                         write <dir>/relay-release.json, the manifest of the
                         relay binaries <dir> holds as relay_linux_amd64 and
-                        relay_linux_arm64, one or both, and of the appliance
+                        relay_linux_arm64, one or both, of the appliance
                         of each, when <dir> holds one, as
                         linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs and
-                        linux-vm_<arch>_contents.json; its version is
-                        RELAY_VERSION, which the relay is built with too, or
-                        dev
-  release check <dir>   run the relay-release-forms and relay-shape-linux-vm
-                        suites on the release <dir>, a directory or an https
-                        base location; on Linux it boots the release's image
-                        for the host's architecture, as root, with qemu
+                        linux-vm_<arch>_contents.json, and of the container
+                        image of each, when <dir> holds one, as
+                        oci-image_<arch>.tar; with -image, each image's entry
+                        names it in that repository, <registry>/<path>, by
+                        its digest; its version is RELAY_VERSION, which the
+                        relay is built with too, or dev
+  release check <dir>   run the suites of a release (relay-release-forms and
+                        those of its shapes) on the release <dir>, a
+                        directory or an https base location; on Linux it
+                        boots the release's image for the host's
+                        architecture, as root, with qemu, and starts its
+                        container image there, with docker
   release check-tag <tag>
                         refuse a tag that may not make a release: its form,
                         its branch, or a specification pinned at a commit
@@ -162,7 +168,10 @@ fn main() -> ExitCode {
         ["appliance", "check-update", base, head, changed] => {
             appliance::check_update_files(Path::new(base), Path::new(head), Path::new(changed))
         }
-        ["release", "manifest", dir] => release::write_manifest(&root, Path::new(dir)),
+        ["release", "manifest", dir] => release::write_manifest(&root, Path::new(dir), None),
+        ["release", "manifest", dir, "-image", repository] => {
+            release::write_manifest(&root, Path::new(dir), Some(repository))
+        }
         ["release", "check", source] => release::check(&root, source),
         ["release", "check-tag", tag] => release::check_tag(&root, tag),
         ["unikernel", "build"] => unikernel::build(&root, None),

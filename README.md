@@ -11,7 +11,8 @@ will as a Hermit unikernel.
 path: the claim, the ledger, the proxy and its TLS interception, the reserved
 hosts, the control plane, DNS and DHCP. `relay-native` serves it on Linux in
 vm and container mode and in host mode, and `relay-hermit` as a unikernel
-under qemu, which is not released; the OCI image is in progress. Until the Rust relay replaces it, BuildWarden's
+under qemu, which is not released; its OCI image runs the binary in
+container mode. Until the Rust relay replaces it, BuildWarden's
 relay is the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is
@@ -26,7 +27,10 @@ relay as one file for each platform, `relay_linux_amd64` and
 `relay_linux_arm64` (static; host, container and vm mode); the relay in a
 minimal Linux VM for each, the shape `linux-vm/v1`, as
 `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` and
-`linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); and
+`linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); the
+image of that binary alone, the shape `oci-image/v1`, as
+`oci-image_<arch>.tar`, pushed too as `ghcr.io/buildwarden/relay:<tag>` for
+both architectures (docs/running.md, "The image"); and
 `relay-release.json`, which gives their sizes and digests and the specifications they implement, in the form of
 buildwarden-specs' `relay-release-forms`. The image's kernel is Alpine's, under
 GPLv2: a release's notes say where its source is, and offer it. A release's base location is
