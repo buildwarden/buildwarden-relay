@@ -309,6 +309,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
+    # Every step runs beside the release's files, and what one step leaves for
+    # another is one level up, so that no step can look for it elsewhere. bash
+    # named here has pipefail, which the default shell has not: a pipeline
+    # that cannot read its input stops the job, not only its last command.
+    defaults:
+      run:
+        shell: bash
+        working-directory: release
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -319,8 +327,7 @@ jobs:
           name: notes
       # The files that arrived are the ones the manifest was written from, and
       # those it names, every binary's and every shape's, are what is uploaded.
-      - working-directory: release
-        run: |
+      - run: |
           jq -r '(.binaries[].file, .shapes[]?.files[]) | "\(.sha256)  \(.name)"' relay-release.json > ../SHA256SUMS
           sha256sum --check --strict ../SHA256SUMS
       # A release is published whole, once: a published one is refused, and a
@@ -337,8 +344,7 @@ jobs:
           done <<< "$releases"
       # The images as the manifest names them, one per architecture, each in
       # the package by its digest.
-      - working-directory: release
-        run: |
+      - run: |
           jq -r '.shapes[] | select(.shape == "oci-image/v1") | "\(.arch) \(.image) \(.files.archive.name)"' relay-release.json > ../images
           cat ../images
           if [ "$(wc -l < ../images)" != 2 ] || grep -qv " $IMAGE@sha256:" ../images; then
@@ -368,20 +374,20 @@ jobs:
             echo "::error::cannot tell whether $IMAGE:$TAG names an image: see above"
             exit 1
           fi
-      - working-directory: release
-        run: |
+      - run: |
           # A tag with a suffix is a pre-release, and never the latest.
           kind=()
           case "$TAG" in *-*) kind=(--prerelease --latest=false) ;; esac
-          mapfile -t files < <(cut -d' ' -f3- ../SHA256SUMS)
+          # Read first: a failure inside `< <(...)` stops nothing.
+          names=$(cut -d' ' -f3- ../SHA256SUMS)
+          mapfile -t files <<< "$names"
           # Nobody sees the draft until every file is in it, and its images
           # and their tag are in the package.
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file ../notes.md "${kind[@]}" \
             "${files[@]}" relay-release.json
       # Each archive's own bytes, pushed by its digest and with no tag. A
       # registry digest other than the manifest's fails the job.
-      - working-directory: release
-        run: |
+      - run: |
           while read -r arch image archive; do
             skopeo copy --preserve-digests --digestfile "../digest_$arch" "oci-archive:$archive" "docker://$image"
             if [ "$(cat "../digest_$arch")" != "${image#*@}" ]; then
@@ -398,7 +404,8 @@ jobs:
           if skopeo inspect --raw "docker://$IMAGE:$TAG" > /dev/null 2> ../inspect.err; then
             echo "$IMAGE:$TAG is there already"
           elif grep -qi 'manifest unknown' ../inspect.err; then
-            mapfile -t refs < <(cut -d' ' -f2 ../images)
+            names=$(cut -d' ' -f2 ../images)
+            mapfile -t refs <<< "$names"
             docker buildx imagetools create --tag "$IMAGE:$TAG" "${refs[@]}"
           else
             cat ../inspect.err

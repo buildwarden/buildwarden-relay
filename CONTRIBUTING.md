@@ -342,12 +342,17 @@ each image's file, by its digest, to `ghcr.io/buildwarden/relay`, and tags
 there an index of the two with the release's own tag,
 `ghcr.io/buildwarden/relay:<tag>`; and publishes those same files. No other
 tag is pushed, `latest` included, and a tag already there is never moved: the
-publish job stops unless it names exactly this release's two images, which is
-what a run made again after a failure finds, and then ends as the first would
-have. A platform that fails
-fails the release. A tag is
-never moved and a published release never replaced: a fault is fixed by a new
-version. A run that failed is run again from the Actions page.
+publish job stops unless it names exactly this release's two images. A platform
+that fails fails the release. A tag is never moved and a published release never
+replaced: a fault is fixed by a new version.
+
+A run that failed is run again from the Actions page with **Re-run failed
+jobs**, never "Re-run all jobs". The failed jobs take the files the others left,
+so a publish job made again finds its own images, and its own tag if it got that
+far, and ends as the first would have. All jobs made again build the images
+again, with another creation time and so other digests: if the first run had
+tagged them, the publish job refuses the tag, and only a new version is left.
+The files are kept for 7 days.
 
 The version is the tag's, without its `v`: the build has it in
 `RELAY_VERSION`, and the relay's start line and the manifest give it. A build
@@ -397,7 +402,7 @@ A request comes as an issue here; answer it with that copy.
 can write to `ghcr.io/buildwarden/relay` only once the package lets this
 repository: in the package's settings, Manage Actions access, add
 `buildwarden-relay` with the role Write. Without it the first push fails,
-with the release still a draft; grant it and run the workflow again.
+with the release still a draft; grant it and re-run the failed jobs.
 
 To try the workflow, label a pull request `release`: it runs everything but
 the tag's checks and the publishing, and again at each push, which cancels

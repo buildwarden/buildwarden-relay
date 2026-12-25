@@ -1645,6 +1645,26 @@ require (
         }
     }
 
+    // The publish job runs on a tag alone, so no dry run shows a step of it
+    // that looks for another step's file in the wrong directory, or whose
+    // pipeline fails unseen: one directory and one shell, bash with pipefail,
+    // are set for every step, no step sets its own, and none reads a file in
+    // a process substitution, whose failure pipefail does not see.
+    #[test]
+    fn the_publish_jobs_steps_share_one_directory_and_pipefail() {
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        let (_, publish) = workflow.split_once("\n  publish:\n").unwrap();
+        let (job, steps) = publish.split_once("\n    steps:\n").unwrap();
+        assert!(job.ends_with(
+            "\n    defaults:\n      run:\n        shell: bash\n        working-directory: release"
+        ));
+        for line in steps.lines().filter(|l| !l.trim().starts_with('#')) {
+            for own in ["working-directory:", "shell:", "< <("] {
+                assert!(!line.contains(own), "{line}");
+            }
+        }
+    }
+
     #[test]
     fn a_target_file_names_the_source() {
         assert_eq!(
