@@ -248,6 +248,8 @@ missing or malformed one stops the boot.
 | `warden.nat_prefix` | static: its prefix length, 1 to 30 |
 | `warden.nat_gw` | static: its gateway, a dotted quad |
 | `warden.claim_token` | the claim token, RFC 6750 b64token characters; required |
+| `warden.keys` | on the command line alone: `seed`, its one value, says the keys are in the relay seed alone ("The Hyper-V variant"); absent on every other image |
+| `warden.seed` | in the relay seed alone: its format, `1` |
 
 `warden.net=dhcp` takes the address, the netmask and the router of a lease and
 does not renew it. It first waits, up to 20 s, until the link has a carrier
@@ -338,6 +340,67 @@ The reasons that are not a boot key's:
 | `the DHCP lease on eth1 has no netmask`, `... no router` | the lease lacks one |
 | `firewall: <rule or chain>: <error>` | the kernel refuses the rules |
 | `cannot run /sbin/relay: <error>` | the relay does not start |
+
+### The Hyper-V variant
+
+Hyper-V's generation 2 VMs boot only from UEFI, and give the host no
+per-boot kernel command line. So the variant, x86_64 alone, is the same
+kernel, init and relay in one UEFI file on a small disk, built on Linux by
+`cargo xtask appliance build -platform hyperv` to
+`target/appliance/x86_64-hyperv/` (CONTRIBUTING.md, "The Hyper-V variant"):
+
+| File | What |
+|---|---|
+| `initramfs` | the common one's files and `appliance/modules-hyperv`'s modules, loaded after the common ones, in its order: `hv_utils` (the clock from the host's, its heartbeat and an orderly shutdown), `hv_storvsc` (the SCSI controller the seed's CD is on), `sr_mod` and `isofs`, with what they need. `hv_vmbus` and `hv_netvsc` are built into the kernel. |
+| `BOOTX64.EFI` | the UKI: Alpine's `systemd-efistub` stub with the sections `.osrel`, `.cmdline`, `.initrd` (this initramfs) and `.linux` (the common `vmlinuz`, byte for byte) |
+| `appliance.vhdx` | a fixed VHDX: GPT, one 64 MiB FAT32 EFI system partition holding `\EFI\BOOT\BOOTX64.EFI` alone, as the hyperv driver's own disk is laid out |
+| `manifest.json` | the common manifest's keys, and `uki` (`file`, `size`, `sha256`, `cmdline`, and `stub`: `package`, `version`, `source` with `url`, `sha256`, `path` and `path_sha256`) and `disk` (`file`, `size`, `sha256`, `format` `vhdx-fixed`, `esp_mib` 64) |
+
+Its command line is fixed: `console=ttyS0 quiet warden.keys=seed`. No
+`panic=`: a panic halts the VM, since a VM that resets is started again,
+and its second boot would offer a claimable relay with the same token. A
+halted VM is the driver's timeout, with the console as the evidence. The VM
+needs Secure Boot off (the UKI is not signed, as the driver's disk is not)
+and the Time Synchronization integration service on: with it off, nothing
+corrects the firmware's clock, which Hyper-V keeps in local time. Its
+console is COM1, `ttyS0`.
+
+It is not of the shape `linux-vm/v1`, whose machine boots the kernel and the
+initramfs directly with the keys on its command line, and no release carries
+it. A generation 2 VM can power off, and the variant ends as "How the VM
+ends" says.
+
+**The relay seed** is where its keys are, as the hyperv driver writes it for
+every build: an ISO 9660 CD with the volume label `WARDENRELAY`, on the VM's
+SCSI controller before it starts, holding one file, `warden-relay.conf`, of
+one `warden.<key>=<value>` to a line: the boot keys above, `warden.seed=1`
+among them. Every word of it is a key, read and refused as on the command
+line. With `warden.keys=seed` the init waits up to 10 s for the CD as
+`/dev/sr0`, checks its label in its primary volume descriptor, mounts it
+read-only, reads the file, at most 4 KiB, and unmounts it, all before any
+link is up; then it reads the keys from it alone, and any other `warden.`
+word on the command line stops the boot. The token is in the seed, never on
+the command line: visible to whoever can read the host's file, and to the
+guest's init and relay. `warden.net=dhcp` stays the default, but Hyper-V's
+NAT has no DHCP server: a seed names a static upstream there, as the driver's
+does.
+
+The console says `init: keys from the relay seed: <names>` where the common
+image says `init: keys: <names>`. The seed's stops:
+
+| `init: stopped: ` | When |
+|---|---|
+| `no relay seed (WARDENRELAY): no CD after 10 s` | no `/dev/sr0` |
+| `no relay seed (WARDENRELAY): the CD's label is <label>` | another label; `none: it has no ISO 9660 primary volume descriptor` when it has none |
+| `no relay seed (WARDENRELAY): the CD does not mount: <error>` | the kernel refuses the mount |
+| `no relay seed (WARDENRELAY): the CD holds no warden-relay.conf` | the file is not there |
+| `no relay seed (WARDENRELAY): warden-relay.conf is over 4 KiB` | the file is longer |
+| `no relay seed (WARDENRELAY): no warden.seed=1` | the file has no `warden.seed` |
+| `warden.seed=<v> from the relay seed: want 1` | another format |
+| `<key> is not a boot key` | a word of the seed that is not one, named by its key alone, `warden.keys` among them |
+| `<key> on the kernel command line: with warden.keys=seed the relay seed alone carries the boot keys` | a key beside `warden.keys=seed` |
+| `warden.keys=<v>: want seed` | another value |
+| `warden.seed is a key of the relay seed, not of the kernel command line` | `warden.seed` on a command line without `warden.keys=seed` |
 
 ## The unikernel
 

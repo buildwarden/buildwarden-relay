@@ -160,6 +160,7 @@ jobs:
             release: amd64
             qemu: qemu-system-x86
             unikernel: true
+            hyperv: true
           - runner: ubuntu-24.04-arm
             arch: aarch64
             release: arm64
@@ -181,7 +182,7 @@ jobs:
         run: |
           rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
           rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools nftables iproute2
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools nftables iproute2 ${{ matrix.hyperv && 'ovmf' || '' }}
       # KVM for the launchers, where the runner has it: without it qemu falls
       # back to TCG and logs which; firecracker (x86_64) has no fallback and fails.
       - run: |
@@ -196,6 +197,12 @@ jobs:
       # and the suites.
       - run: cargo xtask appliance build
       - run: cargo xtask appliance check
+      # The Hyper-V variant, on x86_64 alone, of the merge (docs/running.md,
+      # "The Hyper-V variant"); it builds the common image again first.
+      - if: matrix.hyperv
+        run: |
+          cargo xtask appliance build -platform hyperv
+          cargo xtask appliance check -platform hyperv
       # As root: it sets firewalls in network namespaces of its own.
       - run: sudo env "PATH=$PATH" target/debug/xtask appliance check-firewall
       - if: matrix.unikernel
@@ -233,6 +240,7 @@ jobs:
           - runner: ubuntu-24.04
             arch: x86_64
             qemu: qemu-system-x86
+            hyperv: true
           - runner: ubuntu-24.04-arm
             arch: aarch64
             qemu: qemu-system-arm
@@ -245,7 +253,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # rust-toolchain.toml names the musl targets.
       - run: rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools ${{ matrix.hyperv && 'ovmf' || '' }}
       # KVM for the check, where the runner has it; it falls back to
       # emulation and says which.
       - run: |
@@ -264,6 +272,26 @@ jobs:
             target/appliance/${{ matrix.arch }}/vmlinuz
             target/appliance/${{ matrix.arch }}/initramfs
             target/appliance/${{ matrix.arch }}/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      # The Hyper-V variant, after the common image's artifact: the disk
+      # windows-hyperv boots, of the run's head (CONTRIBUTING.md, "The
+      # appliance"). Its build builds the common image again, to the same
+      # bytes.
+      - if: matrix.hyperv
+        run: cargo xtask appliance build -platform hyperv
+      - if: matrix.hyperv
+        run: cargo xtask appliance check -platform hyperv
+      # Last, so that an artifact is there only when its check passed.
+      - if: matrix.hyperv
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: appliance-x86_64-hyperv
+          path: |
+            target/appliance/x86_64-hyperv/initramfs
+            target/appliance/x86_64-hyperv/BOOTX64.EFI
+            target/appliance/x86_64-hyperv/appliance.vhdx
+            target/appliance/x86_64-hyperv/manifest.json
           if-no-files-found: error
           retention-days: 14
 

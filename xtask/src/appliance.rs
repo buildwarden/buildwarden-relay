@@ -35,7 +35,9 @@
 
 pub mod check;
 pub mod check_vz;
+pub mod disk;
 pub mod firewall;
+pub mod hyperv;
 pub mod source;
 
 use std::collections::BTreeSet;
@@ -51,7 +53,7 @@ use crate::cmd::Cmd;
 pub const ARCHES: [&str; 2] = ["x86_64", "aarch64"];
 
 /// Where Alpine's releases are fetched from.
-const MIRROR: &str = "https://dl-cdn.alpinelinux.org/alpine";
+pub(crate) const MIRROR: &str = "https://dl-cdn.alpinelinux.org/alpine";
 
 /// The appliance's pins for one architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +64,9 @@ pub struct Arch {
     pub alpine: String,
     /// Its netboot tarball: the kernel and its modules.
     pub netboot: Download,
+    /// `x86_64`'s alone: the `systemd-efistub` package of the release's branch,
+    /// whose stub the Hyper-V variant's UKI is built on ([`hyperv`]).
+    pub efistub: Option<Download>,
     /// The version of its kernel, `X.Y.Z`.
     pub linux: String,
     /// The upstream files that kernel is built from, in the order of
@@ -103,7 +108,11 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         .and_then(Value::as_table)
         .ok_or_else(|| format!("{at} is missing"))?;
     let keys: BTreeSet<&str> = t.keys().map(String::as_str).collect();
-    let want = BTreeSet::from(["alpine", "netboot", "linux", "source"]);
+    // The Hyper-V variant is x86_64's alone, and so is its stub.
+    let mut want = BTreeSet::from(["alpine", "netboot", "linux", "source"]);
+    if arch == hyperv::ARCH {
+        want.insert("efistub");
+    }
     if keys != want {
         return Err(format!(
             "{at} has the keys {keys:?}; it has exactly {want:?}"
@@ -124,6 +133,14 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
             netboot.url
         ));
     }
+    let efistub = match t.get("efistub") {
+        Some(value) => {
+            let d = download(Some(value), &format!("{at} efistub"), MIRROR)?;
+            hyperv::efistub_version(&d.url, &alpine).map_err(|e| format!("{at} efistub: {e}"))?;
+            Some(d)
+        }
+        None => None,
+    };
     let linux = t
         .get("linux")
         .and_then(Value::as_str)
@@ -148,6 +165,7 @@ fn arch_pins(appliance: &Table, arch: &str) -> Result<Arch> {
         name: arch.to_string(),
         alpine,
         netboot,
+        efistub,
         linux,
         source,
     })
@@ -190,7 +208,7 @@ fn netboot_url(release: &str, arch: &str) -> String {
 }
 
 /// `X.Y` of a point release `X.Y.Z`.
-fn branch(release: &str) -> String {
+pub fn branch(release: &str) -> String {
     release
         .rsplit_once('.')
         .map_or(release, |(b, _)| b)
@@ -219,9 +237,17 @@ pub fn render(pins: &[Arch]) -> String {
     for p in pins {
         let _ = write!(
             out,
-            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {{ url = \"{}\", sha256 = \"{}\" }}\nlinux = \"{}\"\nsource = [\n",
-            p.name, p.alpine, p.netboot.url, p.netboot.sha256, p.linux
+            "\n[appliance.{}]\nalpine = \"{}\"\nnetboot = {{ url = \"{}\", sha256 = \"{}\" }}\n",
+            p.name, p.alpine, p.netboot.url, p.netboot.sha256
         );
+        if let Some(stub) = &p.efistub {
+            let _ = writeln!(
+                out,
+                "efistub = {{ url = \"{}\", sha256 = \"{}\" }}",
+                stub.url, stub.sha256
+            );
+        }
+        let _ = write!(out, "linux = \"{}\"\nsource = [\n", p.linux);
         for f in &p.source {
             let _ = writeln!(
                 out,
@@ -239,13 +265,14 @@ const APPLIANCE_HEADER: &str =
     "# The appliance's inputs (appliance/, `cargo xtask appliance build`), per
 # architecture: one Alpine point release of its latest stable branch and its
 # netboot tarball, by URL and sha256, which the kernel and its modules are
-# taken from. Pinned only so that a release known to carry a critical CVE
-# can be moved past surgically. Besides, the version of that kernel and the
-# upstream files Alpine builds it from, by URL and sha256: the build fetches
-# none of them, and holds the version to the kernel's; they are what the
-# image and a release's notes give as its source, and offer (Alpine's recipe
-# gives their sha512). `cargo xtask appliance update` rewrites these tables,
-# which stay the last of this file.
+# taken from; on x86_64 also the branch's systemd-efistub package, whose stub
+# the Hyper-V variant's UKI is built on. Pinned only so that a release known
+# to carry a critical CVE can be moved past surgically. Besides, the version
+# of that kernel and the upstream files Alpine builds it from, by URL and
+# sha256: the build fetches none of them, and holds the version to the
+# kernel's; they are what the image and a release's notes give as its source,
+# and offer (Alpine's recipe gives their sha512). `cargo xtask appliance
+# update` rewrites these tables, which stay the last of this file.
 [appliance]
 ";
 
@@ -290,20 +317,110 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
         Some(arch) => arch,
         None => host_arch()?,
     };
+    let image = assemble(root, arch, &["appliance/modules"], arch)?;
+    let manifest = manifest(&image.built(), |data| digest(&image.work, data))?;
+    let out = dir(root, arch);
+    for (name, data) in
+        FILES
+            .into_iter()
+            .zip([&image.kernel[..], &image.initramfs, manifest.as_bytes()])
+    {
+        write(&out.join(name), data)?;
+    }
+    println!(
+        "appliance: built target/appliance/{arch}/{{{}}}: Alpine {}'s linux-virt {}, {} bytes, and an initramfs of {} files, {} bytes",
+        FILES.join(","),
+        image.pins.alpine,
+        image.linux,
+        image.kernel.len(),
+        image.files.len(),
+        image.initramfs.len()
+    );
+    image.done()
+}
+
+pub(crate) fn write(to: &Path, data: &[u8]) -> Result {
+    std::fs::write(to, data).map_err(|e| format!("cannot write {}: {e}", to.display()))
+}
+
+/// An appliance's parts, made in its work directory and not yet written
+/// out: the kernel, and an initramfs of the modules some lists name.
+pub(crate) struct Image {
+    pub pins: Arch,
+    /// The kernel's version, as its modules' directory names it.
+    pub linux: String,
+    /// The kernel as Alpine ships it.
+    pub shipped: Vec<u8>,
+    /// Whether `kernel` was unpacked from it.
+    pub unpacked: bool,
+    pub kernel: Vec<u8>,
+    files: Vec<File>,
+    pub initramfs: Vec<u8>,
+    /// The source of the kernel and the offer of it ([`source::offer`]).
+    offer: String,
+    /// Where it was made, `target/appliance/work/<name>`, removed by
+    /// [`Image::done`].
+    pub work: PathBuf,
+}
+
+impl Image {
+    fn built(&self) -> Built<'_> {
+        Built {
+            pins: &self.pins,
+            linux: &self.linux,
+            shipped: &self.shipped,
+            unpacked: self.unpacked,
+            kernel: &self.kernel,
+            initramfs: &self.initramfs,
+            files: &self.files,
+            offer: &self.offer,
+        }
+    }
+
+    /// Its manifest, as [`manifest`] writes it.
+    pub fn manifest(&self) -> Result<String> {
+        manifest(&self.built(), |data| digest(&self.work, data))
+    }
+
+    /// The sha256 of `data`.
+    pub fn digest(&self, data: &[u8]) -> Result<String> {
+        digest(&self.work, data)
+    }
+
+    pub fn files(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Removes the work directory.
+    pub fn done(self) -> Result {
+        std::fs::remove_dir_all(&self.work)
+            .map_err(|e| format!("cannot remove {}: {e}", self.work.display()))
+    }
+}
+
+/// The parts of `arch`'s appliance whose initramfs holds the modules
+/// `lists` name, in their order, with those they need, made in
+/// `target/appliance/work/<name>` and the output directory of `name` made.
+/// The host is one [`require_host`] takes.
+pub(crate) fn assemble(root: &Path, arch: &str, lists: &[&str], name: &str) -> Result<Image> {
     let doc = crate::pins::read_toml(&root.join("pins.toml"))?;
     let p = pins(&doc)?
         .into_iter()
         .find(|p| p.name == arch)
         .ok_or_else(|| format!("pins.toml has no [appliance.{arch}]"))?;
     let version = crate::release::version()?;
-    let list = std::fs::read_to_string(root.join("appliance/modules"))
-        .map_err(|e| format!("cannot read appliance/modules: {e}"))?;
+    let mut wanted = Vec::new();
+    for list in lists {
+        let text = std::fs::read_to_string(root.join(list))
+            .map_err(|e| format!("cannot read {list}: {e}"))?;
+        wanted.extend(module_names(&text));
+    }
 
     let init = crate::relay::static_binary(root, arch, "relay-init", "init")?;
     let relay = crate::relay::static_binary(root, arch, "relay-native", "release")?;
     let cache = root.join("target/appliance/cache");
-    let work = root.join("target/appliance/work").join(arch);
-    let out = dir(root, arch);
+    let work = root.join("target/appliance/work").join(name);
+    let out = dir(root, name);
     if work.exists() {
         std::fs::remove_dir_all(&work)
             .map_err(|e| format!("cannot remove {}: {e}", work.display()))?;
@@ -319,7 +436,7 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
         .args([netboot.as_os_str()])
         .args([KERNEL, MODLOOP])
         .run()?;
-    let (linux, modules) = modules(&work, &module_names(&list))?;
+    let (linux, modules) = modules(&work, &wanted, &lists.join(" and "))?;
 
     let ours = |path: &str| format!("buildwarden-relay {version}, {path}");
     let mut files = vec![
@@ -357,33 +474,19 @@ pub fn build(root: &Path, arch: Option<&str>) -> Result {
     let shipped = std::fs::read(work.join(KERNEL))
         .map_err(|e| format!("cannot read the netboot kernel: {e}"))?;
     let unpacked = unpack_kernel(&work, &shipped)?;
-    let built = Built {
-        pins: &p,
-        linux: &linux,
-        shipped: &shipped,
+    let initramfs = gzip(&work, &cpio(&files))?;
+    let offer = source::offer(root, &p, &linux)?;
+    Ok(Image {
+        pins: p,
+        linux,
         unpacked: unpacked.is_some(),
-        kernel: unpacked.as_deref().unwrap_or(&shipped),
-        initramfs: &gzip(&work, &cpio(&files))?,
-        files: &files,
-        offer: &source::offer(root, &p, &linux)?,
-    };
-    let manifest = manifest(&built, |data| digest(&work, data))?;
-    for (name, data) in FILES
-        .into_iter()
-        .zip([built.kernel, built.initramfs, manifest.as_bytes()])
-    {
-        let to = out.join(name);
-        std::fs::write(&to, data).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
-    }
-    println!(
-        "appliance: built target/appliance/{arch}/{{{}}}: Alpine {}'s linux-virt {linux}, {} bytes, and an initramfs of {} files, {} bytes",
-        FILES.join(","),
-        p.alpine,
-        built.kernel.len(),
-        files.len(),
-        built.initramfs.len()
-    );
-    std::fs::remove_dir_all(&work).map_err(|e| format!("cannot remove {}: {e}", work.display()))
+        kernel: unpacked.unwrap_or_else(|| shipped.clone()),
+        shipped,
+        files,
+        initramfs,
+        offer,
+        work,
+    })
 }
 
 /// Refuses a host that is neither Linux nor macOS, and, naming the command
@@ -489,7 +592,7 @@ type Module = (String, Vec<u8>);
 
 /// The kernel's version, and each module of `wanted` and all they need, out
 /// of the module image under `work`, in load order.
-fn modules(work: &Path, wanted: &[String]) -> Result<(String, Vec<Module>)> {
+fn modules(work: &Path, wanted: &[String], lists: &str) -> Result<(String, Vec<Module>)> {
     let extract = |what: &[String]| {
         // -f: the second run writes into the first one's directory.
         Cmd::new("unsquashfs", work)
@@ -520,7 +623,7 @@ fn modules(work: &Path, wanted: &[String]) -> Result<(String, Vec<Module>)> {
     let text = |file: &str| read(file).map(|b| String::from_utf8_lossy(&b).into_owned());
     let order = load_order(wanted, &text("modules.dep")?, &text("modules.builtin")?).map_err(
         |missing| {
-            format!("appliance/modules names {missing:?}, which kernel {version} neither has as a module nor builds in")
+            format!("{lists} name {missing:?}, which kernel {version} neither has as a module nor builds in")
         },
     )?;
     extract(
@@ -709,7 +812,7 @@ struct Built<'a> {
 }
 
 /// The manifest's last words, without which it was cut short.
-const MANIFEST_END: &str = "  }\n}\n";
+pub(crate) const MANIFEST_END: &str = "  }\n}\n";
 
 /// The manifest's words for its architecture, which [`verify`] looks for.
 fn arch_entry(arch: &str) -> String {
@@ -717,7 +820,7 @@ fn arch_entry(arch: &str) -> String {
 }
 
 /// The manifest's words for one of the two files, which [`verify`] looks for.
-fn file_entry(file: &str, size: u64, sha256: &str) -> String {
+pub(crate) fn file_entry(file: &str, size: u64, sha256: &str) -> String {
     format!(
         r#""file": "{file}",
     "size": {size},
@@ -731,11 +834,43 @@ fn file_entry(file: &str, size: u64, sha256: &str) -> String {
 /// short are each refused by name. The manifest is this file's own writing
 /// ([`manifest`]), so its words are looked for and not parsed.
 fn verify(dir: &Path, arch: &str, sha256: impl Fn(&Path) -> Result<String>) -> Result<String> {
-    let at = |name: &str| format!("target/appliance/{arch}/{name}");
-    if let Some(missing) = FILES.iter().find(|f| !dir.join(f).is_file()) {
+    let kind = Kind {
+        name: arch,
+        files: &FILES,
+        build: "cargo xtask appliance build",
+        what: "appliance",
+    };
+    verify_files(dir, arch, &kind, sha256)
+}
+
+/// What one kind of appliance is, for [`verify_files`]: the directory and
+/// artifact name, its files (the manifest last), and its build command.
+pub(crate) struct Kind<'a> {
+    pub name: &'a str,
+    pub files: &'a [&'a str],
+    pub build: &'a str,
+    pub what: &'a str,
+}
+
+/// [`verify`] for any kind of appliance: every file of `kind` but the
+/// manifest is held to the manifest's entry for it.
+pub(crate) fn verify_files(
+    dir: &Path,
+    arch: &str,
+    kind: &Kind,
+    sha256: impl Fn(&Path) -> Result<String>,
+) -> Result<String> {
+    let at = |name: &str| format!("target/appliance/{}/{name}", kind.name);
+    let count = ["", "one", "two", "three", "four", "five"]
+        .get(kind.files.len())
+        .copied()
+        .unwrap_or("all");
+    if let Some(missing) = kind.files.iter().find(|f| !dir.join(f).is_file()) {
         return Err(format!(
-            "{} is not there: take the three files of CI's artifact appliance-{arch} (CONTRIBUTING.md, \"The appliance\"), or run `cargo xtask appliance build`",
-            at(missing)
+            "{} is not there: take the {count} files of CI's artifact appliance-{} (CONTRIBUTING.md, \"The appliance\"), or run `{}`",
+            at(missing),
+            kind.name,
+            kind.build
         ));
     }
     let path = dir.join("manifest.json");
@@ -743,11 +878,12 @@ fn verify(dir: &Path, arch: &str, sha256: impl Fn(&Path) -> Result<String>) -> R
         .map_err(|e| format!("cannot read {}: {e}", at("manifest.json")))?;
     if !text.contains(&arch_entry(arch)) || !text.ends_with(MANIFEST_END) {
         return Err(format!(
-            "{} is not the whole manifest of an {arch} appliance",
-            at("manifest.json")
+            "{} is not the whole manifest of an {arch} {}",
+            at("manifest.json"),
+            kind.what
         ));
     }
-    for name in ["vmlinuz", "initramfs"] {
+    for name in kind.files.iter().filter(|f| **f != "manifest.json") {
         let file = dir.join(name);
         let size = std::fs::metadata(&file)
             .map_err(|e| format!("cannot read {}: {e}", at(name)))?
@@ -755,7 +891,7 @@ fn verify(dir: &Path, arch: &str, sha256: impl Fn(&Path) -> Result<String>) -> R
         let sum = sha256(&file)?;
         if !text.contains(&file_entry(name, size, &sum)) {
             return Err(format!(
-                "{} is not the file the manifest.json beside it describes: it has {size} bytes and the sha256 {sum}; the three files are of one build, so take or build all three again",
+                "{} is not the file the manifest.json beside it describes: it has {size} bytes and the sha256 {sum}; the {count} files are of one build, so take or build all {count} again",
                 at(name)
             ));
         }
@@ -908,10 +1044,16 @@ pub fn update(root: &Path) -> Result {
         } else {
             source::fetch(&cache, &release.version)?
         };
-        let next = updated(p, &release, kernel)?;
+        let mut next = updated(p, &release, kernel)?;
         // Checked against the sha256 the release file gives.
         if next.netboot != p.netboot {
             fetch(&cache, &next.netboot)?;
+        }
+        // The stub moves with the release: to the newest build of its
+        // package in the release's branch, which Alpine's index names. The
+        // index gives no sha256 of the package file, so the download does.
+        if p.efistub.is_some() {
+            next.efistub = Some(hyperv::latest_efistub(root, &cache, &next.alpine)?);
         }
         new.push(next);
     }
@@ -988,6 +1130,8 @@ pub fn updated(
             url: netboot_url(&release.version, &p.name),
             sha256: release.netboot_sha256.clone(),
         },
+        // `update` moves it to the new release's branch.
+        efistub: p.efistub.clone(),
         linux,
         source,
     })
@@ -1068,6 +1212,15 @@ fn arch_update(b: &Arch, h: &Arch) -> Vec<String> {
     if b.alpine == h.alpine && b.netboot.sha256 != h.netboot.sha256 {
         why.push("the netboot tarball changes its sha256 with no version change".into());
     }
+    // The stub is part of the release: it may move with it, and pins()
+    // holds its URL to the release's branch. Alone, with no release moving,
+    // the version check above says so.
+    if let (Some(bs), Some(hs)) = (&b.efistub, &h.efistub)
+        && bs.url == hs.url
+        && bs.sha256 != hs.sha256
+    {
+        why.push("the efistub package changes its sha256 with no version change".into());
+    }
     if b.alpine == h.alpine && b.linux != h.linux {
         why.push("the kernel's version changes with no version change of Alpine".into());
     }
@@ -1120,7 +1273,13 @@ mod tests {
     const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
+    /// An architecture's pins; `x86_64`'s with the stub of its branch, at
+    /// one build, whatever the release.
     fn arch(arch: &str, alpine: &str, sha: &str) -> Arch {
+        stub(arch, alpine, sha, "262.2-r0", SHA_A)
+    }
+
+    fn stub(arch: &str, alpine: &str, sha: &str, efistub: &str, stub_sha: &str) -> Arch {
         Arch {
             name: arch.into(),
             alpine: alpine.into(),
@@ -1128,6 +1287,10 @@ mod tests {
                 url: netboot_url(alpine, arch),
                 sha256: sha.into(),
             },
+            efistub: (arch == hyperv::ARCH).then(|| Download {
+                url: hyperv::efistub_url(alpine, efistub),
+                sha256: stub_sha.into(),
+            }),
             linux: "7.3.7".into(),
             source: source("7.3.7", SHA_A),
         }
@@ -1178,14 +1341,77 @@ mod tests {
                 1,
             );
             let err = pins(&text.parse().unwrap()).unwrap_err();
+            // x86_64's exact keys now include the Hyper-V variant's stub;
+            // the userland's keys are refused all the same.
             assert!(
                 err.contains("[appliance.x86_64] has the keys")
                     && err.contains(
-                        "it has exactly {\"alpine\", \"linux\", \"netboot\", \"source\"}"
+                        "it has exactly {\"alpine\", \"efistub\", \"linux\", \"netboot\", \"source\"}"
                     ),
                 "{err}"
             );
         }
+    }
+
+    /// The stub is `x86_64`'s alone, of the release's own branch, in
+    /// Alpine's layout.
+    #[test]
+    fn the_stub_is_x86_64s_and_of_its_releases_branch() {
+        let text = file("3.25.0", SHA_A);
+        let aarch64 = text.replace(
+            "[appliance.aarch64]\nalpine = \"3.25.0\"\n",
+            &format!(
+                "[appliance.aarch64]\nalpine = \"3.25.0\"\nefistub = {{ url = \"{}\", sha256 = \"{SHA_A}\" }}\n",
+                hyperv::efistub_url("3.25.0", "262.2-r0")
+            ),
+        );
+        let err = pins(&aarch64.parse().unwrap()).unwrap_err();
+        assert!(err.contains("[appliance.aarch64] has the keys"), "{err}");
+        let other = text.replace("v3.25/main/x86_64", "v3.24/main/x86_64");
+        let err = pins(&other.parse().unwrap()).unwrap_err();
+        assert!(err.contains("[appliance.x86_64] efistub: the url"), "{err}");
+        let none = text.replace("efistub = ", "# efistub = ");
+        let err = pins(&none.parse().unwrap()).unwrap_err();
+        assert!(
+            err.contains(
+                "it has exactly {\"alpine\", \"efistub\", \"linux\", \"netboot\", \"source\"}"
+            ),
+            "{err}"
+        );
+    }
+
+    /// The stub moves with the release, and is then still simple; alone, or
+    /// with a new sha256 at its version, it is not.
+    #[test]
+    fn the_stub_is_part_of_the_release() {
+        let render = |x86: Arch| {
+            format!(
+                "[toolchains]\nhost = \"1.100.1\"\n\n{}",
+                super::render(&[x86, arch("aarch64", "3.25.1", SHA_B)])
+            )
+        };
+        let base = file("3.25.0", SHA_A);
+        let both = render(stub("x86_64", "3.25.1", SHA_B, "262.3-r0", SHA_B));
+        assert_eq!(check(&base, &both, &["pins.toml"]), Vec::<String>::new());
+        let resummed = render(stub("x86_64", "3.25.1", SHA_B, "262.2-r0", SHA_B));
+        assert_eq!(
+            check(&base, &resummed, &["pins.toml"]),
+            ["x86_64: the efistub package changes its sha256 with no version change"]
+        );
+        let alone = format!(
+            "[toolchains]\nhost = \"1.100.1\"\n\n{}",
+            super::render(&[
+                stub("x86_64", "3.25.0", SHA_A, "262.3-r0", SHA_B),
+                arch("aarch64", "3.25.0", SHA_A)
+            ])
+        );
+        let why = check(&base, &alone, &["pins.toml"]);
+        assert!(
+            why.iter().any(
+                |w| w.contains("x86_64: Alpine 3.25.0 to 3.25.0 is not a higher point release")
+            ),
+            "{why:?}"
+        );
     }
 
     #[test]

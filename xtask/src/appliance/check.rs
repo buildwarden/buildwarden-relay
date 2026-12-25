@@ -168,7 +168,7 @@ fn free_port() -> Result<u16> {
 /// How a VM is to end: the init powers it off where the kernel can, and
 /// resets it otherwise.
 #[derive(Clone, Copy)]
-enum End {
+pub(super) enum End {
     PowerOff,
     Restart,
 }
@@ -475,7 +475,7 @@ impl Vm {
     /// says, by the kernel's own last line: qemu ends on a reset too
     /// (-no-reboot), so its exit alone does not tell the two apart. A kernel
     /// that panics ends qemu too, so the console must have none.
-    fn ends(&self, line: &str, end: End) -> Result {
+    pub(super) fn ends(&self, line: &str, end: End) -> Result {
         self.says(line)?;
         let until = Instant::now() + PATIENCE;
         while !self.exited() {
