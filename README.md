@@ -8,9 +8,9 @@ collector. This repository ships it as a native binary for Linux.
 
 **Status:** the relay serves on Linux, in vm and container mode, over the
 kernel's network path: the claim, the ledger, the proxy and its TLS
-interception, the reserved hosts, the control plane, DNS and DHCP. The OCI
-image is in progress. Until the Rust relay replaces it, BuildWarden's relay is
-the Go relay in
+interception, the reserved hosts, the control plane, DNS and DHCP. Its OCI
+image runs the binary in container mode. Until the Rust relay replaces it,
+BuildWarden's relay is the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is
 `docs/program/componentization.md` in
@@ -27,7 +27,10 @@ minimal Linux VM for each, the shape `linux-vm/v1`, as
 `linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); for amd64
 that VM as a disk Hyper-V boots, the shape `hyperv-vm/v1`, as
 `hyperv-vm_amd64_disk.vhdx` and `hyperv-vm_amd64_contents.json` (docs/running.md,
-"The Hyper-V variant"); and
+"The Hyper-V variant"); the image of that binary alone, the shape
+`oci-image/v1`, as `oci-image_<arch>.tar`, pushed too as
+`ghcr.io/buildwarden/relay:<tag>` for both architectures (docs/running.md,
+"The image"); and
 `relay-release.json`, which gives their sizes and digests and the specifications they implement, in the form of
 buildwarden-specs' `relay-release-forms`. The images' kernel is Alpine's, under
 GPLv2, and the disk's boot stub is systemd's, under the LGPL: a release's notes

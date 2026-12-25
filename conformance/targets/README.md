@@ -44,10 +44,10 @@ Linux on x86_64 fetches the pinned firecracker;
 `cargo xtask appliance build` builds the host architecture's appliance, which
 a Mac takes from CI instead;
 `cargo xtask conformance run`, as root, runs every pinned suite but
-relay-release-forms, relay-shape-linux-vm and relay-shape-hyperv-vm, which
-check a release and no target here, against each target whose `os` is the
-host's and that needs neither, naming each target it leaves out. A target of
-the appliance runs only when asked for:
+relay-release-forms, relay-shape-linux-vm, relay-shape-hyperv-vm and
+relay-shape-oci-image, which check a release and no target here, against each
+target whose `os` is the host's and that needs neither, naming each target it
+leaves out. A target of the appliance runs only when asked for:
 `run -target <name>` (repeatable) runs every suite against the targets named,
 and `run -smoke` only the smoke cases (CONTRIBUTING.md, "Test tiers") against
 the appliance, under qemu and, on x86_64, under firecracker, on Linux; on

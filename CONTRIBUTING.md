@@ -77,9 +77,10 @@ removed and refused.
 gives vm mode `CAP_NET_ADMIN`. It runs every suite against each target in
 `conformance/targets/` whose `os` is the host's and that needs no appliance,
 with no cargo, rustup or Go build in it, and names each target it leaves out.
-It leaves out the relay-release-forms, relay-shape-linux-vm and
-relay-shape-hyperv-vm suites too, which check a release and not a running relay
-("Releasing"). `run -target <name>`, repeatable, runs every suite against the
+It leaves out the relay-release-forms, relay-shape-linux-vm,
+relay-shape-hyperv-vm and relay-shape-oci-image suites too, which check a
+release and not a running relay ("Releasing"). `run -target <name>`,
+repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
 this host is refused. On a Mac every target is an image's, so `run` there needs
 no root and fails unless one is named:
@@ -321,16 +322,29 @@ A tag makes a release, and only a maintainer pushes one, one to a push:
 | `vX.Y.Z-dev.N`, `vX.Y.Z-rc.N`, N from 1 | `program/componentization` | a GitHub pre-release, never marked latest |
 | `vX.Y.Z` | `main` | a release |
 
+The relay's versions start at 1.0.0: its first pre-release of that line is
+`v1.0.0-dev.1`. `release.yml` refuses a tag below `v1.0.0`, since the v0 tags of
+the container package, `ghcr.io/buildwarden/relay`, are the Go relay's; the
+releases v0.1.0-dev.1 to dev.3 stay as they were published.
+
 `release.yml` refuses any other tag, a tag on another branch, and one whose
 `conformance/*/go.mod` pins a specification at a commit, before it builds
-anything. Then it builds the static relay for Linux on amd64 and arm64, and the
-appliance with that binary in it, each on a runner of its platform with no
-cache restored; runs `appliance check` and every suite against each; on amd64
-builds the Hyper-V variant with that binary too, and runs `appliance check
--platform hyperv` on it; writes `relay-release.json`, which is refused when an
-image holds another relay than the binary tested; runs the relay-release-forms,
-relay-shape-linux-vm and relay-shape-hyperv-vm suites on the result; and
-publishes those same files. A platform that fails
+anything. Then it builds the static relay for Linux on amd64 and arm64, the
+appliance with that binary in it, and the image of that binary alone
+(`image/Dockerfile`), each on a runner of its platform with no cache restored;
+runs `appliance check` and every suite against each; on amd64 builds the
+Hyper-V variant with that binary too, and runs `appliance check -platform
+hyperv` on it; saves the image the `oci` target's suites ran as a file; writes
+`relay-release.json`, which is refused when an image holds another relay than
+the binary tested; runs the relay-release-forms, relay-shape-linux-vm,
+relay-shape-hyperv-vm and relay-shape-oci-image suites on the result; pushes
+each image's file, by its digest, to `ghcr.io/buildwarden/relay`, and tags
+there an index of the two with the release's own tag,
+`ghcr.io/buildwarden/relay:<tag>`; and publishes those same files. No other
+tag is pushed, `latest` included, and a tag already there is never moved: the
+publish job stops unless it names exactly this release's two images, which is
+what a run made again after a failure finds, and then ends as the first would
+have. A platform that fails
 fails the release. A tag is
 never moved and a published release never replaced: a fault is fixed by a new
 version. A run that failed is run again from the Actions page.
@@ -346,6 +360,7 @@ A release's files are, for each `<arch>`, `amd64` and `arm64`:
 | `relay_linux_<arch>` | The relay |
 | `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` | The appliance, as the shape `linux-vm/v1`: `vmlinuz` and `initramfs` |
 | `linux-vm_<arch>_contents.json` | Its `manifest.json`, with the offer of its kernel's source |
+| `oci-image_<arch>.tar` | The image, as the shape `oci-image/v1`: `docker save --platform linux/<arch>`'s file, which `docker load -i` takes |
 
 for `amd64` alone:
 
@@ -378,6 +393,12 @@ sed -n 's|^- https://github.com/alpinelinux/aports/tree/\([^/]*\)/\(.*\)$|\1 \2|
 
 A request comes as an issue here; answer it with that copy.
 
+**The package's access.** The publish job pushes with its own token, which
+can write to `ghcr.io/buildwarden/relay` only once the package lets this
+repository: in the package's settings, Manage Actions access, add
+`buildwarden-relay` with the role Write. Without it the first push fails,
+with the release still a draft; grant it and run the workflow again.
+
 To try the workflow, label a pull request `release`: it runs everything but
 the tag's checks and the publishing, and again at each push, which cancels
 the run of the older head.
@@ -387,7 +408,7 @@ and put each platform's binary in a directory under its name, one or both of
 `relay_linux_amd64` and `relay_linux_arm64`:
 
 ```sh
-export RELAY_VERSION=0.1.0+internal.1
+export RELAY_VERSION=1.0.0+internal.1
 cargo build --locked --release -p relay --target x86_64-unknown-linux-musl
 mkdir release
 cp target/x86_64-unknown-linux-musl/release/relay release/relay_linux_amd64
@@ -419,26 +440,48 @@ cp target/appliance/x86_64-hyperv/appliance.vhdx release/hyperv-vm_amd64_disk.vh
 cp target/appliance/x86_64-hyperv/manifest.json release/hyperv-vm_amd64_contents.json
 ```
 
+To release the image too, build it from the same binary and save one
+platform's image as its file, beside the binary, before `manifest`:
+
+```sh
+mkdir -p target/my-image
+cp target/x86_64-unknown-linux-musl/release/relay target/my-image/relay
+docker build --platform linux/amd64 -f image/Dockerfile -t my-relay:1 target/my-image
+docker save --platform linux/amd64 my-relay:1 > release/oci-image_amd64.tar
+cargo xtask release manifest release -image registry.example/team/relay
+```
+
+`-image` names the repository, `<registry>/<path>` with no tag and no digest,
+that you push the images to: each entry then names its image there by the
+digest of its manifest, which a push of the file with
+`skopeo copy --preserve-digests oci-archive:release/oci-image_amd64.tar
+docker://registry.example/team/relay@<that digest>` keeps. Without `-image`
+the entry names no registry, and the file is the image.
+
 `manifest` writes `release/relay-release.json` from the files, `RELAY_VERSION`
-and the specifications pinned in `conformance/`. It refuses an image without its
-kernel, its initramfs or the binary of its architecture, a Hyper-V `contents`
-file without its disk, and an image or a disk whose `contents` names another
-relay than that binary, or another build's files. A `contents` file may be left
-out: `check` still finds the binary in the image, but not in the disk. `check`
-needs Go, and runs the relay-release-forms, relay-shape-linux-vm and
-relay-shape-hyperv-vm suites on the directory, or on the https base location of
-a published release. On Linux it runs the release's binary for the host's
-architecture on this host, with the check's own privileges, in container mode on
-loopback and never claimed, which needs neither root nor user namespaces; and it
+and the specifications pinned in `conformance/`. It refuses an image file
+without the binary of its architecture, and one that is not an OCI image
+layout of one image for its platform, such as a `docker save` of more than
+one platform's. It refuses an image without its kernel, its initramfs or the
+binary of its architecture, a Hyper-V `contents` file without its disk, and an
+image or a disk whose `contents` names another relay than that binary, or
+another build's files. A `contents` file may be left out: `check` still finds
+the binary in the image, but not in the disk. `check` needs Go, and runs the
+relay-release-forms, relay-shape-linux-vm, relay-shape-hyperv-vm and
+relay-shape-oci-image suites on the directory, or on the https base location
+of a published release. On Linux it runs the release's binary for the host's
+architecture on this host, with the check's own privileges, in container mode
+on loopback and never claimed, which needs neither root nor user namespaces; it
 boots the image for that architecture, which needs root and qemu (`sudo apt-get
-install qemu-system-x86`, or `qemu-system-arm`). It reads the Hyper-V disk back
-to the file its firmware boots, and boots it nowhere. A release with no image,
-or no disk, has the cases of that shape's suite reported not applicable. The
-directory is then a release: serve it over https, or point a launcher at it. If
-you give the image to others, its kernel's licence, GPLv2, asks you to give them
-its source or an offer of your own, and the disk's boot stub's, the LGPL, the
-same of the stub's: the ones in `contents` are this project's, for its own
-releases.
+install qemu-system-x86`, or `qemu-system-arm`); and it starts the image file
+for that architecture with docker, as root. It reads the Hyper-V disk back to
+the file its firmware boots, and boots it nowhere. A release with no image, no
+disk or no image file has the cases of that shape's suite reported not
+applicable. The directory is then a release: serve it over https, or point a
+launcher at it. If you give the image to others, its kernel's licence, GPLv2,
+asks you to give them its source or an offer of your own, and the disk's boot
+stub's, the LGPL, the same of the stub's: the ones in `contents` are this
+project's, for its own releases.
 
 ## The throughput table
 

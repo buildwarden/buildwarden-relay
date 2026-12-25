@@ -4,7 +4,7 @@ The seam specifications of
 [buildwarden/buildwarden-specs](https://github.com/buildwarden/buildwarden-specs)
 each ship a black-box conformance suite. This directory pins the five suites
 that run against a relay, the same five buildwarden runs against its Go relay,
-and the three that check a relay's release:
+and the four that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
@@ -16,6 +16,7 @@ and the three that check a relay's release:
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.6` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.3` |
 | `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
+| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | buildwarden-specs#31's head, `055761e`, while no tag is made |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
@@ -25,8 +26,9 @@ on either, with one exception, below.
 The five of a relay require the harness, buildwarden-specs' `conformance`, at
 `v0.3.0-dev.7`, and so do `parity/driver` and `bench`: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
-The three of a release require it at `v0.3.0-dev.8`: they may each require
-another version, since they run on a release's files and beside no other.
+The four of a release require it at `v0.3.0-dev.8`, but
+`relay-shape-oci-image/` at `v0.3.0-dev.9`: they may each require another
+version, since they run on a release's files and beside no other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the
@@ -57,7 +59,7 @@ so a release's tag is refused while any is at a commit (CONTRIBUTING.md,
 
 `cargo xtask conformance` builds each command from its own module with
 `GOWORK=off`, so each carries the harness its own release names, then runs
-every suite but the three of a release, which `cargo xtask release check` runs on
+every suite but the four of a release, which `cargo xtask release check` runs on
 its files, against each target file in [`targets/`](targets/) whose `os`
 names this host's and that needs no image; a target of the appliance (by
 kernel links on Linux, under qemu or firecracker, by frame links on macOS,
