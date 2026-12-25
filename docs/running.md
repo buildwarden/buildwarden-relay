@@ -86,7 +86,7 @@ What is logged:
   - the upstream roots, as a count plus each root's SHA-256 fingerprint, or `upstream TLS off (upstream_ca_certs null)`;
   - the relay's address and build link;
   - the addresses the claim excepts from what the relay refuses upstream, `upstream exceptions: <address or network>, ...`, or `upstream exceptions: none`;
-  - the CA's algorithm, dates and fingerprint.
+  - the CA's algorithm (RSA 2048; its leaves' keys are ECDSA P-256), dates and fingerprint.
 - Per upstream connection: host, address, port, TLS version, group, suite and verification result. Each 502 and its cause; for an address the relay refuses, `<host> resolves to <address>, which is refused`, followed, when it is outside the build link, by `: a private or local address that upstream_allow does not list`.
 - Each handshake refused on 443: no SNI, or past the CA's not-after (once).
 - Each resolver that times out or fails. Each collector failure, once per request; an input the collector answers 404 is absent, not failed. A failed ledger stream, as an error.

@@ -146,7 +146,9 @@ fn claimed(log: &dyn Log, claim: &Claim, segment: Segment, ca: &Authority) {
     log.event(
         Level::Info,
         &format!(
-            "CA: ECDSA P-256, valid {} to {}, SHA-256 {}",
+            "CA: {}, leaves {}, valid {} to {}, SHA-256 {}",
+            tls::CA_KEY_ALGORITHM,
+            tls::LEAF_KEY_ALGORITHM,
             der::rfc3339(ca.not_before()),
             der::rfc3339(ca.not_after()),
             ca.fingerprint()
