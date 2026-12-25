@@ -34,8 +34,8 @@ func TestATableRowNamesAVMsOneCPU(t *testing.T) {
 	for i := range r {
 		r[i] = result{1, 2, 3, 4, 5}
 	}
-	got := table("a stack", []row{{form{"unikernel", "", true}, r}})
-	if !strings.Contains(got, "| unikernel | 1 | 3 (1 to 5) |") {
+	got := table([]row{{form{"appliance", "", true}, r}})
+	if !strings.Contains(got, "| appliance | 1 | 3 (1 to 5) |") {
 		t.Errorf("the table:\n%s", got)
 	}
 }
@@ -74,16 +74,15 @@ func TestRecordedCountsOnePathsResponses(t *testing.T) {
 }
 
 func TestEveryRowsTargetIsARelays(t *testing.T) {
-	for _, g := range groups {
-		for _, f := range g.forms {
-			tf, err := target.Read(filepath.Join("..", f.target))
-			if err != nil {
-				t.Errorf("%s: %v", f.name, err)
-				continue
-			}
-			if frames := tf.Relay.Link == "frames"; tf.Role != "relay" || frames != strings.Contains(g.name, "frames") {
-				t.Errorf("%s: role %q on a %q link, in the group %s", f.target, tf.Role, tf.Relay.Link, g.name)
-			}
+	for _, f := range forms {
+		tf, err := target.Read(filepath.Join("..", f.target))
+		if err != nil {
+			t.Errorf("%s: %v", f.name, err)
+			continue
+		}
+		// One table compares only what runs on one stack, Linux's.
+		if tf.Role != "relay" || tf.Relay.Link != "ip" {
+			t.Errorf("%s: role %q on a %q link", f.target, tf.Role, tf.Relay.Link)
 		}
 	}
 }

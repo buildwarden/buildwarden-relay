@@ -1,4 +1,4 @@
-//! Running the tools the checks are made of: cargo, rustup, git, go and curl.
+//! Running the tools the checks are made of: cargo, git, go and curl.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -27,11 +27,6 @@ impl Cmd {
         Cmd::new("cargo", dir)
     }
 
-    /// `cargo` on the given channel, through `rustup run`.
-    pub fn cargo_on(channel: &str, dir: &Path) -> Self {
-        Cmd::new("rustup", dir).args(["run", channel, "cargo"])
-    }
-
     pub fn args<I, S>(mut self, args: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -48,16 +43,6 @@ impl Cmd {
 
     pub fn env(mut self, key: &str, value: &str) -> Self {
         self.command.env(key, value);
-        self
-    }
-
-    /// Removes from its environment every variable whose name `drop` picks.
-    pub fn without_env(mut self, drop: impl Fn(&str) -> bool) -> Self {
-        for (key, _) in std::env::vars_os() {
-            if key.to_str().is_some_and(&drop) {
-                self.command.env_remove(key);
-            }
-        }
         self
     }
 

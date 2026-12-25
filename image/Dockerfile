@@ -1,6 +1,6 @@
 # The relay's OCI image: the static relay alone, built by
-# `cargo xtask conformance build` from target/conformance (relay design,
-# m2-relay-core: OCI image). It is tagged locally and never pushed.
+# `cargo xtask conformance build` from target/conformance (the relay's M2
+# design, OCI image). It is tagged locally and never pushed.
 FROM scratch
 ARG REVISION
 ARG VERSION

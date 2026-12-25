@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "relay-core"
+name = "a"
 version = "0.0.0"

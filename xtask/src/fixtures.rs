@@ -9,9 +9,9 @@ use toml::{Table, Value};
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::gate::{HERMIT_TARGET_DIR, HERMIT_TARGETS, require_deny, require_hermit};
+use crate::gate::require_deny;
 use crate::pins::{self, Pins};
-use crate::sources;
+use crate::sources::{self, Code};
 
 /// A case of the lint-fixtures crate: the feature that compiles it in, and
 /// the diagnostic code it must fail with.
@@ -21,9 +21,8 @@ struct Compiled {
 }
 
 /// Cases clippy must fail on the host toolchain. lint-fixtures has the
-/// workspace's lints, as xtask does and as relay-native and relay-hermit
-/// write them out, so these cases test that table.
-const CLIPPY: [Compiled; 13] = [
+/// workspace's lints, as every member does, so these cases test that table.
+const CLIPPY: [Compiled; 12] = [
     Compiled {
         feature: "unsafe-code",
         code: "unsafe_code",
@@ -72,74 +71,44 @@ const CLIPPY: [Compiled; 13] = [
         feature: "dbg",
         code: "clippy::dbg_macro",
     },
-    Compiled {
-        feature: "api-after-msrv",
-        code: "clippy::incompatible_msrv",
-    },
-];
-
-/// Cases the Hermit channel's compiler must reject.
-const HERMIT: [Compiled; 1] = [Compiled {
-    feature: "syntax-after-msrv",
-    code: "E0658",
-}];
-
-/// Cases compiled only for Hermit that clippy on the Hermit channel must fail,
-/// for each Hermit target, as the gate's hermit step runs it.
-const HERMIT_CLIPPY: [Compiled; 2] = [
-    Compiled {
-        feature: "hermit-unwrap",
-        code: "clippy::unwrap_used",
-    },
-    Compiled {
-        feature: "hermit-path-exists",
-        code: "clippy::disallowed_methods",
-    },
 ];
 
 /// Source-scan cases: the file under lint-fixtures/sources, whether it is
-/// scanned as relay-core's, and the rule it must be reported for.
-const SOURCES: [(&str, bool, &str); 14] = [
-    ("tokio_fs.rs", false, "tokio::fs"),
-    ("cfg_branch.rs", false, "std::fs"),
-    ("os_fs.rs", false, "std::os::*::fs"),
-    ("process_alias.rs", false, "std::process::Command"),
-    ("process_glob.rs", false, "std::process::Command"),
-    ("in_macro.rs", false, "std::fs"),
-    ("unsafe_keyword.rs", false, sources::UNSAFE),
-    ("feature_gate.rs", true, sources::FEATURE_GATE),
-    ("lint_allow.rs", false, sources::SUPPRESSION),
-    ("lint_expect_cfg_attr.rs", false, sources::SUPPRESSION),
-    ("clippy_msrv.rs", false, sources::SUPPRESSION),
-    ("lint_allow_raw.rs", false, sources::SUPPRESSION),
-    ("lint_allow_macro.rs", false, sources::SUPPRESSION),
-    ("cfg_not_clippy.rs", false, sources::SUPPRESSION),
+/// whose it is scanned as, and the rule it must be reported for.
+const SOURCES: [(&str, Code, &str); 14] = [
+    ("tokio_fs.rs", Code::Relay, "tokio::fs"),
+    ("cfg_branch.rs", Code::Relay, "std::fs"),
+    ("os_fs.rs", Code::Relay, "std::os::*::fs"),
+    ("process_alias.rs", Code::Relay, "std::process::Command"),
+    ("process_glob.rs", Code::Relay, "std::process::Command"),
+    ("in_macro.rs", Code::Relay, "std::fs"),
+    ("unsafe_keyword.rs", Code::Relay, sources::UNSAFE),
+    ("feature_gate.rs", Code::Init, sources::FEATURE_GATE),
+    ("lint_allow.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_expect_cfg_attr.rs", Code::Relay, sources::SUPPRESSION),
+    ("clippy_msrv.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_allow_raw.rs", Code::Relay, sources::SUPPRESSION),
+    ("lint_allow_macro.rs", Code::Relay, sources::SUPPRESSION),
+    ("cfg_not_clippy.rs", Code::Relay, sources::SUPPRESSION),
 ];
 
 /// Source-scan cases on a tree, scanned as lint-sources scans the root: the
-/// directory under lint-fixtures/sources, the file in it that must be
-/// reported, and the rule. In `core-moved`, relay-core sits in crates/core,
-/// so the scan must find it by its package name. In
-/// `unsafe-beside-adoption` and `unsafe-beside-packet-socket`, each `unsafe`
-/// block the scan allows, the frame socket's adoption and the packet
-/// socket's opening, has a second `unsafe` beside it in its own file, which
-/// must still be reported. In `init-allow` the appliance's init, which may
-/// read files and start a process, does both and suppresses a lint.
-const SOURCE_TREES: [(&str, &str, &str); 4] = [
+/// directory under lint-fixtures/sources, the one file in it that must be
+/// reported, and the rule. In `unsafe-in-relay` a relay file has an `unsafe`
+/// block. In `socket-outside-unix` two files open a socket, and only the one
+/// outside [`sources::NETWORKING`] is reported. In `init-allow` the
+/// appliance's init, which may read files and start a process, does both and
+/// suppresses a lint.
+const SOURCE_TREES: [(&str, &str, &str); 3] = [
     (
-        "core-moved",
-        "crates/core/src/lib.rs",
-        sources::FEATURE_GATE,
-    ),
-    (
-        "unsafe-beside-adoption",
-        sources::SITES[0].file,
+        "unsafe-in-relay",
+        "crates/relay/src/main.rs",
         sources::UNSAFE,
     ),
     (
-        "unsafe-beside-packet-socket",
-        sources::SITES[1].file,
-        sources::UNSAFE,
+        "socket-outside-unix",
+        "crates/relay/src/upstream.rs",
+        "tokio::net",
     ),
     (
         "init-allow",
@@ -162,7 +131,7 @@ const DENY: [(&str, &str); 7] = [
 
 /// Pin-check cases: the directory under lint-fixtures/pins, the file the
 /// check must name, and a part of what it must say.
-const PINS: [(&str, &str, &str); 24] = [
+const PINS: [(&str, &str, &str); 19] = [
     ("toolchain-mismatch", "rust-toolchain.toml", "names channel"),
     (
         "legacy-toolchain",
@@ -193,34 +162,13 @@ const PINS: [(&str, &str, &str); 24] = [
     (
         "workspace-lints",
         "Cargo.toml",
-        "does not deny disallowed_methods (at \"allow\"), unwrap_used (missing)",
+        "does not forbid disallowed_methods (at \"allow\"), unwrap_used (missing), panic (at \"deny\")",
     ),
     (
         "workspace-lints",
         "Cargo.toml",
         "[workspace.lints.rust] does not forbid unsafe_code (at \"deny\")",
     ),
-    (
-        "workspace-lints",
-        "crates/relay-core/Cargo.toml",
-        "at forbid, at rust.unsafe_code: write",
-    ),
-    (
-        "core-lints",
-        "crates/core/Cargo.toml",
-        "is relay-core's, and has a `[lints]` table that differs",
-    ),
-    (
-        "native-lints",
-        "crates/native/Cargo.toml",
-        "is relay-native's, and has a `[lints]` table that differs",
-    ),
-    (
-        "hermit-lints",
-        "crates/hermit/Cargo.toml",
-        "is relay-hermit's, and has a `[lints]` table that differs",
-    ),
-    ("no-core", "Cargo.toml", "no member named relay-core"),
     (
         "tooling-dependency",
         "crates/a/Cargo.toml",
@@ -247,7 +195,6 @@ const PINS: [(&str, &str, &str); 24] = [
 
 pub fn run(root: &Path) -> Result {
     let pins = Pins::load(root)?;
-    require_hermit(root, &pins)?;
     require_deny(root, &pins)?;
     let mut failed = Vec::new();
     let mut count = 0;
@@ -262,13 +209,13 @@ pub fn run(root: &Path) -> Result {
         }
     };
 
-    for (case, cmd, code) in compilations(root, &pins) {
+    for (case, cmd, code) in compilations(root) {
         check(case, compiled(cmd, code));
     }
     check("clippy, allow-forbidden".into(), forbidden(root));
-    for (file, core, rule) in SOURCES {
+    for (file, code, rule) in SOURCES {
         let path = root.join("lint-fixtures/sources").join(file);
-        check(format!("lint-sources, {file}"), scanned(&path, core, rule));
+        check(format!("lint-sources, {file}"), scanned(&path, code, rule));
     }
     for (dir, file, rule) in SOURCE_TREES {
         let tree = root.join("lint-fixtures/sources").join(dir);
@@ -300,9 +247,8 @@ pub fn run(root: &Path) -> Result {
 }
 
 /// The compiler runs of the Rust cases, each with its name and the code it
-/// must fail with: clippy on the host; the Hermit channel's compiler on the
-/// host; and clippy on the Hermit channel for each Hermit target.
-fn compilations(root: &Path, pins: &Pins) -> Vec<(String, Cmd, &'static str)> {
+/// must fail with.
+fn compilations(root: &Path) -> Vec<(String, Cmd, &'static str)> {
     let mut runs = Vec::new();
     for case in &CLIPPY {
         let cmd = Cmd::cargo(root)
@@ -321,50 +267,6 @@ fn compilations(root: &Path, pins: &Pins) -> Vec<(String, Cmd, &'static str)> {
                 "warnings",
             ]);
         runs.push((format!("clippy, {}", case.feature), cmd, case.code));
-    }
-    for case in &HERMIT {
-        let cmd = Cmd::cargo_on(&pins.hermit, root)
-            .args([
-                "check",
-                "--locked",
-                "--package",
-                "lint-fixtures",
-                "--features",
-            ])
-            .args([
-                case.feature,
-                "--message-format=json",
-                "--target-dir",
-                HERMIT_TARGET_DIR,
-            ]);
-        runs.push((format!("{}, {}", pins.hermit, case.feature), cmd, case.code));
-    }
-    for target in HERMIT_TARGETS {
-        for case in &HERMIT_CLIPPY {
-            let cmd = Cmd::cargo_on(&pins.hermit, root)
-                .args([
-                    "clippy",
-                    "--locked",
-                    "--package",
-                    "lint-fixtures",
-                    "--features",
-                ])
-                .args([case.feature, "--target", target])
-                .args([
-                    "-Zbuild-std=std,panic_abort",
-                    "--message-format=json",
-                    "--target-dir",
-                    HERMIT_TARGET_DIR,
-                    "--",
-                    "-D",
-                    "warnings",
-                ]);
-            runs.push((
-                format!("{}, clippy, {target}, {}", pins.hermit, case.feature),
-                cmd,
-                case.code,
-            ));
-        }
     }
     runs
 }
@@ -387,17 +289,22 @@ fn compiled(cmd: Cmd, code: &str) -> Result {
 
 /// Clippy on the `allow-forbidden` case, lint-fixtures/forbid, must fail
 /// with E0453 for each lint in `pins::FORBIDDEN`. xtask copies the case under
-/// target/ and appends `pins::core_lints`, the table check-pins holds
-/// relay-core to, so one of the nine that table leaves at deny, which an
-/// `allow` overrides, is found.
+/// target/ and appends the workspace's lints, which the relay inherits, so
+/// one of the eight that table leaves at deny, which an `allow` overrides, is
+/// found.
 fn forbidden(root: &Path) -> Result {
     let work = root.join("target/lint-fixtures/forbid");
     copy_case(&root.join("lint-fixtures/forbid"), &work)?;
-    let lints = pins::core_lints(&pins::read_toml(&root.join("Cargo.toml"))?);
+    let workspace = pins::read_toml(&root.join("Cargo.toml"))?;
+    let lints = workspace
+        .get("workspace")
+        .and_then(|w| w.get("lints"))
+        .and_then(Value::as_table)
+        .ok_or("Cargo.toml has no [workspace.lints]")?;
     let manifest = work.join("Cargo.toml");
     let mut text = std::fs::read_to_string(&manifest)
         .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
-    text.push_str(&lints_text(&lints)?);
+    text.push_str(&lints_text(lints)?);
     std::fs::write(&manifest, text)
         .map_err(|e| format!("cannot write {}: {e}", manifest.display()))?;
     let cmd = Cmd::cargo(&work).args([
@@ -422,7 +329,7 @@ fn forbidden(root: &Path) -> Result {
         Ok(())
     } else {
         Err(format!(
-            "`{shown}` in {} did not fail with E0453 for clippy::{}: xtask's pins::core_lints must set each to \"forbid\"",
+            "`{shown}` in {} did not fail with E0453 for clippy::{}: Cargo.toml's [workspace.lints.clippy] must set each to \"forbid\"",
             work.display(),
             missing.join(", clippy::")
         ))
@@ -472,10 +379,10 @@ fn overruled(messages: &str, lint: &str) -> bool {
         .any(|l| l.contains("\"code\":{\"code\":\"E0453\"") && l.contains(&says))
 }
 
-fn scanned(path: &Path, core: bool, rule: &str) -> Result {
+fn scanned(path: &Path, code: Code, rule: &str) -> Result {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan(&text, core)?;
+    let findings = sources::scan(&text, code)?;
     if findings.iter().any(|f| f.rule == rule) {
         Ok(())
     } else {
@@ -483,21 +390,22 @@ fn scanned(path: &Path, core: bool, rule: &str) -> Result {
     }
 }
 
-/// lint-sources' files under the tree, each scanned as relay-core's or not
-/// as lint-sources decides, must report the rule in the file.
+/// Of lint-sources' files under the tree, each scanned as whose lint-sources
+/// says it is, the one named must be reported, for the rule, and nothing else.
 fn scanned_tree(tree: &Path, file: &str, rule: &str) -> Result {
-    let want = tree.join(file);
-    let Some((path, core)) = sources::files(tree)?.into_iter().find(|(p, _)| *p == want) else {
-        return Err(format!("lint-sources does not read {}", want.display()));
-    };
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let findings = sources::scan_file(tree, &path, &text, core)?;
-    if findings.iter().any(|f| f.rule == rule) {
+    let mut found = Vec::new();
+    for (path, code) in sources::files(tree)? {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        for finding in sources::scan(&text, code)? {
+            found.push((path.clone(), finding.rule));
+        }
+    }
+    if found == [(tree.join(file), rule)] {
         Ok(())
     } else {
         Err(format!(
-            "the scan reported {findings:?} in {file}, not {rule}"
+            "the scan reported {found:?}, not {rule} in {file} alone"
         ))
     }
 }

@@ -22,10 +22,10 @@ func cell(r result) string {
 	return fmt.Sprintf("%.0f (%.0f to %.0f)", s[len(s)/2], s[0], s[len(s)-1])
 }
 
-// table is one group's rows as Markdown.
-func table(name string, rows []row) string {
+// table is the rows as Markdown.
+func table(rows []row) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nBuild side: %s\n\n| Form | CPUs |", name)
+	b.WriteString("\n| Form | CPUs |")
 	for _, l := range cases {
 		unit := "MiB/s"
 		if l.rate {

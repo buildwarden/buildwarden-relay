@@ -8,23 +8,6 @@ check a change and send it.
 - **Rust**: install [rustup](https://rustup.rs). `rust-toolchain.toml` selects
   the host toolchain, with clippy and rustfmt, for every cargo command run in
   the repository.
-- **Hermit's nightly**, with `rust-src` and clippy, which the gate uses to
-  build relay-core and run clippy on relay-core and relay-hermit for the
-  Hermit targets. Its channel is `pins.toml`'s `toolchains.hermit`:
-
-  ```sh
-  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component clippy
-  ```
-
-- **The unikernel's toolchains**, only for `cargo xtask unikernel build`:
-  Hermit's nightly with `llvm-tools` as well, and the loader's nightly,
-  `pins.toml`'s `toolchains.hermit-loader`:
-
-  ```sh
-  rustup toolchain install nightly-2026-02-01 --profile minimal --component rust-src --component llvm-tools
-  rustup toolchain install nightly-2026-08-15 --profile minimal --component rust-src --component llvm-tools
-  ```
-
 - **cargo-deny**, at the version `pins.toml`'s `tools` names:
 
   ```sh
@@ -61,15 +44,12 @@ cargo xtask gate
 It runs, in order, and stops at the first failure, naming the step:
 `check-pins`, `cargo fmt --all --check`, clippy on the workspace with
 `-D warnings`, `lint-sources`, the lint fixtures, `cargo deny check`,
-`cargo test --workspace`, and on the Hermit channel, for both Hermit targets,
-relay-core's build and clippy with `-D warnings` on relay-core and
-relay-hermit, then relay-core's tests; then the debug build of relay-native
-and the appliance's init for both Linux musl targets, linked by rust-lld;
-then a compile check of xtask for `aarch64-apple-darwin`, since no CI job runs
-on a Mac. A tool or a target it lacks is a failure that says how to install it,
-never a skipped step. CI runs the same gate, the tests on Linux (x86_64 and arm64) and Windows, the
-conformance hook, the smoke tier of the appliance and the unikernel, and the
-parity run.
+`cargo test --workspace`, then the debug build of the relay and the appliance's
+init for both Linux musl targets, linked by rust-lld; then a compile check of
+xtask for `aarch64-apple-darwin`, since no CI job runs on a Mac. A tool or a
+target it lacks is a failure that says how to install it, never a skipped step.
+CI runs the same gate, the tests on Linux (x86_64 and arm64) and Windows, the
+conformance hook, the smoke tier of the appliance, and the parity run.
 
 ## Running the conformance suites
 
@@ -95,9 +75,9 @@ removed and refused.
 
 `run` needs root: the harness makes network namespaces, binds the low ports and
 gives vm mode `CAP_NET_ADMIN`. It runs every suite against each target in
-`conformance/targets/` whose `os` is the host's and that needs no appliance or
-unikernel, with no cargo, rustup or Go build in it, and names each target it
-leaves out. It leaves out the relay-release-forms, relay-shape-linux-vm and
+`conformance/targets/` whose `os` is the host's and that needs no appliance,
+with no cargo, rustup or Go build in it, and names each target it leaves out.
+It leaves out the relay-release-forms, relay-shape-linux-vm and
 relay-shape-hyperv-vm suites too, which check a release and not a running relay
 ("Releasing"). `run -target <name>`, repeatable, runs every suite against the
 targets named, by file name without `.toml`, instead; one that cannot run on
@@ -115,14 +95,12 @@ Virtualization framework.
 
 ## The appliance
 
-On x86_64, `-smoke` runs against the unikernel too (below), so build both,
-and against the appliance under firecracker as well as qemu, so it needs
-`/dev/kvm` there: without it the firecracker target fails with the launcher's
-refusal.
+On x86_64, `-smoke` runs against the appliance under firecracker as well as
+qemu, so it needs `/dev/kvm` there: without it the firecracker target fails with
+the launcher's refusal.
 
 ```sh
 cargo xtask appliance build
-cargo xtask unikernel build        # on x86_64
 cargo xtask conformance build
 sudo env "PATH=$PATH" target/debug/xtask conformance run -smoke
 ```
@@ -265,13 +243,12 @@ gh run download "$run" -n appliance-x86_64-hyperv -D target/appliance/x86_64-hyp
 
 ### Test tiers
 
-- **Smoke**, CI's `images` job on every pull request and trunk push,
-  inside `ci-ok`: both appliances and both unikernels are built; x86_64,
-  under KVM, runs against its appliance, under qemu and firecracker, and its
-  unikernel a claim
-  with a `build_link` and its lease (CLAIM-37), the claim without one refused
-  (CLAIM-38), a proxied HTTP and an HTTPS request, and completion; aarch64,
-  under emulation, runs one claim to completion against its appliance. `conformance run -smoke`
+- **Smoke**, CI's `images` job on every pull request and trunk push, inside
+  `ci-ok`: both appliances are built; x86_64, under KVM, runs against its
+  appliance, under qemu and firecracker, a claim with a `build_link` and its
+  lease (CLAIM-37), the claim without one refused (CLAIM-38), a proxied HTTP
+  and an HTTPS request, and completion; aarch64, under emulation, runs one
+  claim to completion against its appliance. `conformance run -smoke`
   runs exactly these, with the harness's `-case`. Both architectures run
   `appliance check` and `appliance check-firewall`, which alone checks the
   firewall's rules themselves (the build side's 80, 443 and 53 redirected to
@@ -281,8 +258,7 @@ gh run download "$run" -n appliance-x86_64-hyperv -D target/appliance/x86_64-hyp
   runs, checks that the relay serves none of 53, 80, 443 and 8300 at its
   claim endpoint's address, not that the firewall drops them there.
 - **Qualification**, `qualification.yml`, outside `ci-ok`: every suite in
-  full against the appliance of both architectures and the x86_64
-  unikernel on both its links, on a pull request
+  full against the appliance of both architectures, on a pull request
   labelled `qualify`, on a release or pre-release tag, and, from the
   default branch, weekly and on demand.
 
@@ -361,8 +337,7 @@ version. A run that failed is run again from the Actions page.
 
 The version is the tag's, without its `v`: the build has it in
 `RELAY_VERSION`, and the relay's start line and the manifest give it. A build
-without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`. The
-unikernel is built with it in the same way, and no release carries one yet.
+without `RELAY_VERSION` is version `dev`. `Cargo.toml` stays at `0.0.0`.
 
 A release's files are, for each `<arch>`, `amd64` and `arm64`:
 
@@ -413,7 +388,7 @@ and put each platform's binary in a directory under its name, one or both of
 
 ```sh
 export RELAY_VERSION=0.1.0+internal.1
-cargo build --locked --release -p relay-native --target x86_64-unknown-linux-musl
+cargo build --locked --release -p relay --target x86_64-unknown-linux-musl
 mkdir release
 cp target/x86_64-unknown-linux-musl/release/relay release/relay_linux_amd64
 cargo xtask release manifest release
@@ -452,51 +427,18 @@ relay than that binary, or another build's files. A `contents` file may be left
 out: `check` still finds the binary in the image, but not in the disk. `check`
 needs Go, and runs the relay-release-forms, relay-shape-linux-vm and
 relay-shape-hyperv-vm suites on the directory, or on the https base location of
-a published release. On Linux it starts the host's binary in the harness's
-sandbox, which needs unprivileged user namespaces or root, and boots the image
-for the host's architecture, which needs root and qemu (`sudo apt-get install
-qemu-system-x86`, or `qemu-system-arm`). It reads the Hyper-V disk back to the
-file its firmware boots, and boots it nowhere. A release with no image, or no
-disk, has the cases of that shape's suite reported not applicable. The directory
-is then a release: serve it over https, or point a launcher at it. If you give
-the image to others, its kernel's licence, GPLv2, asks you to give them its
-source or an offer of your own, and the disk's boot stub's, the LGPL, the same
-of the stub's: the ones in `contents` are this project's, for its own releases.
-
-## The unikernel
-
-```sh
-cargo xtask unikernel build
-cargo xtask conformance build
-sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-unikernel-x86_64 -target relay-unikernel-x86_64-frames
-```
-
-`unikernel build [-arch x86_64|aarch64]` (Linux and macOS, with network and
-`git`) fetches the kernel's and the loader's forks at the commits `pins.toml`
-names, builds each, links relay-hermit with the kernel, and writes
-`target/unikernel/<arch>/{loader,relay}` (docs/running.md, "The unikernel").
-Its conformance targets:
-
-| Target | Host | Build link |
-|---|---|---|
-| `relay-unikernel-x86_64` | Linux, as root | a kernel interface |
-| `relay-unikernel-x86_64-frames` | Linux, as root | a frame link to the harness's own stack |
-| `relay-unikernel-aarch64` | macOS on Apple silicon, unprivileged, under HVF | the same |
-
-As an appliance's, a unikernel target runs only when named, or, for
-`relay-unikernel-x86_64`, with `-smoke`, and is refused when it is not built.
-Under emulation the suites pass on `relay-unikernel-x86_64`, but the case that
-sends more than 256 MiB of output (GUEST-38) needs a minute or more of its
-two there, and on `relay-unikernel-x86_64-frames` can run out of them.
-
-What a change to relay-hermit must keep in mind: Hermit runs on one CPU, and
-some of its socket calls block their thread though the socket is
-non-blocking (closing a connection, receiving from an empty UDP socket). One
-thread, a reactor on mio, waits for every socket's events; the blocking
-calls are made on threads of their own, or only after an event; and every
-deadline is tokio's (`crates/relay-hermit/src/net.rs` says how). It needs the
-kernel fork at `v0.13.2-bw.3` or later: before it, connecting blocks too, and
-the fork's `CARRIED.md` says what else failed.
+a published release. On Linux it runs the release's binary for the host's
+architecture on this host, with the check's own privileges, in container mode on
+loopback and never claimed, which needs neither root nor user namespaces; and it
+boots the image for that architecture, which needs root and qemu (`sudo apt-get
+install qemu-system-x86`, or `qemu-system-arm`). It reads the Hyper-V disk back
+to the file its firmware boots, and boots it nowhere. A release with no image,
+or no disk, has the cases of that shape's suite reported not applicable. The
+directory is then a release: serve it over https, or point a launcher at it. If
+you give the image to others, its kernel's licence, GPLv2, asks you to give them
+its source or an offer of your own, and the disk's boot stub's, the LGPL, the
+same of the stub's: the ones in `contents` are this project's, for its own
+releases.
 
 ## The throughput table
 
@@ -524,8 +466,8 @@ compares, and how to move the Go relay's pin.
 
 ## The invariants
 
-Relay code uses no `unsafe` but at two named sites, no filesystem, no spawned process, no build
-script, no API or syntax newer than Hermit's nightly compiles, and only
+Relay code uses no `unsafe`, no filesystem, no spawned process, no build
+script, and only
 dependencies from crates.io that are locked, licensed and not banned.
 [`docs/invariants.md`](docs/invariants.md) lists each invariant and the check
 that enforces it. None has a suppression mechanism: if your change needs an

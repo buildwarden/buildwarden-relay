@@ -1,6 +1,6 @@
 // Command parity drives one scenario into the Go relay and into the Rust
 // relay, each started by the conformance harness from its target file, and
-// compares what each recorded (design m2-relay-core, Tests, UC4).
+// compares what each recorded (the relay's M2 design, Tests, UC4).
 //
 //	parity -go <target> -rust <target> -schemas <dir>
 //

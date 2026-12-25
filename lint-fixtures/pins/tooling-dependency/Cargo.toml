@@ -7,4 +7,4 @@ members = ["crates/a", "xtask", "lint-fixtures"]
 publish = false
 
 [workspace.lints.clippy]
-unwrap_used = "deny"
+unwrap_used = "forbid"

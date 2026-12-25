@@ -2,15 +2,13 @@
 # docs/invariants.md says what each entry enforces; there is no
 # suppression: an exception is a change to the relay's design.
 
-# The panicking lints the workspace denies, and relay-core forbids, do not
-# apply to tests.
+# The panicking lints the workspace forbids do not apply to tests.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 
 # No filesystem (RELAY-07) and no spawned process. Clippy sees the cfg
-# branches it compiles: the gate runs it on the host and, on the Hermit
-# channel, for both Hermit targets. The source scan (`cargo xtask
+# branches it compiles, the host's. The source scan (`cargo xtask
 # lint-sources`) reads every cfg branch, but only for the paths it names:
 # std::fs, std::process's spawning types, std::os's fs and process modules
 # and the async runtimes' equivalents; Path's filesystem methods and

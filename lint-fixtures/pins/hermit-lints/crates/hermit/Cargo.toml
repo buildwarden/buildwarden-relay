@@ -1,8 +1,0 @@
-[package]
-name = "relay-hermit"
-version = "0.0.0"
-edition = "2024"
-publish.workspace = true
-
-[lints.rust]
-unsafe_code = "allow"

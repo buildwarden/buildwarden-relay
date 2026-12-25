@@ -1,5 +1,5 @@
 //! `cargo xtask parity`: the differential run against the Go relay
-//! (design m2-relay-core, Tests, UC4). `parity/` holds two Go modules and
+//! (the relay's M2 design, Tests, UC4). `parity/` holds two Go modules and
 //! the two relays' target files:
 //!
 //! - `parity/gorelay` requires buildwarden at the pseudo-version of the one
@@ -14,9 +14,8 @@
 //! build` does, builds the Go relay to `target/parity/relay-go`, vets, tests
 //! and builds the driver to `target/parity/bin/parity`, and copies the
 //! schemas to `target/parity/specs`. `parity run`, as root, runs the driver
-//! against each pair of `parity/targets/`, vm mode's (`go-vm.toml` and
-//! `rust-vm.toml`) and host mode's (`go-host.toml` and `rust-host.toml`),
-//! with no cargo, rustup or `go build` in it. `parity` alone does both. `check-pins` holds
+//! against the two targets of `parity/targets/`, `go-vm.toml` and
+//! `rust-vm.toml`, with no cargo, rustup or `go build` in it. `parity` alone does both. `check-pins` holds
 //! both modules, and the throughput driver's (`bench/go.mod`), to their pins
 //! ([`pin_problems`]).
 
@@ -100,26 +99,15 @@ pub fn build_go_relay(root: &Path) -> Result {
     Ok(())
 }
 
-/// The pairs the scenario runs on, by mode: the Go relay's target and the
-/// Rust relay's, under `parity/targets/`.
-const PAIRS: [(&str, &str); 2] = [
-    ("go-vm.toml", "rust-vm.toml"),
-    ("go-host.toml", "rust-host.toml"),
-];
-
 pub fn run(root: &Path) -> Result {
-    for (go, rust) in PAIRS {
-        println!("== parity: {go} and {rust}");
-        Cmd::new(
-            &root.join("target/parity/bin/parity").display().to_string(),
-            root,
-        )
-        .args(["-go", &format!("parity/targets/{go}")])
-        .args(["-rust", &format!("parity/targets/{rust}")])
-        .args(["-schemas", "target/parity/specs"])
-        .run()?;
-    }
-    Ok(())
+    Cmd::new(
+        &root.join("target/parity/bin/parity").display().to_string(),
+        root,
+    )
+    .args(["-go", "parity/targets/go-vm.toml"])
+    .args(["-rust", "parity/targets/rust-vm.toml"])
+    .args(["-schemas", "target/parity/specs"])
+    .run()
 }
 
 /// Copies every `*.schema.json` under from to the same path under to, and

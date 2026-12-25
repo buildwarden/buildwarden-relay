@@ -1,11 +1,10 @@
-//! The relay as the conformance targets run it: relay-native built as a
+//! The relay as the conformance targets run it: `relay` built as a
 //! release binary for the host's musl triple, a static binary, staged at
 //! `target/conformance/relay`, and the OCI image that holds only it. The relay
 //! runs on Linux only, so it is staged there alone.
 //!
 //! Before the suites run, the staged binary goes through each launch
-//! refusal of FORM-29, and host mode's exit 1 for a
-//! `--fd` that is not open ([`smoke`]), and its start line must give the
+//! refusal of FORM-29 ([`smoke`]), and its start line must give the
 //! version it was built as: the relay crates cannot spawn a process, and
 //! the relay-release-forms suite (`release check`) reads neither the words
 //! of a refusal nor a line of the log.
@@ -28,13 +27,13 @@ fn triple() -> Result<String> {
 }
 
 /// The bytes of `package`'s static binary for Linux on `arch`, built for its
-/// musl triple in `profile`: relay-native in `release` is what a release
+/// musl triple in `profile`: `relay` in `release` is what a release
 /// publishes. For the host's own triple it is linked as cargo links it, and
 /// for another, and on macOS, by the toolchain's rust-lld, so no
 /// cross-linker is needed.
 pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> Result<Vec<u8>> {
     let triple = format!("{arch}-unknown-linux-musl");
-    // relay-core reads RELAY_VERSION as it compiles: refused here first when
+    // The relay reads RELAY_VERSION as it compiles: refused here first when
     // it is no version.
     crate::release::version()?;
     let mut build = Cmd::cargo(root);
@@ -46,12 +45,11 @@ pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> R
         .args(["--target", &triple])
         .run()
         .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
-    let name = if package == "relay-native" {
-        "relay"
-    } else {
-        package
-    };
-    let binary = root.join("target").join(&triple).join(profile).join(name);
+    let binary = root
+        .join("target")
+        .join(&triple)
+        .join(profile)
+        .join(package);
     let bytes =
         std::fs::read(&binary).map_err(|e| format!("cannot read {}: {e}", binary.display()))?;
     match not_static(&bytes) {
@@ -60,20 +58,13 @@ pub fn static_binary(root: &Path, arch: &str, package: &str, profile: &str) -> R
     }
 }
 
-/// Builds relay-native for the host's triple, checks that it is static, and
+/// Builds the relay for the host's triple, checks that it is static, and
 /// stages it at `target/conformance/relay`.
 pub fn stage(root: &Path) -> Result {
     let triple = triple()?;
     let version = crate::release::version()?;
     Cmd::cargo(root)
-        .args([
-            "build",
-            "--locked",
-            "--release",
-            "-p",
-            "relay-native",
-            "--target",
-        ])
+        .args(["build", "--locked", "--release", "-p", "relay", "--target"])
         .args([&triple])
         .run()
         .map_err(|e| format!("{e}: `rustup target add {triple}` installs the target"))?;
@@ -104,51 +95,17 @@ struct Refusal {
 /// The usage block's first line, which every refusal ends with.
 const USAGE: &str = "usage: relay --mode=container --claim-addr=<address>:<port> --build-if=<name>";
 
-/// The refusals of host mode's launch.
-const HOST_REFUSALS: &[Refusal] = &[
-    Refusal {
-        args: &["--mode=host", "--claim-addr={claim}"],
-        token: Some("tok"),
-        says: "relay: --fd is missing: host mode takes the build link's frame descriptor",
-    },
-    Refusal {
-        args: &["--mode=host", "--claim-addr={claim}", "--fd=2"],
-        token: Some("tok"),
-        says: "relay: --fd=2 is not a descriptor number from 3 to 2147483647",
-    },
-    Refusal {
-        args: &[
-            "--mode=host",
-            "--claim-addr={claim}",
-            "--fd=3",
-            "--build-if=eth0",
-        ],
-        token: Some("tok"),
-        says: "relay: --build-if is taken in vm and container mode only",
-    },
-    Refusal {
-        args: &["--mode=host", "--fd=3"],
-        token: Some("tok"),
-        says: "relay: --claim-addr is missing: give --claim-addr=<address>:<port>",
-    },
-    Refusal {
-        args: &["--mode=host", "--claim-addr={claim}", "--fd=3"],
-        token: None,
-        says: "relay: WARDEN_CLAIM_TOKEN is not set: the launcher gives the claim token in it",
-    },
-];
-
-/// The refusals of the launch besides host mode's.
-const OTHER_REFUSALS: &[Refusal] = &[
+/// The refusals of the launch.
+const REFUSALS: &[Refusal] = &[
     Refusal {
         args: &["--claim-addr={claim}", "--build-if=eth0"],
         token: Some("tok"),
-        says: "relay: --mode is missing: give --mode=container, --mode=host or --mode=vm",
+        says: "relay: --mode is missing: give --mode=container or --mode=vm",
     },
     Refusal {
         args: &["--mode=", "--claim-addr={claim}", "--build-if=eth0"],
         token: Some("tok"),
-        says: "relay: --mode= is not a mode this binary runs: give container, host or vm",
+        says: "relay: --mode= is not a mode this binary runs: give container or vm",
     },
     Refusal {
         args: &["--mode=vm", "--build-if=eth0"],
@@ -178,7 +135,12 @@ const OTHER_REFUSALS: &[Refusal] = &[
             "--fd=3",
         ],
         token: Some("tok"),
-        says: "relay: --fd is taken in host mode only",
+        says: "relay: unknown argument \"--fd=3\"",
+    },
+    Refusal {
+        args: &["--mode=host", "--claim-addr={claim}", "--build-if=eth0"],
+        token: Some("tok"),
+        says: "relay: --mode=host is not a mode this binary runs: give container or vm",
     },
     Refusal {
         args: &["--mode=vm", "--claim-addr={claim}", "--build-if=eth0"],
@@ -205,16 +167,12 @@ const OTHER_REFUSALS: &[Refusal] = &[
     },
 ];
 
-/// Runs `relay` through each refusal ([`OTHER_REFUSALS`] and host mode's,
-/// [`HOST_REFUSALS`]): each must exit 2 with its line and the usage on the
+/// Runs `relay` through each of [`REFUSALS`]: each must exit 2 with its line and the usage on the
 /// standard error and nothing on the standard output. The claim address the arguments name is held bound here
 /// throughout, so a relay that went on to serve would fail to bind it and
-/// exit 1: an exit of 2 shows it refused before listening. Then host mode
-/// with a descriptor that is not open: exit 1, with the frame socket's
-/// line, the one start failure checked without a build link. Last, a start
+/// exit 1: an exit of 2 shows it refused before listening. Last, a start
 /// with every value, whose line must give `version` ([`start_log`]).
 pub fn smoke(relay: &Path, version: &str) -> Result {
-    let refusals: Vec<&Refusal> = OTHER_REFUSALS.iter().chain(HOST_REFUSALS).collect();
     let held = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("cannot bind a loopback port for the launch check: {e}"))?;
     let claim = held
@@ -222,7 +180,7 @@ pub fn smoke(relay: &Path, version: &str) -> Result {
         .map_err(|e| format!("cannot read the launch check's port: {e}"))?
         .to_string();
     let mut problems = Vec::new();
-    for refusal in &refusals {
+    for refusal in REFUSALS {
         let args: Vec<String> = refusal
             .args
             .iter()
@@ -252,44 +210,17 @@ pub fn smoke(relay: &Path, version: &str) -> Result {
             problems.push(format!("`{shown}` wrote to the standard output"));
         }
     }
-    // Host mode's descriptor check at start: arguments it accepts, and a
-    // descriptor no process has open (above any RLIMIT_NOFILE), so the
-    // relay exits 1 with its line before it listens (docs/running.md).
-    let fd = "2147483647";
-    let args = [
-        "--mode=host".to_owned(),
-        format!("--claim-addr={claim}"),
-        format!("--fd={fd}"),
-    ];
-    let shown = format!("relay {}", args.join(" "));
-    let output = Command::new(relay)
-        .args(&args)
-        .env_clear()
-        .env("WARDEN_CLAIM_TOKEN", "tok")
-        .output()
-        .map_err(|e| format!("cannot run {}: {e}", relay.display()))?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let says = format!(
-        "relay: --fd={fd} is not a datagram socket: host mode takes the build link's frame socket (it is not open)"
-    );
-    if output.status.code() != Some(1) {
-        problems.push(format!("`{shown}` exited {}, not 1", output.status));
-    } else if !stderr.lines().any(|line| line == says) {
-        problems.push(format!("`{shown}` did not say {says:?}: {stderr}"));
-    } else if !output.stdout.is_empty() {
-        problems.push(format!("`{shown}` wrote to the standard output"));
-    }
     // The version of the staged bytes, which a release publishes.
     let log = start_log(relay, &claim)?;
-    let says = format!(" INFO relay {version} started: mode host, ");
+    let says = format!(" INFO relay {version} started: mode container, ");
     if !log.contains(&says) {
         problems.push(format!("a start did not log {says:?}: {log}"));
     }
     drop(held);
     if problems.is_empty() {
         println!(
-            "conformance: the relay {version} refused each of {} launches with exit 2, and a closed --fd with exit 1",
-            refusals.len()
+            "conformance: the relay {version} refused each of {} launches with exit 2",
+            REFUSALS.len()
         );
         Ok(())
     } else {
@@ -300,30 +231,18 @@ pub fn smoke(relay: &Path, version: &str) -> Result {
     }
 }
 
-/// What `relay` logs when it starts in host mode with every value good but a
-/// claim address already bound, `claim`: its start line, then the bind's
-/// failure, which ends it. Its descriptor 3 must be a frame socket, which a
-/// child only gets as its standard input here; `sh` moves it.
-#[cfg(unix)]
+/// What `relay` logs when it starts with every value good but a claim address
+/// already bound, `claim`: its start line, then the bind's failure, which ends
+/// it. Container mode, so that it needs no privilege: it reads its interface
+/// at the claim, which never comes.
 fn start_log(relay: &Path, claim: &str) -> Result<String> {
-    let (ours, relays) = std::os::unix::net::UnixDatagram::pair()
-        .map_err(|e| format!("cannot make a frame socket for the launch check: {e}"))?;
-    let output = Command::new("sh")
-        .args(["-c", "exec \"$0\" \"$@\" 3<&0 </dev/null"])
-        .arg(relay)
-        .args(["--mode=host", &format!("--claim-addr={claim}"), "--fd=3"])
+    let output = Command::new(relay)
+        .args(["--mode=container", &format!("--claim-addr={claim}")])
+        .arg("--build-if=lo")
         .env("WARDEN_CLAIM_TOKEN", "tok")
-        .stdin(std::os::fd::OwnedFd::from(relays))
         .output()
         .map_err(|e| format!("cannot run {}: {e}", relay.display()))?;
-    drop(ours);
     Ok(String::from_utf8_lossy(&output.stderr).into_owned())
-}
-
-/// No relay is staged on a system without frame sockets ([`triple`]).
-#[cfg(not(unix))]
-fn start_log(relay: &Path, _claim: &str) -> Result<String> {
-    Err(format!("{} does not run here", relay.display()))
 }
 
 /// Builds the image `tag` from the staged binary: `FROM scratch`, `/relay`
@@ -333,8 +252,7 @@ pub fn image(root: &Path, tag: &str) -> Result {
     let revision = Cmd::new("git", root)
         .args(["rev-parse", "HEAD"])
         .read()
-        .map(|r| r.trim().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|r| r.trim().to_owned());
     Cmd::new("docker", &context)
         .args(["build", "--file"])
         .args([root.join("image/Dockerfile").as_os_str()])

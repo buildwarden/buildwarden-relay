@@ -2,8 +2,7 @@
 //! (bench/README.md). Linux only: a form that is a VM is timed under KVM.
 //!
 //! `bench build`, unprivileged, builds every form of the host's
-//! architecture: the static relay, the Go relay, the appliance and the
-//! unikernel; it vets, tests and builds the driver, `bench/`, to
+//! architecture: the static relay, the Go relay and the appliance; it vets, tests and builds the driver, `bench/`, to
 //! `target/bench/bin/bench`, and writes what it built to
 //! `target/bench/versions`. `bench run`, as root, runs the driver, with no
 //! cargo, rustup or `go build` in it; the driver refuses a host without
@@ -13,10 +12,7 @@ use std::path::Path;
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::pins::{Pins, read_toml};
-
-/// The forks the unikernel is built from.
-const FORKS: [&str; 2] = ["hermit-kernel", "hermit-loader"];
+use crate::pins::read_toml;
 
 pub fn build(root: &Path) -> Result {
     host()?;
@@ -27,7 +23,6 @@ pub fn build(root: &Path) -> Result {
     crate::relay::stage(root)?;
     crate::parity::build_go_relay(root)?;
     crate::appliance::build(root, None)?;
-    crate::unikernel::build(root, None)?;
 
     let driver = root.join("bench");
     let exe = out.join("bin/bench");
@@ -65,15 +60,11 @@ pub fn build(root: &Path) -> Result {
     let harness = std::fs::read_to_string(driver.join("go.mod"))
         .map_err(|e| format!("cannot read bench/go.mod: {e}"))
         .map(|text| crate::parity::harness_version(&text))?;
-    let pins = Pins::load(root)?;
-    let mut lines = vec![
+    let lines = [
         format!("buildwarden-relay: {}", commit.trim()),
         format!("Go relay (buildwarden): {go}"),
+        format!("harness: {harness}"),
     ];
-    for name in FORKS {
-        lines.push(format!("{name}: {}", pins.fork(name)?.commit));
-    }
-    lines.push(format!("harness: {harness}"));
     let versions = out.join("versions");
     std::fs::write(&versions, lines.join("\n") + "\n")
         .map_err(|e| format!("cannot write {}: {e}", versions.display()))?;
@@ -94,8 +85,8 @@ pub fn run(root: &Path) -> Result {
         .run()
 }
 
-/// Refuses a host the table is not taken on: its VMs are `x86_64`'s, the one
-/// architecture whose unikernel boots on Linux (`conformance/targets/`).
+/// Refuses a host the table is not taken on: its VM's target is `x86_64`'s
+/// (`bench/main.go`).
 fn host() -> Result {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Ok(()),

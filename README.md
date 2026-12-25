@@ -4,15 +4,13 @@ The relay of [BuildWarden](https://github.com/buildwarden/buildwarden),
 rewritten in Rust. BuildWarden runs a build in an isolated environment whose
 only network path is the relay: it records every byte the build receives to a
 signed, tamper-evident ledger, and streams all of its outputs to a host-side
-collector. This repository ships it as a native binary for Linux, and
-will as a Hermit unikernel.
+collector. This repository ships it as a native binary for Linux.
 
-**Status:** `relay-core` holds the relay's behaviour over the kernel's network
-path: the claim, the ledger, the proxy and its TLS interception, the reserved
-hosts, the control plane, DNS and DHCP. `relay-native` serves it on Linux in
-vm and container mode and in host mode, and `relay-hermit` as a unikernel
-under qemu, which is not released; the OCI image is in progress. Until the Rust relay replaces it, BuildWarden's
-relay is the Go relay in
+**Status:** the relay serves on Linux, in vm and container mode, over the
+kernel's network path: the claim, the ledger, the proxy and its TLS
+interception, the reserved hosts, the control plane, DNS and DHCP. The OCI
+image is in progress. Until the Rust relay replaces it, BuildWarden's relay is
+the Go relay in
 [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden). The
 work is a milestone of BuildWarden's componentization program, whose design is
 `docs/program/componentization.md` in
@@ -23,7 +21,7 @@ work is a milestone of BuildWarden's componentization program, whose design is
 
 [Releases](https://github.com/buildwarden/buildwarden-relay/releases) carry the
 relay as one file for each platform, `relay_linux_amd64` and
-`relay_linux_arm64` (static; host, container and vm mode); the relay in a
+`relay_linux_arm64` (static; container and vm mode); the relay in a
 minimal Linux VM for each, the shape `linux-vm/v1`, as
 `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` and
 `linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); for amd64
@@ -52,9 +50,7 @@ WARDEN_CLAIM_TOKEN=<token> relay --mode=container --claim-addr=<address>:<port> 
 The relay then waits for its claim. The appliance, a kernel and an
 initramfs that qemu boots with the relay as its one service and no other
 program but its init, is built by `cargo xtask appliance build`; docs/running.md, "The appliance", has its boot
-keys, NICs, firewall and console. The unikernel, which qemu boots with no
-Linux under the relay, is built by `cargo xtask unikernel build`;
-docs/running.md, "The unikernel", has its command line and console. [`docs/running.md`](docs/running.md)
+keys, NICs, firewall and console. [`docs/running.md`](docs/running.md)
 has the launch, its refusals, the exit statuses, the log, the ports and the
 replies the relay words itself.
 
@@ -62,16 +58,14 @@ replies the relay words itself.
 
 | Path | What |
 |---|---|
-| `crates/relay-core` | The relay's logic, shared by every form. Builds on the host's stable toolchain and on Hermit's pinned nightly. |
-| `crates/relay-native` | The relay as a native binary, `relay`. |
-| `crates/relay-hermit` | The relay as a Hermit unikernel, for `x86_64-unknown-hermit` and `aarch64-unknown-hermit`. |
+| `crates/relay` | The relay: its library, and the binary `relay`, which every form runs. |
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
 | `appliance` | The appliance: its init (`appliance/init`, a workspace member), its firewall in nft's words (`firewall.nft`), the kernel modules it loads (`modules`) and what a release says of the source of its kernel (`source-offer.txt`) and of its Hyper-V disk's boot stub (`stub-source-offer.txt`); `cargo xtask appliance` builds it from `pins.toml` `[appliance]`, and checks it. |
 | `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
 | `bench` | The throughput of the relay's forms, side by side ([`bench/README.md`](bench/README.md)). |
-| `pins.toml` | The toolchains, the Hermit forks, the tool versions, the Go relay's commit and the appliance's Alpine release. |
+| `pins.toml` | The toolchain, the tool versions, the Go relay's commit and the appliance's Alpine release. |
 | `spike` | The VZ spike (M0), outside the workspace. |
 
 ## Building and checking
@@ -85,8 +79,8 @@ cargo xtask gate
 ```
 
 `cargo xtask gate` runs every check, in order, and stops at the first failure.
-It needs Hermit's nightly and cargo-deny at the versions `pins.toml` names; if
-either is missing it fails and prints the command that installs it.
+It needs cargo-deny at the version `pins.toml` names; if it is missing the
+gate fails and prints the command that installs it.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup, and
 [`docs/invariants.md`](docs/invariants.md) says what each check enforces.
 

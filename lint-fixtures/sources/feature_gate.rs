@@ -1,2 +1,2 @@
-// A feature gate, scanned as relay-core's.
+// A feature gate, scanned as the init's.
 #![feature(never_type)]
