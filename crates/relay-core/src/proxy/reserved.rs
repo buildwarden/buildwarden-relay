@@ -269,30 +269,23 @@ impl Proxy {
             })
         };
         let mut hashed = Hasher::new();
-        let mut whole = true;
-        let sent;
-        if let Some(len) = length {
-            // Streamed, its length known.
-            let mut ok = conn
-                .stream
-                .write_all(&head_bytes(200, content_type, len, !keep))
-                .await
-                .is_ok();
-            while ok {
-                match response.chunk().await {
-                    Ok(Some(piece)) => {
-                        hashed.update(&piece);
-                        ok = conn.stream.write_all(&piece).await.is_ok();
-                    }
-                    Ok(None) => break,
-                    Err(_) => {
-                        whole = false;
-                        break;
-                    }
+        // What completes the response, sent once its close is recorded.
+        let last = if let Some(len) = length {
+            // Streamed, its length known: the head, then each piece as it
+            // comes, but for the one that completes it.
+            let mut last = head_bytes(200, content_type, len, !keep);
+            while hashed.len() < len {
+                let sent = std::mem::take(&mut last);
+                if conn.stream.write_all(&sent).await.is_err() {
+                    break;
                 }
+                let Ok(Some(piece)) = response.chunk().await else {
+                    break;
+                };
+                hashed.update(&piece);
+                last = piece;
             }
-            whole &= hashed.len() == len;
-            sent = ok;
+            last
         } else {
             // Read whole, to give its length.
             let mut bytes = Vec::new();
@@ -309,15 +302,14 @@ impl Proxy {
                 }
             }
             hashed.update(&bytes);
-            sent = conn
-                .stream
-                .write_all(&reply_bytes(200, content_type, &bytes, !keep))
-                .await
-                .is_ok();
-        }
-        if let Some(exchange) = exchange {
-            exchange.close(hashed, 200).await?;
-        }
+            reply_bytes(200, content_type, &bytes, !keep)
+        };
+        // An input cut short, by either side, ends the connection.
+        let whole = length.is_none_or(|len| hashed.len() == len);
+        let sent = match exchange {
+            Some(exchange) => exchange.end(conn, hashed, 200, &last).await?,
+            None => conn.stream.write_all(&last).await.is_ok(),
+        };
         Ok(sent && whole && keep)
     }
 

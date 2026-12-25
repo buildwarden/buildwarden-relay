@@ -233,7 +233,17 @@ async fn harness_full(
 impl Harness {
     /// A build connection served by the proxy: the build's end.
     fn connect(&self, sni: Option<&'static str>) -> (DuplexStream, JoinHandle<()>) {
-        let (near, far) = tokio::io::duplex(1 << 16);
+        self.connect_holding(sni, 1 << 16)
+    }
+
+    /// As [`Harness::connect`], over a connection that takes no more than
+    /// `room` bytes the build has not read.
+    fn connect_holding(
+        &self,
+        sni: Option<&'static str>,
+        room: usize,
+    ) -> (DuplexStream, JoinHandle<()>) {
+        let (near, far) = tokio::io::duplex(room);
         let proxy = Arc::clone(&self.proxy);
         let served = tokio::spawn(async move {
             let mut conn = Conn::new(Box::new(far));
@@ -713,6 +723,209 @@ fn a_ledger_reset_aborts_an_input_and_an_artifact_in_flight() {
         assert_eq!(ended(&mut artifact).await, b"");
         input_served.await.unwrap();
         artifact_served.await.unwrap();
+    });
+}
+
+/// What the other side of the relay (the upstream, or the collector for an
+/// input) answers a request with; `None` for a reply of the relay's own.
+async fn answered(h: &mut Harness, input: bool, answer: Option<&[u8]>) -> Option<DuplexStream> {
+    let answer = answer?;
+    let mut from = if input {
+        h.inputs.recv().await.unwrap()
+    } else {
+        h.upstreams.recv().await.unwrap().1
+    };
+    receive(&mut from).await;
+    from.write_all(answer).await.unwrap();
+    Some(from)
+}
+
+/// The build has all of a recorded response but its last byte, for which
+/// its connection has no room, and the ledger ends: it must hold the
+/// exchange's close, since the build that then reads the last byte has the
+/// whole response, and could have completed.
+fn closed_before_its_last_byte(
+    request: &[u8],
+    answer: Option<&[u8]>,
+    response: &[u8],
+    steps: &[Step<'_>],
+) {
+    runtime().block_on(async {
+        let what = String::from_utf8_lossy(request).into_owned();
+        let mut h = harness().await;
+        let (mut build, served) = h.connect_holding(None, response.len() - 1);
+        build.write_all(request).await.unwrap();
+        let input = what.contains("Host: artifacts");
+        let from = answered(&mut h, input, answer).await;
+        // Paused time moves only once nothing else can run: the relay has done
+        // all it can without the build reading.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let ledger = within("the ledger", h.ledger()).await;
+        assert_eq!(ledger, expected(steps), "the ledger of {what}");
+        let got = within("the response", read_n(&mut build, response.len())).await;
+        assert_eq!(got, response, "the response to {what}");
+        drop((build, from));
+        served.await.unwrap();
+    });
+}
+
+#[test]
+fn the_relays_own_reply_is_closed_in_the_ledger_before_its_last_byte() {
+    for (method, url, status, line, close) in [
+        (
+            "GET",
+            "http://unreachable.test/x",
+            502,
+            "upstream unreachable",
+            false,
+        ),
+        // A reply with no body: its head's end is its last byte.
+        (
+            "HEAD",
+            "http://unreachable.test/x",
+            502,
+            "upstream unreachable",
+            false,
+        ),
+        (
+            "CONNECT",
+            "example.test:443",
+            400,
+            "not proxied: CONNECT and Upgrade",
+            true,
+        ),
+    ] {
+        let req = format!("{method} {url} HTTP/1.1\r\nHost: unreachable.test\r\n\r\n");
+        let req = req.as_bytes();
+        let response = super::answering(method, super::reply(status, line, close));
+        let head = super::answering("HEAD", response.clone());
+        let steps = [
+            Step::Open(method, url, "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(&head, headers(&head, true)),
+            Step::Close(&response[head.len()..], status),
+        ];
+        closed_before_its_last_byte(req, None, &response, &steps);
+    }
+}
+
+#[test]
+fn a_proxied_response_is_closed_in_the_ledger_before_its_last_byte() {
+    let length: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+    let chunked: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let empty: &[u8] = b"HTTP/1.1 204 No Content\r\n\r\n";
+    let trailers: &[u8] = b"X-Done: yes\r\n\r\n";
+    // The method, the head, the body as sent, its bytes and trailers
+    // as recorded, and the status.
+    for (method, head, body, data, trailers, status) in [
+        ("GET", length, &b"hello"[..], &b"hello"[..], None, 200),
+        (
+            "GET",
+            chunked,
+            b"5\r\nhello\r\n0\r\n\r\n",
+            b"hello",
+            None,
+            200,
+        ),
+        (
+            "GET",
+            chunked,
+            b"5\r\nhello\r\n0\r\nX-Done: yes\r\n\r\n",
+            b"hello",
+            Some(trailers),
+            200,
+        ),
+        ("GET", empty, b"", b"", None, 204),
+        ("HEAD", length, b"", b"", None, 200),
+    ] {
+        let req = format!("{method} /a HTTP/1.1\r\nHost: example.test\r\n\r\n");
+        let req = req.as_bytes();
+        let response = [head, body].concat();
+        let mut steps = vec![
+            Step::Open(method, "http://example.test/a", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(head, headers(head, true)),
+        ];
+        steps.extend(trailers.map(|t| Step::In(t, trailer(t))));
+        steps.push(Step::Close(data, status));
+        closed_before_its_last_byte(req, Some(&response), &response, &steps);
+    }
+}
+
+#[test]
+fn an_input_is_closed_in_the_ledger_before_its_last_byte() {
+    for (answer, body) in [
+        (
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\necho"[..],
+            &b"echo"[..],
+        ),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", b""),
+        (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\necho\r\n0\r\n\r\n",
+            b"echo",
+        ),
+    ] {
+        let req = b"GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n";
+        let response = super::reply_bytes(200, "application/octet-stream", body, false);
+        let steps = [
+            Step::Open("GET", "http://artifacts/build-script", "HTTP/1.1"),
+            Step::Close(body, 200),
+        ];
+        closed_before_its_last_byte(req, Some(answer), &response, &steps);
+    }
+}
+
+/// The end of a response framed by the connection's close is that close:
+/// the build that sees it has a ledger with the exchange's.
+#[test]
+fn a_response_until_close_is_closed_in_the_ledger_before_its_connection() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, _served) = h.connect(None);
+        let req = b"GET /a HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n";
+        let head = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+        build.write_all(req).await.unwrap();
+        let answer = [&head[..], b"hello"].concat();
+        drop(answered(&mut h, false, Some(&answer)).await);
+        assert_eq!(ended(&mut build).await, answer);
+        let steps = [
+            Step::Open("GET", "http://example.test/a", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(head, headers(head, true)),
+            Step::Close(b"hello", 200),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
+    });
+}
+
+/// The ledger ends while a response is on its way: its close can no longer
+/// be recorded, so the build gets what came before, and not the end.
+#[test]
+fn a_response_whose_close_cannot_be_recorded_never_reaches_its_end() {
+    let proxied = "GET /a HTTP/1.1\r\nHost: example.test\r\n\r\n";
+    let input = "GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n";
+    let length = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc";
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n";
+    let served_head = super::head_bytes(200, "application/octet-stream", 6, false);
+    let served_input = [&served_head[..], b"abc"].concat();
+    runtime().block_on(async {
+        for (request, answer, before, end) in [
+            (proxied, &length[..], &length[..], &b"def"[..]),
+            (proxied, chunked, chunked, b"0\r\n\r\n"),
+            (input, length, &served_input, b"def"),
+        ] {
+            let mut h = harness().await;
+            let (mut build, served) = h.connect(None);
+            build.write_all(request.as_bytes()).await.unwrap();
+            let from = answered(&mut h, request == input, Some(answer)).await;
+            let got = within("the start", read_n(&mut build, before.len())).await;
+            assert_eq!(got, before);
+
+            h.ledger().await;
+            from.unwrap().write_all(end).await.unwrap();
+            assert_eq!(ended(&mut build).await, b"", "after the end of {request}");
+            served.await.unwrap();
+        }
     });
 }
 
