@@ -697,7 +697,8 @@ impl Exchange<'_> {
     /// response is one whose ledger has its close, and one whose close
     /// cannot be recorded does not get the whole response. If `last` is then
     /// not delivered, the ledger says more than the build received, never
-    /// less.
+    /// less. A response until close has no `last`: its end is the
+    /// connection's, which comes after this either way.
     async fn end(
         &self,
         conn: &mut Conn,

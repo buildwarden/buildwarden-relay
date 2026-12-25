@@ -180,7 +180,9 @@ A recorded response ends only once the ledger holds its close: the relay
 records the close, then sends the response's last bytes, so a build that
 completes on them has it in its ledger. A response still on its way when the
 build completes, or when the ledger's stream fails, is cut short: the
-connection closes before the response's end.
+connection closes before the response's end. A response with neither a length
+nor chunks ends when its connection closes, so the build cannot tell such a cut
+from its end.
 
 ## Completion `error` values (COLLIN-23)
 - `ledger stream failed: <cause>`
