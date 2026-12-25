@@ -35,7 +35,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         configuration, and parity/'s and bench/'s
                         pins;
                         --online also checks the sha256 of each file of the
-                        appliance's kernel source by download
+                        source of the appliance's kernel and of its Hyper-V
+                        variant's stub by download
   lint-sources          scan crates/*/src for filesystem, process and unsafe
                         use and for lint suppressions, and the appliance's
                         init's source for the last two
@@ -73,7 +74,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         through; Linux, as root, with nft and ip
   appliance update      move pins.toml [appliance] to Alpine's latest
                         stable release, and x86_64's efistub to the newest
-                        build of systemd-efistub in its branch
+                        build of systemd-efistub in its branch, each with
+                        the files of its source
   appliance check-update <base pins.toml> <head pins.toml> <changed files>
                         whether an update's whole diff is simple: a higher
                         point release of one stable branch, in
@@ -99,12 +101,15 @@ const USAGE: &str = "usage: cargo xtask <command>
                         relay_linux_arm64, one or both, and of the appliance
                         of each, when <dir> holds one, as
                         linux-vm_<arch>_kernel, linux-vm_<arch>_initramfs and
-                        linux-vm_<arch>_contents.json; its version is
+                        linux-vm_<arch>_contents.json, and of the Hyper-V
+                        variant's disk, when <dir> holds one, as
+                        hyperv-vm_amd64_disk.vhdx and
+                        hyperv-vm_amd64_contents.json; its version is
                         RELAY_VERSION, which the relay is built with too, or
                         dev
-  release check <dir>   run the relay-release-forms and relay-shape-linux-vm
-                        suites on the release <dir>, a directory or an https
-                        base location; on Linux it boots the release's image
+  release check <dir>   run the relay-release-forms, relay-shape-linux-vm and
+                        relay-shape-hyperv-vm suites on the release <dir>, a
+                        directory or an https base location; on Linux it boots the release's image
                         for the host's architecture, as root, with qemu
   release check-tag <tag>
                         refuse a tag that may not make a release: its form,

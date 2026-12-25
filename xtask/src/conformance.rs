@@ -40,7 +40,11 @@ pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 /// runs them (release.rs), and `conformance run` leaves them out. No relay is
 /// driven through their harness beside another suite's, so it may be another
 /// version than the rest's.
-pub const RELEASE_SUITES: [&str; 2] = ["relay-release-forms", "relay-shape-linux-vm"];
+pub const RELEASE_SUITES: [&str; 3] = [
+    "relay-release-forms",
+    "relay-shape-linux-vm",
+    "relay-shape-hyperv-vm",
+];
 
 /// The image an `oci` target runs.
 pub const IMAGE: &str = "buildwarden-relay:conformance";

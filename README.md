@@ -24,10 +24,14 @@ relay as one file for each platform, `relay_linux_amd64` and
 `relay_linux_arm64` (static; container and vm mode); the relay in a
 minimal Linux VM for each, the shape `linux-vm/v1`, as
 `linux-vm_<arch>_kernel`, `linux-vm_<arch>_initramfs` and
-`linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); and
+`linux-vm_<arch>_contents.json` (docs/running.md, "The appliance"); for amd64
+that VM as a disk Hyper-V boots, the shape `hyperv-vm/v1`, as
+`hyperv-vm_amd64_disk.vhdx` and `hyperv-vm_amd64_contents.json` (docs/running.md,
+"The Hyper-V variant"); and
 `relay-release.json`, which gives their sizes and digests and the specifications they implement, in the form of
-buildwarden-specs' `relay-release-forms`. The image's kernel is Alpine's, under
-GPLv2: a release's notes say where its source is, and offer it. A release's base location is
+buildwarden-specs' `relay-release-forms`. The images' kernel is Alpine's, under
+GPLv2, and the disk's boot stub is systemd's, under the LGPL: a release's notes
+say where the source of each is, and offer it. A release's base location is
 `https://github.com/buildwarden/buildwarden-relay/releases/download/<tag>/`.
 Until the program lands in `main`, each is a pre-release.
 [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing", says how one is made, and how
@@ -58,7 +62,7 @@ replies the relay words itself.
 | `xtask` | The gate and its checks: `cargo xtask <command>`. |
 | `lint-fixtures` | One case per forbidden thing, each required to fail with its own lint. |
 | `conformance` | The seam specifications' suites the relay is held to ([`conformance/README.md`](conformance/README.md)). |
-| `appliance` | The appliance: its init (`appliance/init`, a workspace member), its firewall in nft's words (`firewall.nft`), the kernel modules it loads (`modules`) and what a release says of the kernel's source (`source-offer.txt`); `cargo xtask appliance` builds it from `pins.toml` `[appliance]`, and checks it. |
+| `appliance` | The appliance: its init (`appliance/init`, a workspace member), its firewall in nft's words (`firewall.nft`), the kernel modules it loads (`modules`) and what a release says of the source of its kernel (`source-offer.txt`) and of its Hyper-V disk's boot stub (`stub-source-offer.txt`); `cargo xtask appliance` builds it from `pins.toml` `[appliance]`, and checks it. |
 | `parity` | The differential run against the Go relay, and its schema check ([`parity/README.md`](parity/README.md)). |
 | `bench` | The throughput of the relay's forms, side by side ([`bench/README.md`](bench/README.md)). |
 | `pins.toml` | The toolchain, the tool versions, the Go relay's commit and the appliance's Alpine release. |

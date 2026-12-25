@@ -8,8 +8,8 @@
 //! depends on a tooling member, and that no toolchain, clippy or cargo
 //! configuration replaces the root's. It holds the `[appliance]` and
 //! `[firecracker]` tables to their forms. With `--online` it also checks that
-//! each file of the appliance's kernel source is still where its pin says, with
-//! its sha256.
+//! each file of the source of the appliance's kernel and of its Hyper-V
+//! variant's stub is still where its pin says, with its sha256.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -707,8 +707,8 @@ fn installs(words: &[&str]) -> Vec<(String, Option<String>)> {
     tools
 }
 
-/// Each file of the appliance's kernel source is still where its pin says,
-/// with its sha256.
+/// Each file of the source of the appliance's kernel and of its Hyper-V
+/// variant's stub is still where its pin says, with its sha256.
 fn online_problems(root: &Path) -> Result<Vec<Problem>> {
     let mut problems = Vec::new();
     // The build fetches none of these, and a release's notes link them.
@@ -716,11 +716,12 @@ fn online_problems(root: &Path) -> Result<Vec<Problem>> {
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
     for arch in crate::appliance::pins(&read_toml(&root.join("pins.toml"))?)? {
-        for file in &arch.source {
+        let stub = arch.efistub_source.iter().map(|file| ("stub", file));
+        for (what, file) in arch.source.iter().map(|f| ("kernel", f)).chain(stub) {
             if let Err(text) = crate::appliance::fetch(&cache, file) {
                 problems.push(Problem {
                     file: format!("pins.toml [appliance.{}]", arch.name),
-                    text: format!("a file of the kernel's source: {text}"),
+                    text: format!("a file of the {what}'s source: {text}"),
                 });
             }
         }
@@ -733,12 +734,12 @@ mod tests {
     use super::*;
 
     // `--online` reads every file of the kernel's source, on each
-    // architecture, and names each one that is not what its pin says. The
-    // files are put in the cache first, with other contents, so that nothing
+    // architecture, and of the stub's, on the one that has it, and names each
+    // one that is not what its pin says. The files are put in the cache first, with other contents, so that nothing
     // is downloaded; aarch64's pins are given sums of their own, since a file
     // with a wrong sum is removed and the next pin of it would be fetched.
     #[test]
-    fn a_changed_file_of_the_kernels_source_is_an_online_problem() {
+    fn a_changed_file_of_a_pinned_source_is_an_online_problem() {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let text = std::fs::read_to_string(repository.join("pins.toml")).unwrap();
         let (before, aarch64) = text.split_once("[appliance.aarch64]").unwrap();
@@ -757,21 +758,23 @@ mod tests {
         std::fs::write(root.join("pins.toml"), &text).unwrap();
         let mut want = Vec::new();
         for arch in crate::appliance::pins(&text.parse().unwrap()).unwrap() {
-            for file in &arch.source {
+            let stub = arch.efistub_source.iter().map(|f| ("stub", f));
+            for (what, file) in arch.source.iter().map(|f| ("kernel", f)).chain(stub) {
                 let name = file.url.rsplit('/').next().unwrap();
                 let cached = cache.join(format!("{}-{name}", &file.sha256[..16]));
                 std::fs::write(cached, "another file").unwrap();
-                want.push((arch.name.clone(), file.clone()));
+                want.push((arch.name.clone(), what, file.clone()));
             }
         }
         let problems = online_problems(&root).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
-        for (arch, file) in want {
+        assert!(want.iter().any(|(_, what, _)| *what == "stub"), "{want:?}");
+        for (arch, what, file) in want {
             assert!(
                 problems.iter().any(|p| {
                     p.file == format!("pins.toml [appliance.{arch}]")
                         && p.text.starts_with(&format!(
-                            "a file of the kernel's source: {} has",
+                            "a file of the {what}'s source: {} has",
                             file.url
                         ))
                         && p.text.contains(&file.sha256)

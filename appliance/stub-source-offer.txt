@@ -1,0 +1,12 @@
+The UEFI boot stub in the file this disk boots is Alpine Linux's package systemd-efistub {version}, from Alpine {alpine}, unchanged but for the sections added after its own: the command line, the kernel, the initramfs and this release's name. It is part of systemd, and is licensed under the GNU Lesser General Public License, version 2.1 or later:
+
+- https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+Its source is Alpine's build recipe, with the files beside it, and the upstream files that it names:
+
+- {recipe}
+{files}
+
+For three years from the date of each release of buildwarden-relay that carries this disk, its maintainers will give anyone who asks a complete machine-readable copy of the corresponding source code of the stub, to be distributed under the terms of that license on a medium customarily used for software interchange, for a charge no more than the cost of physically sending it. To ask, open an issue:
+
+- https://github.com/buildwarden/buildwarden-relay/issues

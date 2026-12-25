@@ -141,8 +141,9 @@ jobs:
   # Before the smoke set, the appliance's own two checks: its boots by DHCP
   # and its stops, and its firewall's rules (CONTRIBUTING.md, "The appliance").
   # Last, a release an operator makes of a build of their own, by
-  # CONTRIBUTING.md's recipe ("Releasing"), and the two suites of a release on
-  # it: another version, so another binary and another image than those above.
+  # CONTRIBUTING.md's recipe ("Releasing"), on x86_64 the Hyper-V disk too, and
+  # the suites of a release on it: another version, so another binary and other
+  # images than those above.
   # The full suites against them are qualification.yml's.
   # On a pull request it takes the merge with the trunk, as every job but
   # `appliance` does: ci-ok is then about the images the merge would give, the
@@ -202,6 +203,7 @@ jobs:
           RELAY_VERSION: 0.0.0+operator.ci
           ARCH: ${{ matrix.arch }}
           RELEASE: ${{ matrix.release }}
+          HYPERV: ${{ matrix.hyperv }}
         run: |
           cargo xtask appliance build
           mkdir release
@@ -209,8 +211,13 @@ jobs:
           cp "target/appliance/$ARCH/vmlinuz" "release/linux-vm_${RELEASE}_kernel"
           cp "target/appliance/$ARCH/initramfs" "release/linux-vm_${RELEASE}_initramfs"
           cp "target/appliance/$ARCH/manifest.json" "release/linux-vm_${RELEASE}_contents.json"
+          if [ "$HYPERV" = true ]; then
+            cargo xtask appliance build -platform hyperv
+            cp target/appliance/x86_64-hyperv/appliance.vhdx release/hyperv-vm_amd64_disk.vhdx
+            cp target/appliance/x86_64-hyperv/manifest.json release/hyperv-vm_amd64_contents.json
+          fi
           cargo xtask release manifest release
-      # As root, which the boots need; it builds the two suites itself.
+      # As root, which the boots need; it builds the suites itself.
       - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   # The appliance another platform boots as it is (CONTRIBUTING.md, "The
@@ -309,8 +316,8 @@ jobs:
       # As root, with no cargo, rustup or go build in it.
       - run: sudo env "PATH=$PATH" target/debug/xtask parity run
 
-  # The source of the appliance's kernel is where a release links it: weekly,
-  # and on demand.
+  # The source of the appliance's kernel and of its Hyper-V variant's stub is
+  # where a release links it: weekly, and on demand.
   pins-online:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
