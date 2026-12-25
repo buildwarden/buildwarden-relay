@@ -4,9 +4,13 @@ use std::sync::{Arc, Mutex};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::ServerCertVerifier as _;
 use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, UnixTime};
-use rustls::{ClientConnection, NamedGroup, RootCertStore, ServerConnection};
+use rustls::{ClientConnection, NamedGroup, RootCertStore, ServerConnection, SignatureScheme};
+use sha1::{Digest as _, Sha1};
 
-use super::{ALPN, Authority, CA_NAME, Interceptor, Refused, der, provider, upstream, validity};
+use super::{
+    ALPN, Authority, CA_KEY_ALGORITHM, CA_NAME, Interceptor, LEAF_KEY_ALGORITHM, Refused, der,
+    provider, upstream, validity,
+};
 use crate::clock::{Clock, SystemClock};
 
 struct FixedClock(AtomicU64);
@@ -147,6 +151,123 @@ fn the_authority_is_named_and_dated_as_the_design_says() {
     assert!(authority.pem().starts_with("-----BEGIN CERTIFICATE-----\n"));
     assert!(authority.pem().lines().all(|l| l.len() <= 64));
     assert_eq!(authority.fingerprint().len(), 64);
+}
+
+/// The elements inside the DER element `of`, each whole, and its content.
+fn elements(of: &[u8]) -> Vec<(&[u8], &[u8])> {
+    /// The header's length and the content's.
+    fn lengths(der: &[u8]) -> (usize, usize) {
+        match der[1] {
+            long if long & 0x80 != 0 => {
+                let n = usize::from(long & 0x7f);
+                let len = der[2..2 + n]
+                    .iter()
+                    .fold(0, |len, b| len << 8 | usize::from(*b));
+                (2 + n, len)
+            }
+            short => (2, usize::from(short)),
+        }
+    }
+    let (header, len) = lengths(of);
+    assert_eq!(of.len(), header + len);
+    let mut rest = &of[header..];
+    let mut found = Vec::new();
+    while !rest.is_empty() {
+        let (header, len) = lengths(rest);
+        let (whole, after) = rest.split_at(header + len);
+        found.push((whole, &whole[header..]));
+        rest = after;
+    }
+    found
+}
+
+/// The subjectPublicKeyInfo of a certificate: its algorithm, and the value
+/// of its bit string.
+fn spki(cert: &[u8]) -> (&[u8], &[u8]) {
+    let tbs = elements(cert)[0].0;
+    let spki = elements(elements(tbs)[6].0);
+    assert_eq!(spki[1].1[0], 0, "unused bits");
+    (spki[0].0, &spki[1].1[1..])
+}
+
+/// The algorithms are on the wire, byte for byte, as Go's x509 writes them
+/// for the Go relay's RSA authority, which Windows' curl 8.8.0 accepts with
+/// `--write-out`; and the names the log gives them are true.
+#[test]
+fn the_authority_signs_with_rsa_and_leaves_keep_p256() {
+    // sha256WithRSAEncryption, NULL.
+    let signature = [
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00,
+    ];
+    let authority = Authority::new(now(), None).unwrap();
+    let leaf = authority.leaf("example.test").unwrap();
+    // The signed part names the algorithm too: after the version and the
+    // serial number in a certificate, after the version in a CRL.
+    for (what, der, at) in [
+        ("authority", authority.der(), 2),
+        ("leaf", leaf.cert[0].as_ref(), 2),
+        ("CRL", authority.crl(), 1),
+    ] {
+        let signed = elements(der);
+        assert_eq!(signed[1].0, signature, "{what}");
+        assert_eq!(elements(signed[0].0)[at].0, signature, "{what}, signed");
+    }
+
+    // rsaEncryption, NULL; then RSAPublicKey's modulus, a positive INTEGER.
+    let (algorithm, key) = spki(authority.der());
+    assert_eq!(
+        algorithm,
+        [
+            0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05,
+            0x00
+        ]
+    );
+    let modulus = elements(key)[0].1;
+    assert_eq!((modulus[0], modulus[1] >> 7), (0, 1));
+    assert_eq!(CA_KEY_ALGORITHM, format!("RSA {}", (modulus.len() - 1) * 8));
+
+    // id-ecPublicKey with prime256v1, and an uncompressed point.
+    let (algorithm, key) = spki(leaf.cert[0].as_ref());
+    assert_eq!(
+        algorithm,
+        [
+            0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
+            0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+        ]
+    );
+    assert_eq!((key.len(), key[0]), (65, 0x04));
+    assert_eq!(LEAF_KEY_ALGORITHM, "ECDSA P-256");
+
+    // Whatever a client offers, a handshake signs with the leaf's key.
+    let signer = leaf
+        .key
+        .choose_scheme(&[
+            SignatureScheme::RSA_PKCS1_SHA256,
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+        ])
+        .unwrap();
+    assert_eq!(signer.scheme(), SignatureScheme::ECDSA_NISTP256_SHA256);
+}
+
+/// A chain is built by key identifier on some systems, so the authority's
+/// and those that name it are the same bytes: SHA-1 of its `RSAPublicKey`
+/// (RFC 5280, 4.2.1.2, method 1).
+#[test]
+fn the_authoritys_key_identifier_is_its_public_keys_hash_everywhere() {
+    let authority = Authority::new(now(), None).unwrap();
+    let id = Sha1::digest(spki(authority.der()).1).to_vec();
+    let subject = der::extension(der::oid::SUBJECT_KEY_ID, false, &der::octets(&id));
+    let issuer = der::extension(
+        der::oid::AUTHORITY_KEY_ID,
+        false,
+        &der::seq(&[&der::tlv(0x80, &id)]),
+    );
+    let has = |der: &[u8], needle: &[u8]| der.windows(needle.len()).any(|w| w == needle);
+    assert!(has(authority.der(), &subject));
+    let leaf = authority.leaf("example.test").unwrap();
+    assert!(has(leaf.cert[0].as_ref(), &issuer));
+    assert!(has(authority.crl(), &issuer));
 }
 
 #[test]
