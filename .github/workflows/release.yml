@@ -2,11 +2,12 @@ name: release
 
 # A relay release (CONTRIBUTING.md, "Releasing"): Jeff's tag builds the
 # static binary for Linux on amd64 and on arm64 and the appliance with that
-# binary in it, each on a runner of its own, tests those exact files, writes
-# their manifest, relay-release.json, checks the whole against
-# relay-release-forms and relay-shape-linux-vm, and publishes it. vX.Y.Z-dev.N and vX.Y.Z-rc.N, on
-# program/componentization, are pre-releases; vX.Y.Z, on main, is a release;
-# any other tag fails before anything is built.
+# binary in it, each on a runner of its own, and on amd64 the appliance's
+# Hyper-V disk, tests those exact files, writes their manifest,
+# relay-release.json, checks the whole against relay-release-forms,
+# relay-shape-linux-vm and relay-shape-hyperv-vm, and publishes it.
+# vX.Y.Z-dev.N and vX.Y.Z-rc.N, on program/componentization, are pre-releases;
+# vX.Y.Z, on main, is a release; any other tag fails before anything is built.
 #
 # On a pull request labelled `release` it is a dry run: everything but the
 # tag's checks and the publish job, with the version `dev`.
@@ -68,8 +69,9 @@ jobs:
         run: echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
 
   # The binary and the image the suites run are the ones uploaded: no later
-  # job builds one. The appliance's one input that is not this repository's,
-  # Alpine's netboot tarball, is fetched here against pins.toml's sha256.
+  # job builds one. The appliance's inputs that are not this repository's,
+  # Alpine's netboot tarball and the Hyper-V disk's boot stub, are fetched here
+  # against pins.toml's sha256s.
   build:
     needs: check
     strategy:
@@ -80,6 +82,7 @@ jobs:
             arch: amd64
             appliance: x86_64
             qemu: qemu-system-x86
+            hyperv: true
           - runner: ubuntu-24.04-arm
             arch: arm64
             appliance: aarch64
@@ -102,7 +105,7 @@ jobs:
       - run: rustup toolchain install
       # The oci target is never skipped: a runner without Docker gets it.
       - run: command -v docker || (sudo apt-get update && sudo apt-get install -y docker.io)
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }} squashfs-tools ${{ matrix.hyperv && 'ovmf' || '' }}
       # KVM where the runner has it; the boots fall back to emulation and say
       # which.
       - run: |
@@ -120,7 +123,7 @@ jobs:
       - run: sudo env "PATH=$PATH" target/debug/xtask conformance run -target relay-appliance-${{ matrix.appliance }}
       # The files tested above, by the names of a release. `release manifest`
       # refuses an image that holds another relay than the binary. Their
-      # digests are printed for the verify job's to be compared with.
+      # digests are printed, below, for the verify job's to be compared with.
       - env:
           ARCH: ${{ matrix.arch }}
           APPLIANCE: target/appliance/${{ matrix.appliance }}
@@ -130,7 +133,18 @@ jobs:
           cp "$APPLIANCE/vmlinuz" "release/linux-vm_${ARCH}_kernel"
           cp "$APPLIANCE/initramfs" "release/linux-vm_${ARCH}_initramfs"
           cp "$APPLIANCE/manifest.json" "release/linux-vm_${ARCH}_contents.json"
-          cd release && sha256sum *
+      # The Hyper-V variant, which no suite here can boot, after the tested
+      # files are out of the way of its build, which makes the common image
+      # again first. `release manifest` holds its relay to the binary by
+      # sha256, so a build that gave another would fail the release.
+      - if: matrix.hyperv
+        run: |
+          cargo xtask appliance build -platform hyperv
+          cargo xtask appliance check -platform hyperv
+          cp target/appliance/x86_64-hyperv/appliance.vhdx release/hyperv-vm_amd64_disk.vhdx
+          cp target/appliance/x86_64-hyperv/manifest.json release/hyperv-vm_amd64_contents.json
+      - working-directory: release
+        run: sha256sum *
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-${{ matrix.arch }}
@@ -160,19 +174,23 @@ jobs:
           for arch in amd64 arm64; do
             ls -l relay_linux_$arch linux-vm_${arch}_kernel linux-vm_${arch}_initramfs linux-vm_${arch}_contents.json
           done
+          ls -l hyperv-vm_amd64_disk.vhdx hyperv-vm_amd64_contents.json
       - run: cargo xtask release manifest release
       - run: cat release/relay-release.json
       # The release's notes, which the publish job takes as they are. What
-      # they say of the kernel's source is the images' own words
-      # (appliance/source-offer.txt), once when they are the same.
+      # they say of the kernel's source and of the Hyper-V disk's boot stub's
+      # is the images' own words (appliance/source-offer.txt and
+      # stub-source-offer.txt), the kernel's once when they are the same.
       - working-directory: release
         env:
           SHA: ${{ github.sha }}
         run: |
           spec=$(jq -r '.specs[] | select(startswith("relay-shape-linux-vm/"))' relay-release.json)
-          offer=$(jq -rse 'map(.kernel.source_offer // error("a contents file has no source_offer")) | unique | join("\n\n")' linux-vm_*_contents.json)
+          hyperv=$(jq -r '.specs[] | select(startswith("relay-shape-hyperv-vm/"))' relay-release.json)
+          offer=$(jq -rse 'map(.kernel.source_offer // error("a contents file has no source_offer")) | unique | join("\n\n")' ./*_contents.json)
+          stub=$(jq -re '.uki.stub.source_offer // error("the contents have no source_offer of the stub")' hyperv-vm_amd64_contents.json)
           {
-            echo "The relay's native binaries, built from $SHA, and for each architecture the Linux VM image \`linux-vm/v1\`, a kernel and an initramfs with that binary in it, each tested by the conformance suites before this release was published. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it, and [relay-shape-linux-vm](https://github.com/buildwarden/buildwarden-specs/blob/$spec/relay-shape-linux-vm/v1.md) says how a launcher boots the image."
+            echo "The relay's native binaries, built from $SHA, and for each architecture the Linux VM image \`linux-vm/v1\`, a kernel and an initramfs with that binary in it, each tested by the conformance suites before this release was published, and for amd64 the Hyper-V boot disk \`hyperv-vm/v1\`, the same kernel and relay in one UEFI file on a fixed VHDX, read back and booted under qemu as far as it goes without Hyper-V. \`relay-release.json\` describes them, as buildwarden-specs' relay-release-forms gives it, and [relay-shape-linux-vm](https://github.com/buildwarden/buildwarden-specs/blob/$spec/relay-shape-linux-vm/v1.md) and [relay-shape-hyperv-vm](https://github.com/buildwarden/buildwarden-specs/blob/$hyperv/relay-shape-hyperv-vm/v1.md) say how a launcher boots each image."
             echo
             echo "It implements:"
             echo
@@ -187,6 +205,10 @@ jobs:
             echo "## The image's kernel and its source"
             echo
             printf '%s\n' "$offer"
+            echo
+            echo "## The Hyper-V disk's boot stub and its source"
+            echo
+            printf '%s\n' "$stub"
           } > ../notes.md
           cat ../notes.md
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -202,9 +224,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The relay-release-forms and relay-shape-linux-vm suites on the assembled
-  # files, as an operator runs them: they start the binary and boot the image
-  # of their host's architecture alone, so once on each.
+  # The suites of a release (relay-release-forms, relay-shape-linux-vm and
+  # relay-shape-hyperv-vm) on the assembled files, as an operator runs them:
+  # they start the binary and boot the image of their host's architecture
+  # alone, so once on each. The Hyper-V disk is read back, and not booted.
   verify:
     needs: assemble
     strategy:
@@ -233,7 +256,7 @@ jobs:
       - run: sha256sum release/*
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.qemu }}
       - run: cargo build --locked -p xtask
-      # As root, which the boots need; it builds the two suites itself.
+      # As root, which the boots need; it builds the suites itself.
       - run: sudo env "PATH=$PATH" target/debug/xtask release check release
 
   publish:

@@ -54,8 +54,8 @@ Linux on x86_64 fetches the pinned firecracker;
 a Mac takes from CI instead, and
 `cargo xtask unikernel build` its unikernel;
 `cargo xtask conformance run`, as root, runs every pinned suite but
-relay-release-forms and relay-shape-linux-vm, which check a release and no target here, against each
-target whose `os` is the host's and that needs neither, naming each
+relay-release-forms, relay-shape-linux-vm and relay-shape-hyperv-vm, which
+check a release and no target here, against each target whose `os` is the host's and that needs neither, naming each
 target it leaves out. A target of either image runs only when asked for:
 `run -target <name>` (repeatable) runs every suite against the targets named,
 and `run -smoke` only the smoke cases (CONTRIBUTING.md, "Test tiers") against

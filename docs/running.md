@@ -383,7 +383,7 @@ kernel, init and relay in one UEFI file on a small disk, built on Linux by
 | `initramfs` | the common one's files and `appliance/modules-hyperv`'s modules, loaded after the common ones, in its order: `hv_utils` (the clock from the host's, its heartbeat and an orderly shutdown), `hv_storvsc` (the SCSI controller the seed's CD is on), `sr_mod` and `isofs`, with what they need. `hv_vmbus` and `hv_netvsc` are built into the kernel. |
 | `BOOTX64.EFI` | the UKI: Alpine's `systemd-efistub` stub with the sections `.osrel`, `.cmdline`, `.initrd` (this initramfs) and `.linux` (the common `vmlinuz`, byte for byte) |
 | `appliance.vhdx` | a fixed VHDX: GPT, one 64 MiB FAT32 EFI system partition holding `\EFI\BOOT\BOOTX64.EFI` alone, as the hyperv driver's own disk is laid out |
-| `manifest.json` | the common manifest's keys, and `uki` (`file`, `size`, `sha256`, `cmdline`, and `stub`: `package`, `version`, `source` with `url`, `sha256`, `path` and `path_sha256`) and `disk` (`file`, `size`, `sha256`, `format` `vhdx-fixed`, `esp_mib` 64) |
+| `manifest.json` | the common manifest's keys, and `uki` (`file`, `size`, `sha256`, `cmdline`, and `stub`: `package`, `version`, `source` with `url`, `sha256`, `path` and `path_sha256`, its `license`, and `source_offer`, the text below) and `disk` (`file`, `size`, `sha256`, `format` `vhdx-fixed`, `esp_mib` 64) |
 
 Its command line is fixed: `console=ttyS0 quiet warden.keys=seed`. No
 `panic=`: a panic halts the VM, since a VM that resets is started again,
@@ -395,14 +395,32 @@ corrects the firmware's clock, which Hyper-V keeps in local time. Its
 console is COM1, `ttyS0`.
 
 It is not of the shape `linux-vm/v1`, whose machine boots the kernel and the
-initramfs directly with the keys on its command line, and no release carries
-it. A generation 2 VM can power off, and the variant ends as "How the VM
-ends" says.
+initramfs directly with the keys on its command line. A release carries it,
+with the release's own amd64 binary in it, as a shape of its own,
+`hyperv-vm/v1`: `hyperv-vm_amd64_disk.vhdx` and `hyperv-vm_amd64_contents.json`
+are `appliance.vhdx` and `manifest.json` above. What a launcher gives the
+image and may rely on is buildwarden-specs'
+[`relay-shape-hyperv-vm`](https://github.com/buildwarden/buildwarden-specs/tree/program/componentization/relay-shape-hyperv-vm);
+this page says how this image does it. A generation 2 VM can power off, and
+the variant ends as "How the VM ends" says.
+
+**The stub's source.** The stub is Alpine's `systemd-efistub`, part of systemd,
+under the GNU Lesser General Public License, version 2.1 or later. Its
+`source_offer` says so; links Alpine's build recipe at the commit the package's
+own metadata names, which is that very build's whether Alpine has made a release
+since or not, and the upstream file the recipe names, with its sha256; and
+offers the stub's source in writing, for three years from each release, on the
+terms the kernel's is offered ("The kernel's source", above). A release's notes
+have the same text, whose one home is `appliance/stub-source-offer.txt`. The
+build refuses a package that says it is of another recipe or under another
+licence, or that names no commit.
 
 **The relay seed** is where its keys are, as the hyperv driver writes it for
-every build: an ISO 9660 CD with the volume label `WARDENRELAY`, on the VM's
-SCSI controller before it starts, holding one file, `warden-relay.conf`, of
-one `warden.<key>=<value>` to a line: the boot keys above, `warden.seed=1`
+every build: an ISO 9660 CD with the Joliet extension and the volume label
+`WARDENRELAY`, on the VM's SCSI controller before it starts, holding one file,
+which Joliet names `warden-relay.conf` (ISO 9660's own names cannot: without
+Joliet it is `WARDEN_R.CON`, and the CD holds no `warden-relay.conf`), of one
+`warden.<key>=<value>` to a line: the boot keys above, `warden.seed=1`
 among them. Every word of it is a key, read and refused as on the command
 line. With `warden.keys=seed` the init waits up to 10 s for the CD as
 `/dev/sr0`, checks its label in its primary volume descriptor, mounts it
