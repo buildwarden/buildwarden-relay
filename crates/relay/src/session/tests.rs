@@ -7,6 +7,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 use super::{Completion, Heartbeat, complete_body};
+use crate::claim::Trailing;
 use crate::clock::Clock;
 use crate::collector::{Client, Http1};
 use crate::http::{self, Chunked, Framing};
@@ -172,6 +173,8 @@ fn completion_finishes_the_ledger_before_it_signals_and_runs_once() {
             Arc::clone(&gates),
             interceptor,
             Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::default(),
+            Trailing::None,
         );
 
         // The build ran past the CA.
@@ -234,7 +237,15 @@ fn a_failed_ledger_is_named_in_the_completion_and_in_how_it_ended() {
         let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
         let authority = Arc::new(Authority::new(now, None).unwrap());
         let interceptor = Interceptor::new(authority, Arc::clone(&clock), Box::new(|_| {}));
-        let completion = Completion::new(client, writer, Arc::clone(&gates), interceptor, clock);
+        let completion = Completion::new(
+            client,
+            writer,
+            Arc::clone(&gates),
+            interceptor,
+            clock,
+            Arc::default(),
+            Trailing::None,
+        );
 
         let mut ledger = collector.recv().await.unwrap();
         let _ = ledger
@@ -279,7 +290,7 @@ fn a_completion_the_collector_refuses_ends_in_error() {
         let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
         let authority = Arc::new(Authority::new(now, None).unwrap());
         let interceptor = Interceptor::new(authority, Arc::clone(&clock), Box::new(|_| {}));
-        let completion = Completion::new(client, writer, gates, interceptor, clock);
+        let completion = Completion::new(client, writer, gates, interceptor, clock, Arc::default(), Trailing::None);
 
         let running = Arc::clone(&completion);
         let completed = tokio::spawn(async move { running.complete(0, None).await });
@@ -305,5 +316,206 @@ fn a_completion_the_collector_refuses_ends_in_error() {
             "Error completed with exit code 0: the ledger finished and acknowledged, the completion not delivered: /v1/complete: the collector answered 500"
         );
         assert_eq!(lines.len(), 2, "{lines:?}");
+    });
+}
+
+/// A completion of a relay that waits as `trailing` says, over a collector
+/// that takes everything.
+struct Waiting {
+    gates: Arc<Gates>,
+    failed: Arc<FailClosed>,
+    completion: Arc<Completion>,
+    log: Arc<Lines>,
+    /// When each signal came, in seconds from the start, and its path.
+    signals: Arc<std::sync::Mutex<Vec<(u64, String)>>>,
+}
+
+async fn waiting(trailing: Trailing) -> Waiting {
+    let (client, mut collector, log) = client_logged();
+    let failed = Arc::new(FailClosed::default());
+    let upload = client.upload("/v1/ledger", false).await.unwrap();
+    let (l, header) = Ledger::start(ledger::signer("ed25519-sha512", &[7; 32]).unwrap(), None);
+    let writer = Writer::start(
+        l,
+        header,
+        upload,
+        Arc::clone(&failed),
+        Arc::new(Lines::default()),
+    );
+    let gates = Gates::new(Arc::clone(&failed));
+    let now = 1_800_000_000;
+    let clock: Arc<dyn Clock> = Arc::new(Fixed(AtomicU64::new(now)));
+    let authority = Arc::new(Authority::new(now, None).unwrap());
+    let interceptor = Interceptor::new(authority, Arc::clone(&clock), Box::new(|_| {}));
+    let heartbeat = Arc::new(Heartbeat::default());
+    let beats = client.clone();
+    let beating = Arc::clone(&heartbeat);
+    tokio::spawn(async move { beating.run(&beats).await });
+    let completion = Completion::new(
+        client,
+        writer,
+        Arc::clone(&gates),
+        interceptor,
+        clock,
+        heartbeat,
+        trailing,
+    );
+    let signals = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&signals);
+    let start = tokio::time::Instant::now();
+    tokio::spawn(async move {
+        while let Some(mut s) = collector.recv().await {
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let (request, _) = receive(&mut s).await;
+                let path = request.target;
+                seen.lock().unwrap().push((start.elapsed().as_secs(), path));
+                let _ = s.write_all(OK).await;
+            });
+        }
+    });
+    Waiting {
+        gates,
+        failed,
+        completion,
+        log,
+        signals,
+    }
+}
+
+impl Waiting {
+    /// The seconds at which `path` came.
+    fn at(&self, path: &str) -> Vec<u64> {
+        let signals = self.signals.lock().unwrap();
+        signals
+            .iter()
+            .filter(|(_, p)| p == path)
+            .map(|(at, _)| *at)
+            .collect()
+    }
+
+    /// Completes the build after 1 s, with an exchange that ends 5 s later
+    /// and one that never does, and says how long the completion took.
+    async fn completed(&self) -> u64 {
+        let (gates, never) = (Arc::clone(&self.gates), Arc::clone(&self.gates));
+        tokio::spawn(async move {
+            let ends = gates.exchange();
+            ends.begin().unwrap();
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            let _ = ends.close();
+        });
+        tokio::spawn(async move {
+            let exchange = never.exchange();
+            exchange.begin().unwrap();
+            never
+                .recording(&exchange, std::future::pending::<()>())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let began = tokio::time::Instant::now();
+        self.completion.complete(0, None).await;
+        began.elapsed().as_secs()
+    }
+}
+
+#[test]
+fn a_completion_waits_to_its_limit_beating_and_cuts_off_the_rest() {
+    runtime().block_on(async {
+        let w = waiting(Trailing::Seconds(8)).await;
+        assert_eq!(w.completed().await, 8);
+        // The beats fall every 2 s; the build itself did nothing.
+        assert_eq!(w.at("/v1/heartbeat"), [2, 4, 6, 8]);
+        // The ledger and the completion after the wait, not before.
+        assert_eq!(w.at("/v1/ledger"), [9]);
+        assert_eq!(w.at("/v1/complete"), [9]);
+        let lines = w.log.lines();
+        assert_eq!(
+            lines[..2],
+            [
+                "Info completion: waiting for 2 exchanges in progress",
+                "Info completion: 1 exchanges ended, 1 cut off",
+            ]
+        );
+        assert!(lines[2].starts_with("Info completed with exit code 0"));
+    });
+}
+
+/// The executor's `/exit` after one the build script made itself: its answer
+/// is what lets the build environment end, so it comes no earlier than the
+/// first one's, and the first one's exit code is the one sent.
+#[test]
+fn a_completion_made_again_during_the_wait_ends_with_the_first() {
+    runtime().block_on(async {
+        let w = waiting(Trailing::Seconds(8)).await;
+        let again = Arc::clone(&w.completion);
+        let later = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let began = tokio::time::Instant::now();
+            again.complete(7, None).await;
+            (began.elapsed().as_secs(), again.ended())
+        });
+        assert_eq!(w.completed().await, 8);
+        // Made 1 s into the wait of 8 s.
+        assert_eq!(later.await.unwrap(), (7, Some(Ok(()))));
+        assert_eq!(w.at("/v1/complete"), [9]);
+        assert!(w.log.lines()[2].starts_with("Info completed with exit code 0"));
+    });
+}
+
+#[test]
+fn a_completion_with_no_limit_waits_until_all_have_ended() {
+    runtime().block_on(async {
+        for trailing in [Trailing::Unlimited, Trailing::Seconds(u64::MAX >> 1)] {
+            let w = waiting(trailing).await;
+            let gates = Arc::clone(&w.gates);
+            tokio::spawn(async move {
+                let exchange = gates.exchange();
+                exchange.begin().unwrap();
+                tokio::time::sleep(Duration::from_secs(100_000)).await;
+                exchange.close().unwrap();
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            w.completion.complete(0, None).await;
+            assert_eq!(w.at("/v1/complete"), [100_000], "{trailing:?}");
+            assert_eq!(
+                w.log.lines()[1],
+                "Info completion: 1 exchanges ended, 0 cut off"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_completion_stops_waiting_when_the_ledger_fails() {
+    runtime().block_on(async {
+        let w = waiting(Trailing::Unlimited).await;
+        let failed = Arc::clone(&w.failed);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            failed.fail("reset".into());
+        });
+        assert_eq!(w.completed().await, 3);
+        assert_eq!(
+            w.log.lines()[1],
+            "Info completion: 0 exchanges ended, 2 cut off"
+        );
+    });
+}
+
+/// Neither a claim without the field nor one with nothing in progress waits,
+/// beats or logs a wait.
+#[test]
+fn a_completion_that_has_nothing_to_wait_for_does_not() {
+    runtime().block_on(async {
+        let w = waiting(Trailing::None).await;
+        assert_eq!(w.completed().await, 0);
+        assert_eq!(w.at("/v1/heartbeat"), [0; 0]);
+        assert_eq!(w.log.lines().len(), 1, "{:?}", w.log.lines());
+
+        let w = waiting(Trailing::Seconds(30)).await;
+        let start = tokio::time::Instant::now();
+        w.completion.complete(0, None).await;
+        assert_eq!(start.elapsed().as_secs(), 0);
+        assert_eq!(w.log.lines().len(), 1, "{:?}", w.log.lines());
     });
 }

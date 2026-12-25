@@ -635,7 +635,7 @@ fn connect_upgrade_and_an_unreachable_upstream_get_recorded_replies() {
 fn after_completion_or_a_ledger_failure_requests_get_503_unrecorded() {
     runtime().block_on(async {
         let h = harness().await;
-        h.gates.complete();
+        let _ = h.gates.complete();
         let (mut build, served) = h.connect(None);
         build
             .write_all(b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n")
@@ -653,7 +653,7 @@ fn after_completion_or_a_ledger_failure_requests_get_503_unrecorded() {
         failed.fail("reset".into());
         let gates = Gates::new(failed);
         assert_eq!(gates.refusal(), Some("ledger unavailable"));
-        gates.complete();
+        let _ = gates.complete();
         assert_eq!(gates.refusal(), Some("build complete"));
         assert_eq!(Gates::new(Arc::default()).refusal(), None);
     });
@@ -723,6 +723,103 @@ fn a_ledger_reset_aborts_an_input_and_an_artifact_in_flight() {
         assert_eq!(ended(&mut artifact).await, b"");
         input_served.await.unwrap();
         artifact_served.await.unwrap();
+    });
+}
+
+/// The completion's wait (GUEST-61) covers each kind of exchange: a proxied
+/// response, an input and an artifact in progress when the build completes
+/// end whole and are recorded; what comes meanwhile is refused.
+#[test]
+fn what_is_in_progress_at_the_completion_ends_whole_while_it_waits() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let length = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc";
+        let (mut proxied, _a) = h.connect(None);
+        let get = b"GET /a HTTP/1.1\r\nHost: example.test\r\n\r\n";
+        proxied.write_all(get).await.unwrap();
+        let mut up = answered(&mut h, false, Some(length)).await.unwrap();
+        read_n(&mut proxied, length.len()).await;
+        let (mut input, _b) = h.connect(None);
+        input
+            .write_all(b"GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n")
+            .await
+            .unwrap();
+        let mut from = answered(&mut h, true, Some(length)).await.unwrap();
+        let head = super::head_bytes(200, "application/octet-stream", 6, false);
+        read_n(&mut input, head.len() + 3).await;
+        let (mut artifact, _c) = h.connect(None);
+        let post = b"POST /f HTTP/1.1\r\nHost: artifacts\r\nContent-Length: 6\r\n\r\n";
+        artifact.write_all(post).await.unwrap();
+        artifact.write_all(b"abc").await.unwrap();
+        let mut to = h.inputs.recv().await.unwrap();
+        upstream_head(&mut to, &mut Vec::new()).await;
+
+        assert_eq!(h.gates.complete(), 3);
+        let (mut late, _d) = h.connect(None);
+        late.write_all(get).await.unwrap();
+        assert_eq!(
+            ended(&mut late).await,
+            super::reply(503, "build complete", true)
+        );
+
+        let gates = Arc::clone(&h.gates);
+        let drained = tokio::spawn(async move { gates.drained().await });
+        up.write_all(b"def").await.unwrap();
+        assert_eq!(read_n(&mut proxied, 3).await, b"def");
+        from.write_all(b"def").await.unwrap();
+        assert_eq!(read_n(&mut input, 3).await, b"def");
+        assert!(!drained.is_finished(), "the artifact is still coming");
+        artifact.write_all(b"def").await.unwrap();
+        tokio::spawn(async move {
+            let mut sink = [0; 4096];
+            while !sink.windows(5).any(|w| w == b"0\r\n\r\n") {
+                let _ = to.read(&mut sink).await.unwrap();
+            }
+            to.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            // Held open, as a collector's connection is.
+            std::future::pending::<()>().await;
+        });
+        let stored = super::reply(200, "artifact stored: f (6 bytes)", false);
+        assert_eq!(read_n(&mut artifact, stored.len()).await, stored);
+        within("the drain", drained).await.unwrap();
+        assert_eq!(h.gates.cut_off(), 0);
+
+        // The three records that end them, among each other's, each state the
+        // whole body.
+        let ledger = h.ledger().await;
+        let whole = hashed(b"abcdef").finish();
+        let stated = ledger.windows(whole.len()).filter(|w| *w == whole);
+        assert_eq!(stated.count(), 3);
+    });
+}
+
+/// Without a wait, or at its end, what the ledger holds no close of is cut
+/// off: its connection ends before the response does, though nothing more
+/// comes from the other side, and the ledger holds its open and no close.
+#[test]
+fn what_is_in_progress_when_the_completion_cuts_it_off_ends_there() {
+    runtime().block_on(async {
+        let mut h = harness().await;
+        let (mut build, served) = h.connect(None);
+        let req = b"GET /a HTTP/1.1\r\nHost: example.test\r\n\r\n";
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc";
+        build.write_all(req).await.unwrap();
+        let mut up = answered(&mut h, false, Some(answer)).await.unwrap();
+        read_n(&mut build, answer.len()).await;
+        assert_eq!(h.gates.complete(), 1);
+        assert_eq!(h.gates.cut_off(), 1);
+        assert_eq!(ended(&mut build).await, b"");
+        served.await.unwrap();
+        assert_eq!(read_all(&mut up).await, b"");
+        let head = &answer[..answer.len() - 3];
+        let steps = [
+            Step::Open("GET", "http://example.test/a", "HTTP/1.1"),
+            Step::Out(req, headers(req, false)),
+            Step::In(head, headers(head, true)),
+        ];
+        assert_eq!(h.ledger().await, expected(&steps));
     });
 }
 
@@ -1595,7 +1692,7 @@ fn a_refused_artifact_closes_its_exchange_with_its_status() {
 fn after_completion_inputs_and_artifacts_get_503_and_the_heartbeat_still_answers() {
     runtime().block_on(async {
         let h = harness().await;
-        h.gates.complete();
+        let _ = h.gates.complete();
         for (req, want) in [
             (
                 "GET /build-script HTTP/1.1\r\nHost: artifacts\r\n\r\n",

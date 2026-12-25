@@ -11,8 +11,8 @@
 //! CA, its CRL and its truststores (`/ca.jks`, `/ca.p12`, served for `GET`
 //! alone, GUEST-58) are not recorded (GUEST-50). The recordable paths are
 //! behind the gates: `503`, unrecorded, after completion or a ledger
-//! failure (Decision 12), and aborted with their connection when it fails
-//! while they are served, while `/heartbeat`, `/exit`, `/ca.pem`,
+//! failure (Decision 12), and aborted with their connection when it fails, or
+//! the completion cuts them off, while they are served (GUEST-61), while `/heartbeat`, `/exit`, `/ca.pem`,
 //! `/ca.crl` and the truststores keep working.
 
 use std::sync::Arc;
@@ -20,8 +20,8 @@ use std::sync::Arc;
 use tokio::io::AsyncWriteExt as _;
 
 use super::{
-    BodyReader, Conn, Exchange, Keep, Proxy, TEXT, Target, answering, head_bytes, reply,
-    reply_bytes,
+    BodyReader, Conn, Exchange, InProgress, Keep, Proxy, TEXT, Target, answering, head_bytes,
+    reply, reply_bytes, sent,
 };
 use crate::collector::Client;
 use crate::guest::{self, Reserved};
@@ -221,12 +221,22 @@ impl Proxy {
         if let Some(why) = self.gates.refusal() {
             return Self::send(conn, &reply(503, why, true), false).await;
         }
-        let served = self.serve_input(conn, request, target, input, keep);
-        self.gates.recording(served).await.unwrap_or(Ok(false))
+        let progress = self.gates.exchange();
+        let served = async {
+            let keep = self
+                .serve_input(conn, request, target, input, keep, &progress)
+                .await?;
+            sent(conn, keep).await
+        };
+        self.gates
+            .recording(&progress, served)
+            .await
+            .unwrap_or(Ok(false))
     }
 
     /// Serves an input the gates let through: aborted, with its connection,
-    /// if the ledger's stream fails meanwhile.
+    /// if the ledger's stream fails or the completion cuts it off meanwhile.
+    /// It is recorded, and so `progress`, once the collector has it.
     async fn serve_input(
         &self,
         conn: &mut Conn,
@@ -234,6 +244,7 @@ impl Proxy {
         target: &Target,
         input: &Input<'_>,
         keep: bool,
+        progress: &InProgress<'_>,
     ) -> Result<Keep, String> {
         let Input {
             fetch,
@@ -260,12 +271,16 @@ impl Proxy {
         let exchange = if listing {
             None
         } else {
+            if let Err(why) = progress.begin() {
+                return Self::send(conn, &reply(503, why, true), false).await;
+            }
             let protocol = format!("HTTP/1.{}", request.minor);
             let meta = Metadata::http_open("GET", &target.url, &protocol);
             let channel = self.writer.open(Some(meta)).await?;
             Some(Exchange {
                 writer: &self.writer,
                 channel,
+                progress,
             })
         };
         let mut hashed = Hasher::new();
@@ -327,34 +342,35 @@ impl Proxy {
             // Its body is not read: the connection closes.
             return Self::send(conn, &reply(400, "invalid artifact name", true), false).await;
         };
-        if let Some(why) = self.gates.refusal() {
+        let progress = self.gates.exchange();
+        if let Err(why) = progress.begin() {
             return Self::send(conn, &reply(503, why, true), false).await;
         }
-        let stored = self.store_artifact(conn, request, target, framing, &name, keep);
-        self.gates.recording(stored).await.unwrap_or(Ok(false))
+        let stored = async {
+            let exchange = self.open(request, &target.url, &progress).await?;
+            let keep = self
+                .store_artifact(conn, request, &exchange, framing, &name, keep)
+                .await?;
+            sent(conn, keep).await
+        };
+        self.gates
+            .recording(&progress, stored)
+            .await
+            .unwrap_or(Ok(false))
     }
 
     /// Stores an artifact the gates let through: aborted, with its
-    /// connection, if the ledger's stream fails meanwhile.
+    /// connection, if the ledger's stream fails or the completion cuts it off
+    /// meanwhile.
     async fn store_artifact(
         &self,
         conn: &mut Conn,
         request: &http::Request,
-        target: &Target,
+        exchange: &Exchange<'_>,
         framing: http::Framing,
         name: &str,
         keep: bool,
     ) -> Result<Keep, String> {
-        let protocol = format!("HTTP/1.{}", request.minor);
-        let meta = Metadata::http_open("POST", &target.url, &protocol);
-        let channel = self.writer.open(Some(meta)).await?;
-        let exchange = Exchange {
-            writer: &self.writer,
-            channel,
-        };
-        exchange
-            .head(&request.block, &request.fields, false)
-            .await?;
         let limit = self.guest.artifact_limit;
         let stored = if matches!(framing, http::Framing::Length(n) if n > limit) {
             Err(Refused::TooLarge)
@@ -377,13 +393,8 @@ impl Proxy {
             Ok(hashed) => {
                 let size = hashed.len();
                 let meta = Metadata::artifact(name);
-                self.writer
-                    .record(
-                        Kind::Artifact,
-                        &exchange.channel,
-                        Payload::outbound(hashed),
-                        Some(meta),
-                    )
+                exchange
+                    .last(Kind::Artifact, Payload::outbound(hashed), meta)
                     .await?;
                 let line = format!("artifact stored: {name} ({size} bytes)");
                 Self::send(conn, &reply(200, &line, !keep), keep).await
@@ -403,9 +414,7 @@ impl Proxy {
                     return Ok(false);
                 }
                 let meta = Metadata::http_body(Some(status));
-                self.writer
-                    .record(Kind::Close, &exchange.channel, Payload::NONE, Some(meta))
-                    .await?;
+                exchange.last(Kind::Close, Payload::NONE, meta).await?;
                 Self::send(conn, &bytes, false).await
             }
         }

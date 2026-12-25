@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use super::{Capture, Collector, CollectorUrl, Mode, Refusal, read};
+use super::{Capture, Collector, CollectorUrl, Mode, Refusal, Trailing, read};
 
 /// The example certificate of relay-claim v1, a P-256 CA.
 const CERT: &str = "-----BEGIN CERTIFICATE-----\nMIIBjjCCATWgAwIBAgIUG4o2Egckf+B8+6ugLVQqgnmcaJgwCgYIKoZIzj0EAwIw\nFTETMBEGA1UEAwwKRXhhbXBsZSBDQTAeFw0yNjExMTYwMTA0NDFaFw0zNjExMTMw\nMTA0NDFaMBUxEzARBgNVBAMMCkV4YW1wbGUgQ0EwWTATBgcqhkjOPQIBBggqhkjO\nPQMBBwNCAAQkJfpFUs3784e31/KBAQUvVxIXGaXUyJxUkAWPdCdbarlVHQzWOvbK\nYwHNce9QxMU1cAqGpRCq9yhyZlW27FrDo2MwYTAdBgNVHQ4EFgQUaIivMBJKp2cy\nrHtxGRCevQofHKMwHwYDVR0jBBgwFoAUaIivMBJKp2cyrHtxGRCevQofHKMwDwYD\nVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDRwAwRAIg\nPIcJJJwJcyTF4pHQ3bCfkzqSJCBf3FSJYhYeB+Ox9xYCIEkv4ul6picQXPMbJd4G\nJkKEsS/7iOYjhiKZAipBlpRd\n-----END CERTIFICATE-----\n";
@@ -456,6 +456,43 @@ fn refuses_a_build_timeout_that_is_not_a_positive_integer() {
     }
     let claim = read(&with("build_timeout_seconds", "1"), Mode::Vm, true).unwrap();
     assert_eq!(claim.build_timeout_seconds, Some(1));
+}
+
+#[test]
+fn reads_the_trailing_download_timeout_and_refuses_any_other_value() {
+    let field = "trailing_download_timeout_seconds";
+    let absent = read(&body(&base()), Mode::Vm, true).unwrap();
+    assert_eq!(absent.trailing_download_timeout, Trailing::None);
+    for (value, want) in [
+        ("0", Trailing::None),
+        ("30", Trailing::Seconds(30)),
+        ("-1", Trailing::Unlimited),
+        (
+            "9223372036854775807",
+            Trailing::Seconds(9_223_372_036_854_775_807),
+        ),
+    ] {
+        let claim = read(&with(field, value), Mode::Vm, true).unwrap();
+        assert_eq!(claim.trailing_download_timeout, want, "{value}");
+    }
+    for value in [
+        "-2",
+        "-0",
+        "1.5",
+        "1e3",
+        "\"30\"",
+        "true",
+        "[30]",
+        "9223372036854775808",
+    ] {
+        assert_eq!(
+            read(&with(field, value), Mode::Vm, true)
+                .unwrap_err()
+                .to_string(),
+            "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer of seconds",
+            "{value}"
+        );
+    }
 }
 
 #[test]
