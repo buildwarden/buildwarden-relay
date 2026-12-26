@@ -362,7 +362,10 @@ launcher of a machine with no power-off passes `reboot=k` on the command line,
 the keyboard controller's reset, which is the one Firecracker has, and ends the
 VM on a reset: Firecracker exits on it, and qemu with `-no-reboot`. Without
 `reboot=k`, the kernel's other resets fail there and it halts, and the VM
-stays up. A boot that stops before the log is read, at a mount, powers off.
+stays up. A boot that stops before the init knows which machine it is on, at a
+mount or because the log does not read or has lost its first records, is never
+reset: it takes the power-off, and a machine that has none halts and stays up
+until its launcher stops it.
 
 The shape `linux-vm/v1` allows both ends (LINUXVM-25): a machine that can power
 off, and an x86_64 one with no S5 state, whose launcher must give `reboot=k`,
