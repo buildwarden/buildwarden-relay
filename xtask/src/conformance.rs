@@ -525,11 +525,7 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[
-    // relay-shape-oci-image: the head of buildwarden-specs#31, the shape
-    // oci-image/v1 and the harness that starts its archive.
-    "055761ea1701",
-];
+const INTERIM: &[&str] = &[];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.

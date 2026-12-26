@@ -16,7 +16,7 @@ and the four that check a relay's release:
 | `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.6` |
 | `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.3` |
 | `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
-| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | buildwarden-specs#31's head, `055761e`, while no tag is made |
+| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | `v0.1.0-dev.1` |
 
 Each `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
