@@ -40,10 +40,11 @@ pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
 /// runs them (release.rs), and `conformance run` leaves them out. No relay is
 /// driven through their harness beside another suite's, so it may be another
 /// version than the rest's.
-pub const RELEASE_SUITES: [&str; 3] = [
+pub const RELEASE_SUITES: [&str; 4] = [
     "relay-release-forms",
     "relay-shape-linux-vm",
     "relay-shape-hyperv-vm",
+    "relay-shape-oci-image",
 ];
 
 /// The image an `oci` target runs.
@@ -1080,6 +1081,23 @@ require (
             let pin = format!("{PIN}\n{replace}");
             let problem = pin_problem("relay-claim", &pin, LISTED).unwrap();
             assert!(problem.contains("replace"), "{problem}");
+        }
+    }
+
+    /// A pin module is its go.mod and go.sum and nothing else: `go build`
+    /// run by hand in one writes the suite's binary beside them, which
+    /// `conformance build` never does (it builds into target/conformance/bin/),
+    /// and that binary was once committed. This fails while one is there.
+    #[test]
+    fn a_pin_module_holds_only_go_mod_and_go_sum() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
+        for suite in suites(&dir).unwrap() {
+            let mut files: Vec<String> = std::fs::read_dir(dir.join(&suite))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            files.sort();
+            assert_eq!(files, ["go.mod", "go.sum"], "conformance/{suite}");
         }
     }
 

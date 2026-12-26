@@ -1,6 +1,8 @@
 # The relay's OCI image: the static relay alone, built by
 # `cargo xtask conformance build` from target/conformance (the relay's M2
-# design, OCI image). It is tagged locally and never pushed.
+# design, OCI image) and tagged locally. A release saves that image as
+# oci-image_<arch>.tar and pushes it to ghcr.io/buildwarden/relay
+# (.github/workflows/release.yml); nothing else pushes it.
 FROM scratch
 ARG REVISION
 ARG VERSION
