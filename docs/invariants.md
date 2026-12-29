@@ -54,8 +54,7 @@ Fixtures: `unsafe-code` (clippy, `unsafe_code`); `sources/unsafe_keyword.rs`,
 ## No filesystem (RELAY-07)
 
 The relay keeps no build state on disk: every input it serves and every output
-it makes goes through the collector (buildwarden's `docs/development/relay.md`,
-RELAY-07).
+it makes goes through the collector ([`rules.md`](rules.md), RELAY-07).
 
 | Check | Where |
 |---|---|
