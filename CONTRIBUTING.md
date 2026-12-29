@@ -508,7 +508,8 @@ sudo env "PATH=$PATH" target/debug/xtask parity run
 ```
 
 It runs one scenario against buildwarden's Go relay and this one, validates
-every record's metadata against buildwarden's schemas, and compares the two
+every record's metadata against the ledger format's schemas, as
+`conformance/ledger/` pins them, and compares the two
 ledgers. [`parity/README.md`](parity/README.md) says what it builds, what it
 compares, and how to move the Go relay's pin.
 

@@ -4,11 +4,15 @@
 //!
 //! - `parity/gorelay` requires buildwarden at the pseudo-version of the one
 //!   commit pins.toml names under `[parity]`; from it the Go relay is built
-//!   (`CGO_ENABLED=0`), and its `specs/` holds the metadata schemas.
+//!   (`CGO_ENABLED=0`).
 //! - `parity/driver` requires the conformance harness at the version the
 //!   pins of the suites that run against a relay require (a release's suites
 //!   may require another), and drives the scenario into each relay through
 //!   it.
+//!
+//! The metadata schemas are those of the ledger format's pins,
+//! `conformance/ledger`: the specification this relay is held to, and not what
+//! the Go relay's commit carries.
 //!
 //! `parity build`, unprivileged, stages the Rust relay as `conformance
 //! build` does, builds the Go relay to `target/parity/relay-go`, vets, tests
@@ -16,17 +20,19 @@
 //! schemas to `target/parity/specs`. `parity run`, as root, runs the driver
 //! against the two targets of `parity/targets/`, `go-vm.toml` and
 //! `rust-vm.toml`, with no cargo, rustup or `go build` in it. `parity` alone does both. `check-pins` holds
-//! both modules, and the throughput driver's (`bench/go.mod`), to their pins
-//! ([`pin_problems`]).
+//! both modules, the throughput driver's (`bench/go.mod`) and the ledger
+//! format's pins to what each must name ([`pin_problems`]).
 
 use std::path::Path;
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::conformance::{RELEASE_SUITES, SPECS, pseudo_commit, suites};
+use crate::conformance::{
+    LEDGER, LEDGER_SPECS, RELEASE_SUITES, SPECS, ledger_pins_problem, pseudo_commit, suites,
+};
 use crate::pins::{Problem, read_toml};
 
-/// The module the Go relay and the schemas come from.
+/// The module the Go relay comes from.
 const BUILDWARDEN: &str = "github.com/buildwarden/buildwarden";
 
 pub fn build(root: &Path) -> Result {
@@ -37,7 +43,6 @@ pub fn build(root: &Path) -> Result {
     crate::relay::stage(root)?;
     build_go_relay(root)?;
 
-    let gorelay = root.join("parity/gorelay");
     let out = root.join("target/parity");
 
     let driver = root.join("parity/driver");
@@ -59,23 +64,39 @@ pub fn build(root: &Path) -> Result {
         out.join("bin/parity").display()
     );
 
-    let module = Cmd::new("go", &gorelay)
-        .env("GOWORK", "off")
-        .args(["list", "-m", "-f", "{{.Dir}}", BUILDWARDEN])
-        .read()?;
-    let specs = Path::new(module.trim()).join("specs");
-    let staged = out.join("specs");
+    stage_schemas(root, &out.join("specs"))
+}
+
+/// Copies the schemas of the ledger format, at the versions its pins name, to
+/// `staged`. Each of its directories but the wire format's must have one, so
+/// that no record goes unchecked because a pin brought nothing.
+fn stage_schemas(root: &Path, staged: &Path) -> Result {
     if staged.exists() {
-        std::fs::remove_dir_all(&staged)
+        std::fs::remove_dir_all(staged)
             .map_err(|e| format!("cannot remove {}: {e}", staged.display()))?;
     }
-    let copied = copy_schemas(&specs, &staged)?;
-    if copied == 0 {
-        return Err(format!("{} holds no *.schema.json", specs.display()));
+    let pins = root.join("conformance").join(LEDGER);
+    // Nothing is built from these modules, so nothing else has fetched them.
+    Cmd::new("go", &pins)
+        .env("GOWORK", "off")
+        .args(["mod", "download"])
+        .run()?;
+    let mut copied = 0;
+    for name in LEDGER_SPECS {
+        let module = Cmd::new("go", &pins)
+            .env("GOWORK", "off")
+            .args(["list", "-m", "-f", "{{.Dir}}", &format!("{SPECS}/{name}")])
+            .read()?;
+        let schemas = copy_schemas(Path::new(module.trim()), &staged.join(name))?;
+        if schemas == 0 && name != "build-ledger" {
+            return Err(format!(
+                "{SPECS}/{name}, as conformance/{LEDGER}/go.mod pins it, holds no *.schema.json"
+            ));
+        }
+        copied += schemas;
     }
     println!(
-        "parity: copied {copied} schemas from {} to {}",
-        specs.display(),
+        "parity: copied {copied} schemas of conformance/{LEDGER}'s pins to {}",
         staged.display()
     );
     Ok(())
@@ -138,9 +159,11 @@ fn copy_schemas(from: &Path, to: &Path) -> Result<usize> {
 /// The modules that drive a relay through the harness, but the suites'.
 const DRIVERS: [&str; 2] = ["parity/driver/go.mod", "bench/go.mod"];
 
-/// What is wrong with parity/'s two modules and bench/'s, if anything: the
-/// Go relay's must name pins.toml's buildwarden commit, and each driver's
-/// must require the harness as the suites' pins do ([`driver_problem`]).
+/// What is wrong with parity/'s two modules, bench/'s and the ledger format's
+/// pins, if anything: the Go relay's must name pins.toml's buildwarden commit,
+/// each driver's must require the harness as the suites' pins do
+/// ([`driver_problem`]), and the ledger's must pin all ten of its directories
+/// ([`ledger_pins_problem`]).
 pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
     let commit = read_toml(&root.join("pins.toml"))?
         .get("parity")
@@ -157,6 +180,10 @@ pub fn pin_problems(root: &Path) -> Result<Vec<Problem>> {
             file: "parity/gorelay/go.mod".into(),
             text,
         });
+    }
+    let ledger = format!("conformance/{LEDGER}/go.mod");
+    if let Some(text) = ledger_pins_problem(&read(&ledger)?) {
+        problems.push(Problem { file: ledger, text });
     }
     let mut pins = Vec::new();
     for suite in suites(&root.join("conformance"))? {
@@ -227,7 +254,7 @@ fn gorelay_problem(go_mod: &str, commit: &str) -> Option<String> {
 
 /// A go.mod's directives and block entries, one per line, without comments
 /// and with a single-line `require` reduced to its entry.
-fn entries(go_mod: &str) -> impl Iterator<Item = &str> {
+pub fn entries(go_mod: &str) -> impl Iterator<Item = &str> {
     go_mod
         .lines()
         .map(|line| line.split("//").next().unwrap_or_default().trim())

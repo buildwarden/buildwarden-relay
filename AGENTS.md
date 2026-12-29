@@ -21,7 +21,8 @@ network path. The appliance is a Linux VM image whose one service is `relay`.
 | The appliance: its init, its firewall in nft's words, the kernel modules it loads, the offers of the source of its kernel and of its Hyper-V variant's boot stub | [`appliance/`](appliance/); `cargo xtask appliance` |
 | The relay | [`crates/relay`](crates/relay): one crate, the library and the binary `relay`; its sockets are in `src/unix` alone |
 | The relay's rules, RELAY-, and the check that holds each | [`docs/rules.md`](docs/rules.md) |
-| The GLOBAL- rules, until M6 moves them here, and RELAY-05, the ledger's documents, which stays there | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/` (`global.md`, `relay.md`) |
+| The ledger format the relay writes, its metadata schemas and their rule, RELAY-05 | [`build-ledger/README.md`](https://github.com/buildwarden/buildwarden-specs/blob/program/componentization/build-ledger/README.md) of `buildwarden/buildwarden-specs`, at the versions [`conformance/ledger/go.mod`](conformance/ledger/go.mod) pins |
+| The GLOBAL- rules, until M6 moves them here | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/global.md` |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
 | How a release is made: the tag, `release.yml`, `cargo xtask release` | [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing" |
 | The differential run against the Go relay, and the schema check of every record's metadata | [`parity/README.md`](parity/README.md); `cargo xtask parity` |

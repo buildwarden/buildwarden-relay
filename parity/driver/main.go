@@ -9,9 +9,10 @@
 // environment, and the build then sends the scenario's exchanges, some of
 // them at once, and completes with /exit. Every record's metadata is
 // validated against the schema its header names, from the schema files
-// under -schemas (buildwarden's specs/, pinned by commit), and the two
-// ledgers are compared on what is material to what is produced, as
-// compare.go says. It runs as root: the harness makes network namespaces.
+// under -schemas (copied from the modules conformance/ledger/go.mod pins),
+// and the two ledgers are compared on what is material to what is
+// produced, as compare.go says. It runs as root: the harness makes network
+// namespaces.
 package main
 
 import (
@@ -39,7 +40,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fset.SetOutput(stderr)
 	goTarget := fset.String("go", "", "the Go relay's target file")
 	rustTarget := fset.String("rust", "", "the Rust relay's target file")
-	schemaDir := fset.String("schemas", "", "the directory of buildwarden's specs/, which holds the metadata schemas")
+	schemaDir := fset.String("schemas", "", "the directory of the metadata schemas, copied from the modules conformance/ledger/go.mod pins")
 	if err := fset.Parse(args); err != nil || fset.NArg() > 0 || *goTarget == "" || *rustTarget == "" || *schemaDir == "" {
 		fmt.Fprintln(stderr, "usage: parity -go <target> -rust <target> -schemas <dir>")
 		return 2
