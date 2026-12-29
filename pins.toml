@@ -8,8 +8,9 @@
 host = "1.100.1"
 
 # The buildwarden commit the parity run (parity/README.md) builds the Go relay
-# from and reads the metadata schemas of: parity/gorelay/go.mod requires
-# buildwarden at its pseudo-version, which check-pins holds to this commit.
+# from: parity/gorelay/go.mod requires buildwarden at its pseudo-version, which
+# check-pins holds to this commit. The metadata schemas are not its: they are
+# those conformance/ledger/go.mod pins.
 [parity]
 buildwarden = "480069a287922c760d3c7f17e5a5018a4edf2841"
 

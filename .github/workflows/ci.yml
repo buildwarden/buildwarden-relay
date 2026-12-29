@@ -289,7 +289,8 @@ jobs:
           retention-days: 14
 
   # The differential run against the Go relay (parity/): every record's
-  # metadata validates against buildwarden's schemas, and the two relays'
+  # metadata validates against the ledger format's schemas, as
+  # conformance/ledger/ pins them, and the two relays'
   # ledgers agree on material content.
   parity:
     runs-on: ubuntu-24.04

@@ -1,4 +1,4 @@
-//! The ledger's bytes (buildwarden's `specs/build-ledger/v1.md`), written
+//! The ledger's bytes (buildwarden-specs' `build-ledger/v1.md`), written
 //! with no I/O: each call returns the bytes to append to the ledger stream,
 //! in order, and the one writer that owns a [`Ledger`] sends them
 //! (RELAY-01).

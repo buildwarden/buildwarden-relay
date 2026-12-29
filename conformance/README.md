@@ -18,7 +18,10 @@ and the four that check a relay's release:
 | `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
 | `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | `v0.1.0-dev.1` |
 
-Each `<directory>/go.mod` requires one specification at a release and names
+The ledger format the relay writes has no suite. Its ten directories are pinned
+together, in `ledger/go.mod` (**The ledger format's pins**, below).
+
+Each other `<directory>/go.mod` requires one specification at a release and names
 its command, `bw-conformance-<directory>`, in a `tool` directive. It carries
 no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
@@ -76,9 +79,32 @@ before it opens it, and writes its one program to
 `target/conformance/bin/firecracker`, for the firecracker target; it needs
 the network the first time. On Linux on aarch64 it fetches none and says so.
 
+## The ledger format's pins
+
+`ledger/go.mod` pins the specification of the ledger format, in
+buildwarden-specs: `build-ledger`, the wire format, and one directory for each
+of its nine schemas, listed in that directory's
+[`README.md`](https://github.com/buildwarden/buildwarden-specs/blob/program/componentization/build-ledger/README.md). Each is
+versioned by itself, so the file holds ten versions, each kept there by a `tool`
+line. No suite is built from it. The parity run takes the metadata schemas from
+it ([`parity/README.md`](../parity/README.md)), and a release's manifest names
+each of the ten among the specifications the relay implements.
+
+One command moves them together. It reads the ten names from the file itself:
+
+```sh
+cd conformance/ledger && export GOWORK=off
+go get $(go list tool | sed 's/$/@<commit or version>/') && go mod tidy
+```
+
+To move some of them alone, give `go get` those: `go get
+github.com/buildwarden/buildwarden-specs/metadata-artifact@v0.2.0`. `cargo xtask
+check-pins` refuses the file when it lacks one of the ten, when it names two
+commits, and when it names a commit that `INTERIM` does not list.
+
 ## Moving a pin
 
-A module is written from nothing at a release, then tidied, with
+A suite's module is written from nothing at a release, then tidied, with
 `GOWORK=off`. For `relay-claim` at `v0.2.0`, `conformance/relay-claim/go.mod`
 becomes:
 

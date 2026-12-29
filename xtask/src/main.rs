@@ -33,8 +33,8 @@ const USAGE: &str = "usage: cargo xtask <command>
                         members, their lints and build scripts, the lock
                         file's path packages and the relay crates'
                         dependencies, the toolchain, clippy and cargo
-                        configuration, and parity/'s and bench/'s
-                        pins;
+                        configuration, and the pins of parity/, bench/ and
+                        the ledger format;
                         --online also checks the sha256 of each file of the
                         source of the appliance's kernel and of its Hyper-V
                         variant's stub by download
@@ -122,7 +122,7 @@ const USAGE: &str = "usage: cargo xtask <command>
                         its branch, or a specification pinned at a commit
   parity [build|run]    build: the static relay, the Go relay from the
                         buildwarden commit pins.toml names, the parity
-                        driver and the metadata schemas; run: the
+                        driver and the pinned metadata schemas; run: the
                         differential run of the two relays, as root; with
                         neither, both
   bench [build|run]     build: every form of the relay and the throughput

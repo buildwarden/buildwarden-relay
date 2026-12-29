@@ -21,7 +21,9 @@ use std::path::Path;
 
 use crate::Result;
 use crate::cmd::Cmd;
-use crate::conformance::{RELEASE_SUITES, SPECS, build_suite, pseudo_commit, suites};
+use crate::conformance::{
+    LEDGER, LEDGER_SPECS, RELEASE_SUITES, SPECS, build_suite, ledger_version, pseudo_commit, suites,
+};
 
 /// The manifest's file name (FORM-1).
 const MANIFEST: &str = "relay-release.json";
@@ -231,18 +233,37 @@ struct Pin {
     interim: Option<String>,
 }
 
-/// The pin of each specification, in the directories' order.
+/// The pin of each specification, in the order of their names: one for each
+/// suite's module, and the ten of the ledger format's.
 fn pins(root: &Path) -> Result<Vec<Pin>> {
     let dir = root.join("conformance");
-    suites(&dir)?
-        .iter()
-        .map(|suite| {
-            let file = dir.join(suite).join("go.mod");
-            let text = std::fs::read_to_string(&file)
-                .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-            pin(suite, &text)
-        })
-        .collect()
+    let read = |module: &str| {
+        let file = dir.join(module).join("go.mod");
+        std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))
+    };
+    let mut pins = Vec::new();
+    for suite in suites(&dir)? {
+        pins.push(pin(&suite, &read(&suite)?)?);
+    }
+    let ledger = read(LEDGER)?;
+    for name in LEDGER_SPECS {
+        pins.push(ledger_pin(name, &ledger)?);
+    }
+    // By name and then version: "/" sorts after the "-" in a longer name.
+    pins.sort_by(|a, b| a.spec.split('/').cmp(b.spec.split('/')));
+    Ok(pins)
+}
+
+/// The pin of one directory of the ledger format, in the go.mod of all ten.
+fn ledger_pin(name: &str, go_mod: &str) -> Result<Pin> {
+    let file = format!("conformance/{LEDGER}/go.mod");
+    let version = ledger_version(go_mod, name)
+        .ok_or_else(|| format!("{file} does not require {SPECS}/{name}"))?;
+    Ok(Pin {
+        spec: format!("{name}/{version}"),
+        interim: pseudo_commit(version)
+            .map(|commit| format!("{file} names {name} at commit {commit}")),
+    })
 }
 
 fn pin(suite: &str, go_mod: &str) -> Result<Pin> {
@@ -936,15 +957,26 @@ require (
         }
     }
 
-    /// The fixture's one pin module.
+    /// The fixture's one pin module of a suite, and its pins of the ledger's
+    /// format.
     const PIN: &str = "conformance/relay-claim/go.mod";
+    const LEDGER_PINS: &str = "conformance/ledger/go.mod";
+
+    /// The ledger format's pins, all at `version`.
+    fn ledger_pins(version: &str) -> String {
+        LEDGER_SPECS
+            .map(|name| format!("require {SPECS}/{name} {version}\n"))
+            .concat()
+    }
 
     /// A git repository as the workflow checks one out: `origin/main` and
     /// `origin/program/componentization` each have a commit the other has
     /// not, and each tag of `tags` is on the tip of the branch beside it.
-    /// Its tree holds one pin module, at a release.
+    /// Its tree holds one suite's pin module and the ledger format's, at
+    /// releases.
     fn tagged(name: &str, tags: &[(&str, &str)]) -> Dir {
-        let dir = Dir::new(name, &[(PIN, RELEASED)]);
+        let ledger = ledger_pins("v0.1.0-dev.1");
+        let dir = Dir::new(name, &[(PIN, RELEASED), (LEDGER_PINS, &ledger)]);
         // --git-dir, so that a GIT_DIR a git hook has set never sends the
         // fixture's refs and tags to the repository under test. Plumbing,
         // so that the machine's git configuration (signing, hooks) is not
@@ -1025,6 +1057,20 @@ require (
                 err.contains("names relay-claim at commit a97e5c2c083e"),
                 "{tag}: {err}"
             );
+        }
+    }
+
+    // Between the ledger format's merge and its tags its pins name a commit:
+    // no release may be made of that, and the refusal names each directory.
+    #[test]
+    fn a_tag_whose_tree_pins_the_ledger_s_format_at_a_commit_is_refused() {
+        let repo = tagged("ledger", &[("v1.0.0-dev.2", PROGRAM)]);
+        let interim = ledger_pins("v0.0.0-20261221220154-a97e5c2c083e");
+        std::fs::write(repo.0.join(LEDGER_PINS), interim).unwrap();
+        let err = check_tag(&repo.0, "v1.0.0-dev.2").unwrap_err();
+        for name in LEDGER_SPECS {
+            let want = format!("ledger/go.mod names {name} at commit a97e5c2c083e");
+            assert!(err.contains(&want), "{want}: {err}");
         }
     }
 
@@ -1582,7 +1628,8 @@ require (
     }
 
     // This repository's own pins, the manifest's `specs`: all nine
-    // specifications of a relay, of its release and of the shapes in it.
+    // specifications of a relay, of its release and of the shapes in it, and
+    // the ten directories of the ledger format it writes.
     #[test]
     fn this_repository_s_pins_are_the_specs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -1595,8 +1642,18 @@ require (
             specs,
             [
                 "bootstrap-config",
+                "build-ledger",
                 "collector-inputs",
                 "collector-outputs",
+                "environment-oci-image",
+                "environment-vm-disk-chain",
+                "metadata-artifact",
+                "metadata-environment",
+                "metadata-environment-container",
+                "metadata-http-body",
+                "metadata-http-headers",
+                "metadata-http-open",
+                "metadata-redacted",
                 "relay-claim",
                 "relay-guest-api",
                 "relay-release-forms",

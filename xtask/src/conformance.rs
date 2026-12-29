@@ -32,6 +32,7 @@ use toml::Value;
 
 use crate::Result;
 use crate::cmd::Cmd;
+use crate::parity::entries;
 use crate::pins::read_toml;
 
 pub const SPECS: &str = "github.com/buildwarden/buildwarden-specs";
@@ -45,6 +46,25 @@ pub const RELEASE_SUITES: [&str; 4] = [
     "relay-shape-linux-vm",
     "relay-shape-hyperv-vm",
     "relay-shape-oci-image",
+];
+
+/// The directory of conformance/ whose go.mod pins the ledger format's
+/// specification. It is no suite's: the format has none.
+pub const LEDGER: &str = "ledger";
+
+/// The directories of the specifications repository that specify the ledger
+/// format, each versioned by itself: the wire format, then its schemas.
+pub const LEDGER_SPECS: [&str; 10] = [
+    "build-ledger",
+    "environment-oci-image",
+    "environment-vm-disk-chain",
+    "metadata-artifact",
+    "metadata-environment",
+    "metadata-environment-container",
+    "metadata-http-body",
+    "metadata-http-headers",
+    "metadata-http-open",
+    "metadata-redacted",
 ];
 
 /// The image an `oci` target runs.
@@ -492,13 +512,14 @@ fn host_os() -> &'static str {
     }
 }
 
-/// The pin modules: every directory of conformance/ but targets/.
+/// The pin modules of the suites: every directory of conformance/ but
+/// targets/ and the ledger format's pins, which have no suite to build or run.
 pub fn suites(dir: &Path) -> Result<Vec<String>> {
     let entries =
         std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
     let mut suites: Vec<String> = entries
         .filter_map(std::result::Result::ok)
-        .filter(|e| e.path().is_dir() && e.file_name() != "targets")
+        .filter(|e| e.path().is_dir() && e.file_name() != "targets" && e.file_name() != LEDGER)
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     suites.sort();
@@ -525,7 +546,10 @@ fn targets(dir: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// An item that needs one adds it here, saying which pull request it is the
 /// head of; the commit that moves the pins to the tags takes it out again.
-const INTERIM: &[&str] = &[];
+const INTERIM: &[&str] = &[
+    // buildwarden-specs#36, the ledger format's ten directories.
+    "25ff1761548e",
+];
 
 /// What is wrong with a pin module, if anything: it must require its own
 /// specification, at a release; and it may carry no replace line.
@@ -604,6 +628,85 @@ fn pin_problem(suite: &str, go_mod: &str, listed: &[&str]) -> Option<String> {
         }
     }
     (!own).then(|| format!("does not require its specification, {SPECS}/{suite}"))
+}
+
+/// The version the ledger format's pins require the directory `name` at, if
+/// they do.
+pub fn ledger_version<'a>(go_mod: &'a str, name: &str) -> Option<&'a str> {
+    let module = format!("{SPECS}/{name}");
+    entries(go_mod).find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(module.as_str())).then(|| words.next())?
+    })
+}
+
+/// What is wrong with the ledger format's pins in this repository, if anything
+/// ([`ledger_problem`]).
+pub fn ledger_pins_problem(go_mod: &str) -> Option<String> {
+    ledger_problem(go_mod, INTERIM)
+}
+
+/// What is wrong with the go.mod that pins the ledger format's specification,
+/// if anything. It pins all ten of [`LEDGER_SPECS`], each by a `tool` line,
+/// which keeps the module there and is what the command that moves the pins
+/// reads (conformance/README.md), and a requirement. Those at a commit name one
+/// commit, of `listed`, so that the documents of the format are of one state of
+/// it. No replace line, and no other module of the specifications' repository.
+fn ledger_problem(go_mod: &str, listed: &[&str]) -> Option<String> {
+    let mut tools = Vec::new();
+    for line in entries(go_mod) {
+        if line.starts_with("replace") || line.contains("=>") {
+            return Some(format!("carries a replace line ({line})"));
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (module, tool) = match words.as_slice() {
+            ["tool", module] | [module] => (*module, true),
+            [module, _] => (*module, false),
+            _ => continue,
+        };
+        let Some(name) = module
+            .strip_prefix(SPECS)
+            .and_then(|rest| rest.strip_prefix('/'))
+        else {
+            continue;
+        };
+        if !LEDGER_SPECS.contains(&name) {
+            return Some(format!(
+                "names {module}, which is no directory of the ledger format"
+            ));
+        }
+        if tool {
+            tools.push(name);
+        }
+    }
+    let mut first: Option<&str> = None;
+    for name in LEDGER_SPECS {
+        let Some(version) = ledger_version(go_mod, name) else {
+            return Some(format!(
+                "does not require {SPECS}/{name}: it pins the ten directories of the ledger format"
+            ));
+        };
+        if !tools.contains(&name) {
+            return Some(format!(
+                "has no tool line for {SPECS}/{name}, without which `go mod tidy` drops its pin"
+            ));
+        }
+        let Some(commit) = pseudo_commit(version) else {
+            continue;
+        };
+        if !listed.contains(&commit) {
+            return Some(format!(
+                "requires {SPECS}/{name} at {version}, a commit that INTERIM does not list: pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
+            ));
+        }
+        if *first.get_or_insert(commit) != commit {
+            return Some(format!(
+                "names commits {} and {commit}: those at a commit name one",
+                first.unwrap_or_default()
+            ));
+        }
+    }
+    None
 }
 
 /// The commit of a replace line's target when the line maps a module of the
@@ -1091,7 +1194,8 @@ require (
     #[test]
     fn a_pin_module_holds_only_go_mod_and_go_sum() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
-        for suite in suites(&dir).unwrap() {
+        let ledger = LEDGER.to_owned();
+        for suite in suites(&dir).unwrap().into_iter().chain([ledger]) {
             let mut files: Vec<String> = std::fs::read_dir(dir.join(&suite))
                 .unwrap()
                 .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -1107,6 +1211,108 @@ require (
         for suite in suites(&dir).unwrap() {
             let go_mod = std::fs::read_to_string(dir.join(&suite).join("go.mod")).unwrap();
             assert_eq!(pin_problem(&suite, &go_mod, INTERIM), None, "{suite}");
+        }
+        let go_mod = std::fs::read_to_string(dir.join(LEDGER).join("go.mod")).unwrap();
+        assert_eq!(ledger_pins_problem(&go_mod), None);
+    }
+
+    /// The ledger format's pins, each at what `version` gives for its name, as
+    /// `go mod tidy` writes them.
+    fn ledger_pins(version: impl Fn(&str) -> String) -> String {
+        use std::fmt::Write as _;
+        let mut text = "module m\n\ngo 1.26.3\n\ntool (\n".to_owned();
+        for name in LEDGER_SPECS {
+            writeln!(text, "\t{SPECS}/{name}").unwrap();
+        }
+        text += ")\n\nrequire (\n";
+        for name in LEDGER_SPECS {
+            writeln!(text, "\t{SPECS}/{name} {} // indirect", version(name)).unwrap();
+        }
+        text + ")\n"
+    }
+
+    /// Releases pass, also at versions of their own, since each directory is
+    /// versioned by itself; so does one listed commit, and one beside releases.
+    #[test]
+    fn the_ledger_s_ten_pins_pass() {
+        let commit = format!("v0.0.0-20261201120000-{}", LISTED[0]);
+        for pins in [
+            ledger_pins(|_| "v0.1.0-dev.1".into()),
+            ledger_pins(|name| {
+                if name == "metadata-artifact" {
+                    "v0.2.0"
+                } else {
+                    "v0.1.0"
+                }
+                .into()
+            }),
+            ledger_pins(|_| commit.clone()),
+            ledger_pins(|name| {
+                if name == "metadata-artifact" {
+                    &commit
+                } else {
+                    "v0.1.0"
+                }
+                .into()
+            }),
+        ] {
+            assert_eq!(ledger_problem(&pins, LISTED), None, "{pins}");
+        }
+    }
+
+    #[test]
+    fn the_ledger_s_pins_refuse_a_missing_one_and_two_commits() {
+        let at = |commit: &str| format!("v0.0.0-20261201120000-{commit}");
+        let released = ledger_pins(|_| "v0.1.0".into());
+        let own = format!("\t{SPECS}/metadata-http-open");
+        for (pins, want) in [
+            // Each of the two lines of one of the ten, and both.
+            (
+                released.replace(&format!("{own} v0.1.0 // indirect\n"), ""),
+                "does not require",
+            ),
+            (
+                released.replace(&format!("{own}\n"), ""),
+                "has no tool line",
+            ),
+            (
+                released
+                    .replace(&format!("{own} v0.1.0 // indirect\n"), "")
+                    .replace(&format!("{own}\n"), ""),
+                "does not require",
+            ),
+            (
+                ledger_pins(|name| at(LISTED[usize::from(name == "metadata-http-open")])),
+                "names commits 6bffa3e02f69 and a97e5c2c083e",
+            ),
+            (
+                ledger_pins(|_| at("abcdef012345")),
+                "a commit that INTERIM does not list",
+            ),
+            (
+                format!("{released}\nreplace {SPECS}/build-ledger => ../specs/build-ledger\n"),
+                "a replace line",
+            ),
+            (
+                format!("{released}\nrequire {SPECS}/conformance v0.1.0\n"),
+                "no directory of the ledger format",
+            ),
+        ] {
+            let problem = ledger_problem(&pins, LISTED).unwrap();
+            assert!(problem.contains(want), "{want}: {problem}");
+        }
+    }
+
+    /// The ledger format has no suite: its pins are no pin module that is
+    /// built, run, or held to the harness, and `targets` is none either.
+    #[test]
+    fn no_suite_is_built_from_the_ledger_s_pins() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance");
+        assert!(dir.join(LEDGER).join("go.mod").exists());
+        let suites = suites(&dir).unwrap();
+        assert!(suites.contains(&"relay-claim".to_owned()));
+        for no_suite in LEDGER_SPECS.iter().chain(&[LEDGER, "targets"]) {
+            assert!(!suites.contains(&(*no_suite).to_owned()), "{no_suite}");
         }
     }
 

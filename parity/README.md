@@ -6,8 +6,9 @@ names, and the two ledgers to each other on what is material to what a build pro
 
 | Path | What |
 |---|---|
-| `gorelay/` | A Go module that requires `github.com/buildwarden/buildwarden` at the pseudo-version of the commit `pins.toml` names under `[parity]`. The Go relay is built from it (`cmd/relay`, `CGO_ENABLED=0`), and its `specs/` holds the metadata schemas. |
+| `gorelay/` | A Go module that requires `github.com/buildwarden/buildwarden` at the pseudo-version of the commit `pins.toml` names under `[parity]`. The Go relay is built from it (`cmd/relay`, `CGO_ENABLED=0`). |
 | `driver/` | The driver, `parity`: a Go module that requires the conformance harness at the version the pins of the five suites that run against a relay, in `conformance/`, require. `compare.go` lists what is compared and what is not, and why. |
+| `../conformance/ledger/` | The pins of the ledger format's specification ([`conformance/README.md`](../conformance/README.md)), which the metadata schemas are taken from. |
 | `targets/` | The two relays as the harness launches them: `go-vm.toml` and `rust-vm.toml`. |
 
 `cargo xtask check-pins` holds `gorelay/go.mod`'s pseudo-version to the full
@@ -25,7 +26,7 @@ sudo env "PATH=$PATH" target/debug/xtask parity run
 
 `build`, as yourself, stages the static relay as `conformance build` does,
 builds the Go relay to `target/parity/relay-go`, vets, tests and builds the
-driver to `target/parity/bin/parity`, and copies the schemas to
+driver to `target/parity/bin/parity`, and copies the pinned schemas to
 `target/parity/specs`. `run` needs root, for the harness's network
 namespaces, and has no cargo, rustup or Go build in it. CI's `parity` job runs
 both on every pull request.
