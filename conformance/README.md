@@ -8,15 +8,15 @@ and the four that check a relay's release:
 
 | Directory | Specification | Pinned at |
 |---|---|---|
-| `relay-claim/` | the relay's claim | `v0.2.0-dev.6` |
-| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.5` |
-| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.6` |
-| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.5` |
-| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.5` |
-| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.6` |
-| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.3` |
-| `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.1` |
-| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | `v0.1.0-dev.1` |
+| `relay-claim/` | the relay's claim | `v0.2.0-dev.7` |
+| `relay-guest-api/` | the relay guest API | `v0.2.0-dev.6` |
+| `collector-outputs/` | the collector protocol, outputs | `v0.2.0-dev.7` |
+| `collector-inputs/` | the collector protocol, inputs | `v0.2.0-dev.6` |
+| `bootstrap-config/` | the bootstrap configuration | `v0.2.0-dev.6` |
+| `relay-release-forms/` | the relay's release forms | `v0.1.0-dev.7` |
+| `relay-shape-linux-vm/` | the shape `linux-vm/v1` of a release, the appliance | `v0.1.0-dev.4` |
+| `relay-shape-hyperv-vm/` | the shape `hyperv-vm/v1` of a release, the appliance's Hyper-V variant | `v0.1.0-dev.2` |
+| `relay-shape-oci-image/` | the shape `oci-image/v1` of a release, the image | `v0.1.0-dev.2` |
 
 The ledger format the relay writes has no suite. Its ten directories are pinned
 together, in `ledger/go.mod` (**The ledger format's pins**, below).
@@ -27,11 +27,11 @@ no `replace` line and never names a commit: `cargo xtask conformance` fails
 on either, with one exception, below.
 
 The five of a relay require the harness, buildwarden-specs' `conformance`, at
-`v0.3.0-dev.8`, and so do `parity/driver` and `bench`: `cargo xtask
+`v0.3.0-dev.11`, and so do `parity/driver` and `bench`: `cargo xtask
 check-pins` holds those two to the harness that the five of a relay require.
-The four of a release require it at `v0.3.0-dev.8`, but
-`relay-shape-oci-image/` at `v0.3.0-dev.9`: they may each require another
-version, since they run on a release's files and beside no other.
+The four of a release require it at `v0.3.0-dev.11` too, but they may each
+require another version, since they run on a release's files and beside no
+other.
 
 **While no tag is made for an item's specifications** (Jeff's relaxed
 pinning, 2026-12-11), its pins may name the head commit of the

@@ -197,7 +197,7 @@ of the two architectures:
 ```sh
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
   --sysctl net.ipv4.ip_unprivileged_port_start=53 --network <the build network> \
-  --env WARDEN_CLAIM_TOKEN ghcr.io/buildwarden/relay:v1.0.0-dev.1 \
+  --env WARDEN_CLAIM_TOKEN ghcr.io/buildwarden/relay:v1.0.0-dev.2 \
   --mode=container --claim-addr=<address>:8301 --build-if=eth0
 ```
 
