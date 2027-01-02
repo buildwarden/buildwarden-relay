@@ -619,7 +619,7 @@ fn pin_problem(suite: &str, go_mod: &str, listed: &[&str]) -> Option<String> {
                 && let Some(problem) = one_commit(commit)
             {
                 return Some(format!(
-                    "requires {module} at {version}, a commit ({problem}): pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
+                    "requires {module} at {version}, a commit ({problem}): pin a release (vX.Y.Z, or a pre-release, -dev.N or -rc.N)"
                 ));
             }
         }
@@ -693,7 +693,7 @@ fn ledger_problem(go_mod: &str, listed: &[&str]) -> Option<String> {
         };
         if !listed.contains(&commit) {
             return Some(format!(
-                "requires {SPECS}/{name} at {version}, a commit that INTERIM does not list: pin a release (vX.Y.Z, or -dev.N or -rc.N on a program trunk)"
+                "requires {SPECS}/{name} at {version}, a commit that INTERIM does not list: pin a release (vX.Y.Z, or a pre-release, -dev.N or -rc.N)"
             ));
         }
         if *first.get_or_insert(commit) != commit {

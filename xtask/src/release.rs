@@ -28,9 +28,8 @@ use crate::conformance::{
 /// The manifest's file name (FORM-1).
 const MANIFEST: &str = "relay-release.json";
 
-/// The branch a release is tagged on, and the one a pre-release is.
+/// The branch every tag that makes a release is on, a pre-release's too.
 const MAIN: &str = "main";
-const PROGRAM: &str = "program/componentization";
 
 /// A platform the relay is released for, and the modes its binary runs.
 struct Platform {
@@ -140,33 +139,32 @@ fn check_version(version: String) -> Result<String> {
     Ok(version)
 }
 
-/// The version a tag releases and the branch its commit must be on:
-/// `vX.Y.Z-dev.N` and `vX.Y.Z-rc.N`, N from 1, are pre-releases on the
-/// program trunk, and `vX.Y.Z` is a release on main. X is 1 or more: the
-/// image's tag is the release's own, and the v0 tags of
-/// ghcr.io/buildwarden/relay are the Go relay's.
-fn parse_tag(tag: &str) -> Result<(&str, &'static str)> {
-    let (version, branch) = parse_form(tag)?;
+/// The version a tag releases: `vX.Y.Z-dev.N` and `vX.Y.Z-rc.N`, N from 1,
+/// are pre-releases, and `vX.Y.Z` is a release. X is 1 or more: the image's
+/// tag is the release's own, and the v0 tags of ghcr.io/buildwarden/relay
+/// are the Go relay's.
+fn parse_tag(tag: &str) -> Result<&str> {
+    let version = parse_form(tag)?;
     if version.starts_with("0.") {
         return Err(format!(
             "the tag {tag} makes no release: the relay's versions start at v1.0.0, and the v0 tags of {PACKAGE} are the Go relay's"
         ));
     }
-    Ok((version, branch))
+    Ok(version)
 }
 
 /// The package this project's releases push their image to, named in the
 /// refusal of a v0 tag. `release manifest` names it only when `-image` does.
 const PACKAGE: &str = "ghcr.io/buildwarden/relay";
 
-/// The version and branch of a tag of the release's form, of any version.
-fn parse_form(tag: &str) -> Result<(&str, &'static str)> {
+/// The version of a tag of the release's form, of any version.
+fn parse_form(tag: &str) -> Result<&str> {
     let number = |s: &str| {
         !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) && (s == "0" || !s.starts_with('0'))
     };
     let parsed = tag.strip_prefix('v').and_then(|version| {
-        let (release, branch) = match version.split_once('-') {
-            None => (version, MAIN),
+        let release = match version.split_once('-') {
+            None => version,
             Some((release, suffix)) => {
                 let n = suffix
                     .strip_prefix("dev.")
@@ -174,24 +172,24 @@ fn parse_form(tag: &str) -> Result<(&str, &'static str)> {
                 if !number(n) || n == "0" {
                     return None;
                 }
-                (release, PROGRAM)
+                release
             }
         };
         let parts: Vec<&str> = release.split('.').collect();
-        (parts.len() == 3 && parts.iter().all(|p| number(p))).then_some((version, branch))
+        (parts.len() == 3 && parts.iter().all(|p| number(p))).then_some(version)
     });
     parsed.ok_or_else(|| {
-        format!("the tag {tag} makes no release: a release is vX.Y.Z on {MAIN}, and a pre-release vX.Y.Z-dev.N or vX.Y.Z-rc.N, N from 1, on {PROGRAM}")
+        format!("the tag {tag} makes no release: a release is vX.Y.Z, and a pre-release vX.Y.Z-dev.N or vX.Y.Z-rc.N, N from 1, each on {MAIN}")
     })
 }
 
 /// Refuses a tag that may not make a release: one of another form, one
-/// whose commit is not on its branch, and one whose tree pins a
-/// specification at a commit, since a release names released specifications.
+/// whose commit is not on main, and one whose tree pins a specification at a
+/// commit, since a release names released specifications.
 pub fn check_tag(root: &Path, tag: &str) -> Result {
-    let (version, branch) = parse_tag(tag)?;
+    let version = parse_tag(tag)?;
     let commit = format!("refs/tags/{tag}^{{commit}}");
-    let on = format!("refs/remotes/origin/{branch}");
+    let on = format!("refs/remotes/origin/{MAIN}");
     // Exit 1 says it is not an ancestor; any other failure says why itself.
     let ancestor = Cmd::new("git", root)
         .args(["merge-base", "--is-ancestor", &commit, &on])
@@ -200,12 +198,12 @@ pub fn check_tag(root: &Path, tag: &str) -> Result {
         Some(0) => {}
         Some(1) => {
             return Err(format!(
-                "the tag {tag} is not on {branch}: tag a commit of it"
+                "the tag {tag} is not on {MAIN}: tag a commit of it"
             ));
         }
         _ => {
             return Err(format!(
-                "cannot tell whether the tag {tag} is on {branch}: {}",
+                "cannot tell whether the tag {tag} is on {MAIN}: {}",
                 String::from_utf8_lossy(&ancestor.stderr).trim()
             ));
         }
@@ -219,7 +217,7 @@ pub fn check_tag(root: &Path, tag: &str) -> Result {
         ));
     }
     println!(
-        "release: {tag} is version {version}, on {branch}, with every specification at a release"
+        "release: {tag} is version {version}, on {MAIN}, with every specification at a release"
     );
     Ok(())
 }
@@ -832,14 +830,14 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn a_tags_form_gives_its_version_and_branch() {
-        for (tag, version, branch) in [
-            ("v1.0.0-dev.1", "1.0.0-dev.1", PROGRAM),
-            ("v1.20.3-rc.10", "1.20.3-rc.10", PROGRAM),
-            ("v1.0.0", "1.0.0", MAIN),
-            ("v10.0.0", "10.0.0", MAIN),
+    fn a_tags_form_gives_its_version() {
+        for (tag, version) in [
+            ("v1.0.0-dev.1", "1.0.0-dev.1"),
+            ("v1.20.3-rc.10", "1.20.3-rc.10"),
+            ("v1.0.0", "1.0.0"),
+            ("v10.0.0", "10.0.0"),
         ] {
-            assert_eq!(parse_tag(tag), Ok((version, branch)), "{tag}");
+            assert_eq!(parse_tag(tag), Ok(version), "{tag}");
         }
         // The forms are as before, and a v0 version is refused for the
         // package's tags of the Go relay, which an image would take.
@@ -957,6 +955,9 @@ require (
         }
     }
 
+    /// A branch of the fixture's that makes no release.
+    const OTHER: &str = "program/other";
+
     /// The fixture's one pin module of a suite, and its pins of the ledger's
     /// format.
     const PIN: &str = "conformance/relay-claim/go.mod";
@@ -970,8 +971,8 @@ require (
     }
 
     /// A git repository as the workflow checks one out: `origin/main` and
-    /// `origin/program/componentization` each have a commit the other has
-    /// not, and each tag of `tags` is on the tip of the branch beside it.
+    /// another branch, [`OTHER`], each have a commit the other has not, and
+    /// each tag of `tags` is on the tip of the branch beside it.
     /// Its tree holds one suite's pin module and the ledger format's, at
     /// releases.
     fn tagged(name: &str, tags: &[(&str, &str)]) -> Dir {
@@ -995,7 +996,7 @@ require (
         // Of an empty standard input: the empty tree.
         let tree = git(&["mktree"]);
         let base = git(&["commit-tree", &tree, "-m", "base"]);
-        for branch in [MAIN, PROGRAM] {
+        for branch in [MAIN, OTHER] {
             let tip = git(&["commit-tree", &tree, "-p", &base, "-m", branch]);
             git(&["update-ref", &format!("refs/remotes/origin/{branch}"), &tip]);
             for (tag, _) in tags.iter().filter(|(_, on)| *on == branch) {
@@ -1006,36 +1007,38 @@ require (
     }
 
     // The next three hold check_tag itself, at v1 versions since a v0 one is
-    // refused by its form now: their intent, a tag's branch and pins, is the
-    // same at any version that makes a release, which only a real tag runs: the
-    // dry run skips it, so without them the first sign of a refusal lost
-    // would be a release published that should not be.
+    // refused by its form now: their intent, that a tag is on the branch its
+    // kind is made on and its pins are released, is the same at any version
+    // that makes a release, which only a real tag runs: the dry run skips it,
+    // so without them the first sign of a refusal lost would be a release
+    // published that should not be.
     #[test]
-    fn a_tag_on_its_branch_with_released_pins_is_accepted() {
-        let repo = tagged("accepted", &[("v1.0.0-dev.2", PROGRAM), ("v1.0.0", MAIN)]);
+    fn a_tag_on_main_with_released_pins_is_accepted() {
+        let repo = tagged("accepted", &[("v1.0.0-dev.2", MAIN), ("v1.0.0", MAIN)]);
         assert_eq!(check_tag(&repo.0, "v1.0.0-dev.2"), Ok(()));
         assert_eq!(check_tag(&repo.0, "v1.0.0"), Ok(()));
     }
 
     #[test]
-    fn a_tag_of_another_form_or_off_its_branch_is_refused() {
+    fn a_tag_of_another_form_or_off_main_is_refused() {
         let repo = tagged(
             "refused",
             &[
-                // Each on a branch that makes releases: only its form is
-                // wrong.
-                ("v1.0.0-beta.1", PROGRAM),
+                // On main, which makes releases: only its form is wrong.
+                ("v1.0.0-beta.1", MAIN),
                 ("v1.0", MAIN),
-                ("v1.0.0-dev.2", MAIN),
-                ("v1.0.0-rc.1", MAIN),
-                ("v1.0.0", PROGRAM),
+                // Of a release's form, off the branch its kind is made on:
+                // a pre-release's is main now, as a release's always was.
+                ("v1.0.0-dev.2", OTHER),
+                ("v1.0.0-rc.1", OTHER),
+                ("v1.0.0", OTHER),
             ],
         );
         for (tag, why) in [
             ("v1.0.0-beta.1", "makes no release"),
             ("v1.0", "makes no release"),
-            ("v1.0.0-dev.2", "is not on program/componentization"),
-            ("v1.0.0-rc.1", "is not on program/componentization"),
+            ("v1.0.0-dev.2", "is not on main"),
+            ("v1.0.0-rc.1", "is not on main"),
             ("v1.0.0", "is not on main"),
             // No such tag: git cannot answer, which is not a yes.
             ("v1.1.0", "cannot tell whether"),
@@ -1047,7 +1050,7 @@ require (
 
     #[test]
     fn a_tag_whose_tree_pins_a_commit_is_refused() {
-        let repo = tagged("interim", &[("v1.0.0-dev.2", PROGRAM), ("v1.0.0", MAIN)]);
+        let repo = tagged("interim", &[("v1.0.0-dev.2", MAIN), ("v1.0.0", MAIN)]);
         let commit = "v0.2.0-dev.1.0.20261221220154-a97e5c2c083e";
         let interim = RELEASED.replace("v0.2.0-dev.2", commit);
         std::fs::write(repo.0.join(PIN), interim).unwrap();
@@ -1064,7 +1067,7 @@ require (
     // no release may be made of that, and the refusal names each directory.
     #[test]
     fn a_tag_whose_tree_pins_the_ledger_s_format_at_a_commit_is_refused() {
-        let repo = tagged("ledger", &[("v1.0.0-dev.2", PROGRAM)]);
+        let repo = tagged("ledger", &[("v1.0.0-dev.2", MAIN)]);
         let interim = ledger_pins("v0.0.0-20261221220154-a97e5c2c083e");
         std::fs::write(repo.0.join(LEDGER_PINS), interim).unwrap();
         let err = check_tag(&repo.0, "v1.0.0-dev.2").unwrap_err();

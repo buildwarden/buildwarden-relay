@@ -36,7 +36,7 @@ buildwarden-specs' `relay-release-forms`. The images' kernel is Alpine's, under
 GPLv2, and the disk's boot stub is systemd's, under the LGPL: a release's notes
 say where the source of each is, and offer it. A release's base location is
 `https://github.com/buildwarden/buildwarden-relay/releases/download/<tag>/`.
-Until the program lands in `main`, each is a pre-release.
+Until 1.0.0, each is a pre-release.
 [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing", says how one is made, and how
 to make one of your own build.
 

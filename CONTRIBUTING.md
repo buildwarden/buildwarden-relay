@@ -300,8 +300,7 @@ date with the REST update-branch call. When CI ends on one,
 the pull request's files through the API, and merges it at the head it
 checked with the ruleset's merge method when CI is green and the update is
 simple; otherwise it labels it `needs-review` with the reasons. Until the
-program reaches `main`, the pins move by hand, in a pull request like any
-other.
+setup below is made, the pins move by hand, in a pull request like any other.
 
 Setup, once, by a repository admin: create a GitHub App with contents and
 pull requests write on this repository only, and install it; create the
@@ -319,7 +318,7 @@ A tag makes a release, and only a maintainer pushes one, one to a push:
 
 | Tag | On | Published as |
 |---|---|---|
-| `vX.Y.Z-dev.N`, `vX.Y.Z-rc.N`, N from 1 | `program/componentization` | a GitHub pre-release, never marked latest |
+| `vX.Y.Z-dev.N`, `vX.Y.Z-rc.N`, N from 1 | `main` | a GitHub pre-release, never marked latest |
 | `vX.Y.Z` | `main` | a release |
 
 The relay's versions start at 1.0.0: its first pre-release of that line is
@@ -524,13 +523,12 @@ exception, it needs a design change first, so open an issue to discuss it.
 
 ## Pull requests
 
-Work on the relay goes to the program trunk, `program/componentization`,
-until BuildWarden's componentization program lands in `main`:
+Work on the relay goes to the trunk, `main`:
 
-1. Branch from `program/componentization`.
+1. Branch from `main`.
 2. Keep the change focused, with its tests, and run `cargo xtask gate`.
-3. Open a pull request into `program/componentization`. The required check is
-   `ci-ok`, which passes when every CI job succeeded.
+3. Open a pull request into `main`. The required check is `ci-ok`, which
+   passes when every CI job succeeded.
 4. A maintainer reviews and merges it; the trunk moves only by merged pull
    requests.
 

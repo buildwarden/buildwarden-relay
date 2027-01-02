@@ -21,7 +21,7 @@ network path. The appliance is a Linux VM image whose one service is `relay`.
 | The appliance: its init, its firewall in nft's words, the kernel modules it loads, the offers of the source of its kernel and of its Hyper-V variant's boot stub | [`appliance/`](appliance/); `cargo xtask appliance` |
 | The relay | [`crates/relay`](crates/relay): one crate, the library and the binary `relay`; its sockets are in `src/unix` alone |
 | The relay's rules, RELAY-, and the check that holds each | [`docs/rules.md`](docs/rules.md) |
-| The ledger format the relay writes, its metadata schemas and their rule, RELAY-05 | [`build-ledger/README.md`](https://github.com/buildwarden/buildwarden-specs/blob/program/componentization/build-ledger/README.md) of `buildwarden/buildwarden-specs`, at the versions [`conformance/ledger/go.mod`](conformance/ledger/go.mod) pins |
+| The ledger format the relay writes, its metadata schemas and their rule, RELAY-05 | [`build-ledger/README.md`](https://github.com/buildwarden/buildwarden-specs/blob/main/build-ledger/README.md) of `buildwarden/buildwarden-specs`, at the versions [`conformance/ledger/go.mod`](conformance/ledger/go.mod) pins |
 | The GLOBAL- rules, until M6 moves them here | [`buildwarden/buildwarden`](https://github.com/buildwarden/buildwarden), `docs/development/global.md` |
 | The seam specifications the relay is held to, and the conformance hook | [`buildwarden/buildwarden-specs`](https://github.com/buildwarden/buildwarden-specs); [`conformance/README.md`](conformance/README.md) |
 | How a release is made: the tag, `release.yml`, `cargo xtask release` | [`CONTRIBUTING.md`](CONTRIBUTING.md), "Releasing" |
@@ -33,9 +33,8 @@ network path. The appliance is a Linux VM image whose one service is `relay`.
 
 ## Working here
 
-- `program/componentization` is the program trunk. It moves only by merged
-  pull requests: no agent pushes to it, force-pushes it or deletes it, and
-  the same holds for `main`.
+- `main` is the trunk. It moves only by merged pull requests: no agent pushes
+  to it, force-pushes it or deletes it.
 - Before pushing: `cargo xtask gate`. It stops at the first failure and names
   the step; a tool it lacks is a failure that names the install command.
 - A change to what enforces an invariant (`crates/`, `xtask/`, the manifests

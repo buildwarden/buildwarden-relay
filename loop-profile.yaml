@@ -2,7 +2,7 @@
 # buildwarden/buildwarden-ai-workflow at this trunk, once its config.yaml names
 # this file. The fast gate is `cargo xtask gate`, which CI's gate job runs too.
 version: 1
-trunk: program/componentization
+trunk: main
 fast_gate:
   - [cargo, xtask, gate]
 toolchain_check: [cargo, --version]

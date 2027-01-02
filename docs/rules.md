@@ -4,14 +4,14 @@ The rules the relay is held to, each with the check that holds it here. They
 came from buildwarden's `docs/development/relay.md` and keep their numbers and
 their meaning. RELAY-05, the versioned documents of the ledger's format and its
 metadata schemas, is not here: it is with those documents, in buildwarden-specs
-([`build-ledger/README.md`](https://github.com/buildwarden/buildwarden-specs/blob/program/componentization/build-ledger/README.md)).
+([`build-ledger/README.md`](https://github.com/buildwarden/buildwarden-specs/blob/main/build-ledger/README.md)).
 [`conformance/README.md`](../conformance/README.md) says which version of each
 the relay is held to.
 
 The relay is on the path of every byte of build traffic, so any change to it is
 a change to a security boundary (GLOBAL-06). The rules named GLOBAL- are
 buildwarden's
-[`global.md`](https://github.com/buildwarden/buildwarden/blob/program/componentization/docs/development/global.md).
+[`global.md`](https://github.com/buildwarden/buildwarden/blob/main/docs/development/global.md).
 
 A MUST is a hard requirement; a MUST-review also needs a person's sign-off,
 because no check can judge it whole; a SHOULD is a strong recommendation.
@@ -127,7 +127,7 @@ variant on a relay seed.
   (`--mode`, `--build-if`) is how it is started, and no setting of a build.
 
 BOOT-06, in buildwarden's
-[`bootstrap.md`](https://github.com/buildwarden/buildwarden/blob/program/componentization/docs/development/bootstrap.md),
+[`bootstrap.md`](https://github.com/buildwarden/buildwarden/blob/main/docs/development/bootstrap.md),
 is the other half: no image or boot asset carries the launch values, which come
 for each build.
 

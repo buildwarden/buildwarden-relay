@@ -8,8 +8,8 @@ name: release
 # against relay-release-forms, relay-shape-linux-vm, relay-shape-hyperv-vm and
 # relay-shape-oci-image, pushes the images to ghcr.io/buildwarden/relay under
 # the release's own tag, and publishes it.
-# vX.Y.Z-dev.N and vX.Y.Z-rc.N, on program/componentization, are pre-releases;
-# vX.Y.Z, on main, is a release; any other tag fails before anything is built.
+# vX.Y.Z-dev.N and vX.Y.Z-rc.N are pre-releases and vX.Y.Z is a release, each
+# on main; any other tag fails before anything is built.
 #
 # On a pull request labelled `release` it is a dry run: everything but the
 # tag's checks and the publish job, with the version `dev`.

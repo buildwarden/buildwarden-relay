@@ -84,7 +84,7 @@ the network the first time. On Linux on aarch64 it fetches none and says so.
 `ledger/go.mod` pins the specification of the ledger format, in
 buildwarden-specs: `build-ledger`, the wire format, and one directory for each
 of its nine schemas, listed in that directory's
-[`README.md`](https://github.com/buildwarden/buildwarden-specs/blob/program/componentization/build-ledger/README.md). Each is
+[`README.md`](https://github.com/buildwarden/buildwarden-specs/blob/main/build-ledger/README.md). Each is
 versioned by itself, so the file holds ten versions, each kept there by a `tool`
 line. No suite is built from it. The parity run takes the metadata schemas from
 it ([`parity/README.md`](../parity/README.md)), and a release's manifest names

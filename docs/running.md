@@ -249,7 +249,7 @@ binary in it, as the shape `linux-vm/v1`: `linux-vm_<arch>_kernel`,
 `linux-vm_<arch>_initramfs` and `linux-vm_<arch>_contents.json`, which are
 `vmlinuz`, `initramfs` and `manifest.json` below, `<arch>` being `amd64` or
 `arm64`. What a launcher gives the image and may rely on is buildwarden-specs'
-[`relay-shape-linux-vm`](https://github.com/buildwarden/buildwarden-specs/tree/program/componentization/relay-shape-linux-vm);
+[`relay-shape-linux-vm`](https://github.com/buildwarden/buildwarden-specs/tree/main/relay-shape-linux-vm);
 this page says how this image does it.
 
 **`manifest.json`** says what the two files are. Every key is always there.
@@ -415,7 +415,7 @@ with the release's own amd64 binary in it, as a shape of its own,
 `hyperv-vm/v1`: `hyperv-vm_amd64_disk.vhdx` and `hyperv-vm_amd64_contents.json`
 are `appliance.vhdx` and `manifest.json` above. What a launcher gives the
 image and may rely on is buildwarden-specs'
-[`relay-shape-hyperv-vm`](https://github.com/buildwarden/buildwarden-specs/tree/program/componentization/relay-shape-hyperv-vm);
+[`relay-shape-hyperv-vm`](https://github.com/buildwarden/buildwarden-specs/tree/main/relay-shape-hyperv-vm);
 this page says how this image does it. A generation 2 VM can power off, and
 the variant ends as "How the VM ends" says.
 
