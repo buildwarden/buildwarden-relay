@@ -1,0 +1,56 @@
+# The relay's workspace. crates/relay is the relay, the binary and its logic;
+# appliance/init is the first process of the relay's VM image; xtask runs the
+# gate; lint-fixtures holds one case per forbidden thing, which the gate
+# requires to fail.
+# docs/invariants.md says what each lint and ban below enforces.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/relay",
+    "appliance/init",
+    "xtask",
+    "lint-fixtures",
+]
+# spike/ is the VZ spike (M0), cited by path; lint-fixtures' forbid, deny and
+# pins cases are workspaces of their own, which xtask runs one by one.
+exclude = ["spike", "lint-fixtures/forbid", "lint-fixtures/deny", "lint-fixtures/pins"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/buildwarden/buildwarden-relay"
+publish = false
+
+# The one lint table: every member inherits it, and `cargo xtask check-pins`
+# fails when `unsafe_code` or one of the eight clippy lints below the groups
+# is anything but "forbid" here, or when a member has a table of its own. At
+# "forbid" an `allow` of one, however it is written or generated, is error
+# E0453. The groups are held by `-D warnings`, and their suppression by the
+# source scan (docs/invariants.md, "No suppression").
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+disallowed_types = "forbid"
+disallowed_methods = "forbid"
+unwrap_used = "forbid"
+expect_used = "forbid"
+panic = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"
+
+# The appliance's init (`cargo xtask appliance build`), small: it does a few
+# hundred things once. The relay in the image is a release build, the same
+# file a release publishes.
+[profile.init]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

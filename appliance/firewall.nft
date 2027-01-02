@@ -1,0 +1,44 @@
+# The appliance's firewall in nft's own words, with eth0 the build link and
+# eth1 the upstream link. The image has no nft: its init sends these rules to
+# the kernel itself (init/src/firewall.rs), as one transaction, and `cargo
+# xtask appliance check-firewall` holds the init to this file by comparing
+# what the kernel makes of each. A change here is a change there.
+#
+# IPv6 needs no rule: the init turns it off before a link is up.
+table ip relay {
+	# Nothing is forwarded for the build but what belongs to a connection
+	# that is there already.
+	chain forward {
+		type filter hook forward priority 0; policy drop;
+		ct state established,related accept
+	}
+
+	# What the build sends to any address on these ports comes to the relay.
+	chain prerouting {
+		type nat hook prerouting priority -100; policy accept;
+		iifname "eth0" tcp dport 80 redirect
+		iifname "eth0" tcp dport 443 redirect
+		iifname "eth0" udp dport 53 redirect
+		iifname "eth0" tcp dport 53 redirect
+	}
+
+	chain input {
+		type filter hook input priority 0; policy accept;
+		# The build may reach the control plane, never the claim port.
+		iifname "eth0" tcp dport 8300 accept
+		iifname "eth0" tcp dport 8301 drop
+		iifname "eth0" meta l4proto icmp drop
+		# The upstream side reaches the claim port and nothing else, but
+		# for the replies to the relay's own connections and their ICMP
+		# errors: every relay VM of a host may share one upstream network,
+		# and the relay's services are the build's alone (GUEST-57).
+		iifname "eth1" ct state established,related accept
+		iifname "eth1" tcp dport 8301 ct state new accept
+		iifname "eth1" drop
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority 100; policy accept;
+		oifname "eth1" masquerade
+	}
+}

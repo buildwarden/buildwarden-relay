@@ -1,0 +1,9 @@
+# The host toolchain: every cargo command run here uses it. pins.toml names the
+# same channel, and `cargo xtask check-pins` fails when the two differ.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+# The relay as the conformance targets run it: static, for each Linux host.
+# And a Mac, which no relay is built for: `cargo xtask gate` checks that xtask,
+# which tests the relay's image there, still compiles for one.
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-apple-darwin"]

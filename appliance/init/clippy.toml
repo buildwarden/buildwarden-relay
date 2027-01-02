@@ -1,0 +1,8 @@
+# The init of the relay's VM: it reads files, loads modules and starts the
+# relay, so the root clippy.toml's filesystem and process bans, the relay's,
+# do not apply here (docs/invariants.md, "The appliance's init").
+
+# As in the root clippy.toml: the panicking lints do not apply to tests.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

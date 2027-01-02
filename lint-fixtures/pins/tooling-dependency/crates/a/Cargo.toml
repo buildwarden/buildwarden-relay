@@ -1,0 +1,12 @@
+[package]
+name = "a"
+version = "0.0.0"
+edition = "2024"
+publish.workspace = true
+
+[dependencies]
+xtask = { path = "../../xtask" }
+lint-fixtures = { path = "../../lint-fixtures" }
+
+[lints]
+workspace = true

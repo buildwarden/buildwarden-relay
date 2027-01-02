@@ -1,0 +1,56 @@
+[package]
+name = "relay"
+description = "The relay: its logic, and the binary `relay`, which serves it on Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The tunnel's HTTP/2 client, with the types it takes.
+bytes = { version = "1.12.2", default-features = false, features = ["std"] }
+h2 = { version = "0.4.21", default-features = false }
+http = { version = "1.6.0", default-features = false, features = ["std"] }
+# The four hashes of a ledger hash block, and the ledger's ed25519-sha512
+# signature (build-ledger v1); pure Rust, one digest version for all.
+blake2 = { version = "0.11.0", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# The authority's RSA 2048 key and signatures, its leaves' ECDSA P-256 keys,
+# and serial numbers' randomness; pure Rust.
+graviola = { version = "0.4.6", default-features = false }
+httparse = { version = "1.10.1", default-features = false }
+md-5 = { version = "0.11.0", default-features = false }
+# TLS on both sides, at least 0.23.46 (RUSTSEC-2026-0349), with no
+# built-in provider: rustls-graviola's, pure Rust.
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = { version = "0.4.6", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
+# The runtime the relay's tasks run on, on every system: no `net`, which
+# Linux's entry adds below, and no `fs` or `process` (deny.toml).
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util"] }
+# TLS over the runtime's streams, on both sides: rustls as above, with no
+# provider of its own.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["tls12"] }
+
+# Linux alone: elsewhere the binary refuses to run.
+[target.'cfg(target_os = "linux")'.dependencies]
+# The sockets, on a multi-threaded runtime.
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net"] }
+# An interface's addresses (container mode, CLAIM-54), RLIMIT_CORE, SIGTERM
+# and SIGINT waited for on a thread of their own (tokio's `signal` would
+# bring a second windows-sys), and the lease's socket bound to its
+# interface.
+nix = { version = "0.32.0", default-features = false, features = ["net", "resource", "signal", "socket"] }
+# vm mode's build interface: its addresses and routes over route netlink.
+netlink-packet-route = { version = "0.34.0", default-features = false }
+netlink-packet-core = { version = "0.9.0", default-features = false }
+netlink-sys = { version = "0.9.0", default-features = false }
+
+[dev-dependencies]
+# Tests build their runtime by hand, with time paused.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "io-util", "test-util"] }

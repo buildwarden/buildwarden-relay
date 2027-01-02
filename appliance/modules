@@ -1,0 +1,17 @@
+# The kernel modules the init loads, one to a line. `cargo xtask appliance
+# build` adds the modules each one needs and writes the order they are loaded
+# in. A name the kernel builds in needs no file; one it has in neither way
+# fails the build.
+
+# The links: virtio-net-pci NICs.
+virtio_net
+# The guest's entropy, for the relay's keys at its first claim.
+virtio_rng
+
+# The firewall (firewall.nft): the tables and chains, conntrack's state,
+# REDIRECT, MASQUERADE and the chains of type nat.
+nf_tables
+nft_ct
+nft_redir
+nft_masq
+nft_chain_nat

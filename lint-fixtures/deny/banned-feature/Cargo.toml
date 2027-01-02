@@ -1,0 +1,16 @@
+# A banned crate behind an optional feature (deny.toml's graph has every
+# feature): cargo-deny reports `banned`.
+[workspace]
+
+[package]
+name = "fixture-banned-feature"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+cc = { path = "dep", optional = true }
+
+[features]
+native-c = ["dep:cc"]

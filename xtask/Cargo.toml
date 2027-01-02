@@ -1,0 +1,27 @@
+[package]
+name = "xtask"
+description = "The relay's contributor tooling: the gate, the pin check, the source scan, the lint fixtures and the conformance hook."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+
+# `cargo xtask appliance check-firewall`: the init's own rules, set in a
+# network namespace a thread of xtask's enters, and the pings it must drop.
+[target.'cfg(target_os = "linux")'.dependencies]
+relay-init = { path = "../appliance/init" }
+nix = { version = "0.32.0", default-features = false, features = ["sched", "socket", "user"] }
+
+# The keytool and OpenSSL integration test of the relay's truststores
+# (tests/truststore.rs): it runs those tools, which relay code may not, so it
+# lives here, and only xtask's tests link the relay.
+[dev-dependencies]
+relay = { path = "../crates/relay" }
+
+[lints]
+workspace = true

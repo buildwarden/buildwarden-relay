@@ -1,0 +1,12 @@
+# A licence deny.toml does not allow: cargo-deny reports `rejected`.
+[workspace]
+
+[package]
+name = "fixture-licence"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+fixture-gpl = { path = "dep" }

@@ -1,0 +1,25 @@
+# relay-appliance-x86_64.toml under firecracker in place of qemu, on KVM: the
+# same image, its files booted as they are, on the same links. firecracker is
+# the pinned release (pins.toml [firecracker]), which `cargo xtask conformance
+# build` fetches on Linux on x86_64. reboot=k has firecracker exit when the
+# guest resets, as qemu's -no-reboot has it, so that a boot that stops ends
+# the instance; firecracker adds the words for its own devices and pci=off.
+role = "relay"
+os = ["linux"]
+launcher = "firecracker"
+
+[firecracker]
+binary = "../../target/conformance/bin/firecracker"
+kernel = "../../target/appliance/x86_64/vmlinuz"
+initrd = "../../target/appliance/x86_64/initramfs"
+memory_mib = 512
+append = "console=ttyS0 reboot=k quiet panic=-1 warden.net=static warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = "relay .* started: mode vm, "
+
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true

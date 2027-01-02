@@ -1,0 +1,16 @@
+# The Go relay in vm mode, built by `cargo xtask parity build` from the
+# buildwarden commit parity/gorelay/go.mod pins: the Go side of the
+# differential run. It takes its flags as buildwarden's own relay-vm target
+# gives them.
+role = "relay"
+os = ["linux"]
+launcher = "exec"
+
+[exec]
+argv = ["../../target/parity/relay-go", "-mode", "vm", "-claim-addr", "{claim}"]
+env = { WARDEN_CLAIM_TOKEN = "{token}" }
+
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }

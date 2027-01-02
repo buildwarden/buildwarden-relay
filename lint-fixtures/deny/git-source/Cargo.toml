@@ -1,0 +1,14 @@
+# A git source (deny.toml's sources allow none): cargo-deny reports
+# `source-not-allowed`. xtask makes dep/ a git repository in its copy and
+# writes its file URL in place of GIT_URL.
+[workspace]
+
+[package]
+name = "fixture-git-source"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+fixture-git = { git = "GIT_URL" }

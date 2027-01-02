@@ -1,0 +1,12 @@
+# A banned crate (deny.toml's bans): cargo-deny reports `banned`.
+[workspace]
+
+[package]
+name = "fixture-banned"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+openssl-sys = { path = "dep" }

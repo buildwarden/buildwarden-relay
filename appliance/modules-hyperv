@@ -1,0 +1,16 @@
+# The Hyper-V variant's further modules, one to a line, loaded after
+# appliance/modules' in this order (`cargo xtask appliance build -platform
+# hyperv`). A list of its own: hv_utils and hv_storvsc register on VMBus,
+# and their load fails where there is none, which would stop every other
+# hypervisor's boot. hv_vmbus and hv_netvsc, the bus and the NICs, are built
+# into the kernel.
+
+# The guest's clock from the host's (Time Synchronization), before the init
+# first reads it: without it the clock is the firmware's local time. Also
+# the heartbeat and an orderly shutdown.
+hv_utils
+# The relay seed's CD (docs/running.md, "The Hyper-V variant"): Hyper-V's
+# SCSI controller, its CD-ROM, and ISO 9660.
+hv_storvsc
+sr_mod
+isofs

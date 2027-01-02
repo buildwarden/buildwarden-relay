@@ -1,0 +1,11 @@
+[package]
+name = "a"
+version = "0.0.0"
+edition = "2024"
+publish.workspace = true
+
+[dependencies]
+b = { package = "a", version = "0.1.0", path = "../../elsewhere/b" }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+# tokio with its `fs` feature (deny.toml's [[bans.features]]): cargo-deny
+# reports `feature-banned`.
+[workspace]
+
+[package]
+name = "fixture-tokio-feature"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+tokio = { path = "dep", features = ["fs"] }
